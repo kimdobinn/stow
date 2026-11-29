@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.3",
+          "buildVersion": "6",
+          "date": "2026-11-29",
+          "localizedDescription": "Streamed videos start sooner (videos on screen are looked up ahead), and you can pick the streaming quality in Settings or in the player.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.3/Stow-0.2.3.ipa",
+          "size": 16263601,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.2",
           "buildVersion": "5",
           "date": "2026-11-29",
