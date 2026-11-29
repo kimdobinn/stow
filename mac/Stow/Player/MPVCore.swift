@@ -70,8 +70,16 @@ final class MPVCore: @unchecked Sendable {
     }
 
     /// Appends `urls` to the playlist; playback starts with the first. False if mpv refused one.
-    func load(_ urls: [URL]) -> Bool {
-        urls.allSatisfy { api.run(handle, ["loadfile", $0.absoluteString, "append-play"]) >= 0 }
+    func load(_ playlist: [PlayableVideo]) -> Bool {
+        playlist.allSatisfy { api.run(handle, Self.loadCommand(for: $0)) >= 0 }
+    }
+
+    /// `loadfile`, with the start position as a per-file option when there is one (the index
+    /// before it, -1, is mpv's default: options come after it since mpv 0.38).
+    static func loadCommand(for entry: PlayableVideo) -> [String] {
+        let command = ["loadfile", entry.video.watchURL.absoluteString, "append-play"]
+        guard entry.start >= 1 else { return command }
+        return command + ["-1", "start=\(Int(entry.start))"]
     }
 
     /// Asks mpv to quit (it then shuts down).

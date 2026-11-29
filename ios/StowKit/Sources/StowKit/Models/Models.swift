@@ -191,15 +191,18 @@ public struct VideoItem: Hashable, Sendable, Identifiable {
     public var onlyInYouTubeFeeds: Bool
     /// Only known from a YouTube search or channel page on the phone (kept out of Home and the other lists).
     public var fromSearch: Bool
+    /// Where you left off when it was streamed (a download keeps its own place, in `local`).
+    public var saved: SavedPosition?
 
     public init(video: Video, sent: SentVideo?, local: LocalVideo?, watchedOnMac: Bool,
-                onlyInYouTubeFeeds: Bool = false, fromSearch: Bool = false) {
+                onlyInYouTubeFeeds: Bool = false, fromSearch: Bool = false, saved: SavedPosition? = nil) {
         self.video = video
         self.sent = sent
         self.local = local
         self.watchedOnMac = watchedOnMac
         self.onlyInYouTubeFeeds = onlyInYouTubeFeeds
         self.fromSearch = fromSearch
+        self.saved = saved
     }
 
     public var id: String { video.id }
@@ -217,7 +220,14 @@ public struct VideoItem: Hashable, Sendable, Identifiable {
     public var progress: Double {
         if watched { return 1 }
         if let local, local.durationMs > 0 { return min(max(Double(local.positionMs) / Double(local.durationMs), 0), 1) }
+        if local == nil, let saved, saved.durationMs > 0 { return min(max(Double(saved.positionMs) / Double(saved.durationMs), 0), 1) }
         return 0
+    }
+
+    /// Where playing starts, in seconds: where you left off (downloaded or streamed), or the start once finished.
+    public var resumeSeconds: Double {
+        if let local { return SavedPosition.resumeSeconds(positionMs: local.positionMs, durationMs: local.durationMs) }
+        return saved?.resumeSeconds ?? 0
     }
 
     /// For newest-first lists: the upload date, else when it was sent.

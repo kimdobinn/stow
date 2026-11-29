@@ -17,6 +17,8 @@ import os
 public final class Repository {
     public let prefs: Prefs
     public let local: LocalStore
+    /// Where you left off in streamed videos.
+    public let positions: PositionStore
     public let playlistStore: PlaylistStore
     public let stats: WatchStats
     public let downloads: DownloadManager
@@ -112,6 +114,7 @@ public final class Repository {
         let local = LocalStore(directory: directory)
         self.prefs = prefs
         self.local = local
+        positions = PositionStore(directory: directory)
         self.directory = directory
         playlistStore = PlaylistStore(directory: directory)
         stats = WatchStats(directory: directory)
@@ -136,6 +139,7 @@ public final class Repository {
         }
         downloads.host = self
         local.onChange = { [weak self] in self?.rebuildItems() }
+        positions.onChange = { [weak self] in self?.rebuildItems() }
         firebaseGuard.set(resolved)
         if !demo, mode == .mac { makeRemote() }
         if mode == .standalone { makeStandalone() }
@@ -681,7 +685,7 @@ public final class Repository {
     func rebuildItems() {
         sent = effectiveSent()
         let merged = Self.mergeItems(sent: sent, channels: channels, local: local.videos, watchedHere: prefs.watchedHere,
-                                     feeds: youtubeFeeds, searched: searchedOrder.compactMap { searched[$0] })
+                                     feeds: youtubeFeeds, searched: searchedOrder.compactMap { searched[$0] }, saved: positions.positions)
         if merged.items != items { items = merged.items }
         if merged.order != itemOrder { itemOrder = merged.order }
     }
@@ -689,7 +693,8 @@ public final class Repository {
     /// The merge behind `items`, as on Android: YouTube's feeds, then searches, then the Mac's
     /// channels, then what was sent (each later source wins for a video they share).
     static func mergeItems(sent: [SentVideo], channels: [Channel], local: [String: LocalVideo], watchedHere: Set<String>,
-                           feeds: YouTubeFeeds, searched: [Video]) -> (order: [String], items: [String: VideoItem]) {
+                           feeds: YouTubeFeeds, searched: [Video],
+                           saved: [String: SavedPosition] = [:]) -> (order: [String], items: [String: VideoItem]) {
         var result: [String: VideoItem] = [:]
         var order: [String] = []
         func put(_ item: VideoItem) {
@@ -729,6 +734,9 @@ public final class Repository {
         }
         for (id, item) in result where item.video.isShort && item.local?.state != .downloaded {
             result[id] = nil
+        }
+        for (id, position) in saved where result[id] != nil && result[id]?.local == nil {
+            result[id]?.saved = position
         }
         return (order.filter { result[$0] != nil }, result)
     }
@@ -886,10 +894,14 @@ public final class Repository {
     // Actions
 
     private func queue(_ id: String, sentAt: Date, video: Video?, requestedAt: Date? = nil) {
+        // A video streamed before keeps its place once downloaded.
+        let streamed = local[id] == nil ? positions[id] : nil
         local.update(id) { existing in
-            LocalVideo(id: id, state: .queued, durationMs: existing?.durationMs ?? 0, positionMs: existing?.positionMs ?? 0, sentAt: sentAt,
+            LocalVideo(id: id, state: .queued, durationMs: existing?.durationMs ?? streamed?.durationMs ?? 0,
+                       positionMs: existing?.positionMs ?? streamed?.positionMs ?? 0, sentAt: sentAt,
                        video: video ?? existing?.video, requestedAt: requestedAt ?? existing?.requestedAt)
         }
+        positions.remove(id)
         downloads.enqueue(id, fresh: true)
     }
 
@@ -942,8 +954,9 @@ public final class Repository {
         }
     }
 
+    /// Remembers where you are in a video, downloaded or streamed, to pick up from there next time.
     public func savePosition(_ id: String, positionMs: Int, durationMs: Int) {
-        guard local[id] != nil else { return }
+        guard local[id] != nil else { return positions.save(id, positionMs: positionMs, durationMs: durationMs) }
         local.update(id) { existing in
             existing.map { video in
                 var video = video

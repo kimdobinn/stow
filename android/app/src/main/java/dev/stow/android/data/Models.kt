@@ -78,6 +78,8 @@ data class VideoItem(
     val onlyInYouTubeFeeds: Boolean = false,
     /** Only known from a YouTube search on the phone (kept out of Home and the other lists). */
     val fromSearch: Boolean = false,
+    /** Where you left off when it was streamed (a download keeps its own place, in [local]). */
+    val saved: SavedPosition? = null,
 ) {
     val id: String get() = video.id
     val watched: Boolean get() = sent?.watched ?: watchedOnMac
@@ -91,7 +93,14 @@ data class VideoItem(
         get() = when {
             watched -> 1f
             local != null && local.durationMs > 0 -> (local.positionMs.toFloat() / local.durationMs).coerceIn(0f, 1f)
+            local == null && saved != null && saved.durationMs > 0 -> (saved.positionMs.toFloat() / saved.durationMs).coerceIn(0f, 1f)
             else -> 0f
+        }
+    /** Where playing starts: where you left off (downloaded or streamed), or the start once finished. */
+    val resumeMs: Long
+        get() = when {
+            local != null -> SavedPosition.resumeFrom(local.positionMs, local.durationMs)
+            else -> saved?.resumeMs ?: 0
         }
 }
 

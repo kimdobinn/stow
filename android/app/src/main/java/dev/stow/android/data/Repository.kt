@@ -53,6 +53,8 @@ sealed interface PairState {
 class Repository(private val context: Context) {
     val prefs = Prefs(context)
     val local = LocalStore(context)
+    /** Where you left off in streamed videos. */
+    val positions = PositionStore(File(context.filesDir, "positions.json"))
     val playlistStore = PlaylistStore(context)
     val stats = WatchStats(context)
 
@@ -142,7 +144,7 @@ class Repository(private val context: Context) {
      * Every known video (sent to the phone, recent on a channel, in YouTube's feeds or found by a
      * search), by id. No Shorts.
      */
-    val items: StateFlow<Map<String, VideoItem>> = combine(sent, _channels, local.videos, prefs.watchedHere, youtubeVideos) { sent, channels, local, watchedHere, (feeds, searched, mode) ->
+    val items: StateFlow<Map<String, VideoItem>> = combine(sent, _channels, combine(local.videos, positions.positions, ::Pair), prefs.watchedHere, youtubeVideos) { sent, channels, (local, saved), watchedHere, (feeds, searched, mode) ->
         val result = LinkedHashMap<String, VideoItem>()
         for (video in feeds.recommended + feeds.subscriptions) {
             if (video.id in result) continue
@@ -171,6 +173,9 @@ class Repository(private val context: Context) {
             result[download.id] = VideoItem(video, null, download, download.id in watchedHere, onlyInYouTubeFeeds = true, fromSearch = true)
         }
         result.values.removeAll { it.video.isShort && it.local?.state != DownloadState.DOWNLOADED }
+        if (saved.isNotEmpty()) for (entry in result.entries) {
+            if (entry.value.local == null) saved[entry.key]?.let { entry.setValue(entry.value.copy(saved = it)) }
+        }
         result
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
@@ -592,9 +597,12 @@ class Repository(private val context: Context) {
 
     private fun queue(id: String, sentAt: Long, video: Video? = null) {
         local.update(id) {
-            LocalVideo(id = id, state = DownloadState.QUEUED, sentAt = sentAt, positionMs = it?.positionMs ?: 0,
-                       durationMs = it?.durationMs ?: 0, video = video ?: it?.video ?: items.value[id]?.video)
+            // A video streamed before keeps its place once downloaded.
+            val streamed = if (it == null) positions[id] else null
+            LocalVideo(id = id, state = DownloadState.QUEUED, sentAt = sentAt, positionMs = it?.positionMs ?: streamed?.positionMs ?: 0,
+                       durationMs = it?.durationMs ?: streamed?.durationMs ?: 0, video = video ?: it?.video ?: items.value[id]?.video)
         }
+        positions.remove(id)
         Downloads.enqueue(context, id, prefs.wifiOnly.value)
     }
 
@@ -641,7 +649,9 @@ class Repository(private val context: Context) {
         launchForMac("setWatched") { remote.setWatched(id, watched) }
     }
 
+    /** Remembers where you are in a video, downloaded or streamed, to pick up from there next time. */
     fun savePosition(id: String, positionMs: Long, durationMs: Long) {
+        if (local[id] == null) return positions.save(id, positionMs, durationMs)
         local.update(id) { it?.copy(positionMs = positionMs, durationMs = if (durationMs > 0) durationMs else it.durationMs) }
     }
 

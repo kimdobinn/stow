@@ -150,3 +150,39 @@ import Testing
         #expect(again.today().seconds == 35)
     }
 }
+
+/// Picking up where you left off: streamed videos keep their place too.
+@MainActor
+@Suite struct PositionStoreTests {
+    @Test func aPositionSurvivesTheAppClosing() {
+        let directory = temporaryDirectory()
+        PositionStore(directory: directory).save("abc", positionMs: 61_000, durationMs: 600_000)
+        let reopened = PositionStore(directory: directory)
+        #expect(reopened["abc"]?.positionMs == 61_000)
+        #expect(reopened["abc"]?.durationMs == 600_000)
+    }
+
+    @Test func anUnknownLengthKeepsTheOneKnownBefore() {
+        let store = PositionStore(directory: temporaryDirectory())
+        store.save("abc", positionMs: 10_000, durationMs: 600_000)
+        store.save("abc", positionMs: 20_000, durationMs: 0) // the next stream hasn't loaded its length yet
+        #expect(store["abc"]?.durationMs == 600_000)
+        store.remove("abc")
+        #expect(store["abc"] == nil)
+    }
+
+    @Test func nearTheEndStartsOver() {
+        #expect(SavedPosition.resumeSeconds(positionMs: 61_000, durationMs: 600_000) == 61)
+        #expect(SavedPosition.resumeSeconds(positionMs: 580_000, durationMs: 600_000) == 0) // the last 5 %
+        #expect(SavedPosition.resumeSeconds(positionMs: 30_000, durationMs: 0) == 30) // length not known
+        #expect(SavedPosition.resumeSeconds(positionMs: 0, durationMs: 600_000) == 0)
+    }
+
+    @Test func onlyTheMostRecentAreKept() {
+        var many: [String: SavedPosition] = [:]
+        for n in 0...PositionStore.limit { many["v\(n)"] = SavedPosition(positionMs: 1, durationMs: 2, updatedAt: Date(timeIntervalSince1970: Double(n))) }
+        let kept = PositionStore.trim(many)
+        #expect(kept.count == PositionStore.limit)
+        #expect(kept["v0"] == nil) // the oldest goes
+    }
+}

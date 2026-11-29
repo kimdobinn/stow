@@ -103,9 +103,7 @@ class PlayerConnection(private val context: Context, private val repository: Rep
             return
         }
         savePosition()
-        val local = playable[index].local
-        val resume = local?.positionMs?.takeIf { local.durationMs <= 0 || it < local.durationMs * 0.95 } ?: 0
-        controller.setMediaItems(playable.map(::mediaItem), index, resume)
+        controller.setMediaItems(playable.map(::mediaItem), index, playable[index].resumeMs)
         controller.prepare()
         controller.play()
         _queue.value = playable.map { it.id }
@@ -137,7 +135,8 @@ class PlayerConnection(private val context: Context, private val repository: Rep
                     .setRequestMetadata(MediaItem.RequestMetadata.Builder()
                         .setExtras(StreamSourceFactory.extras(stream.audioUrl, stream.headers)).build())
                     .build()
-                controller.setMediaItem(media, item.local?.positionMs ?: 0)
+                // Where you left off, from what's saved now (the tapped item may be older).
+                controller.setMediaItem(media, (repository.item(item.id) ?: item).resumeMs)
                 controller.prepare()
                 controller.play()
             } catch (e: Exception) {
@@ -189,7 +188,9 @@ class PlayerConnection(private val context: Context, private val repository: Rep
     private fun savePosition() {
         val controller = _controller.value ?: return
         val id = controller.currentMediaItem?.mediaId ?: return
-        repository.savePosition(id, controller.currentPosition, controller.duration.coerceAtLeast(0))
+        // Not while it's still loading: the position reads 0 then, and would lose your place.
+        if (controller.duration <= 0) return
+        repository.savePosition(id, controller.currentPosition, controller.duration)
     }
 
     /** Wall-clock time actually spent watching, per channel, for the weekly report. */

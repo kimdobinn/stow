@@ -381,6 +381,8 @@ struct AlarmRunRecord: Codable, Equatable, Sendable {
 struct PlayableVideo: Hashable, Sendable {
     var video: Video
     var duration: TimeInterval?
+    /// Where to start, in seconds (where you left off a video picked to watch); 0 for the alarm.
+    var start: TimeInterval = 0
 }
 
 /// What the player reports while it runs. The stream ends right after `.exited`.

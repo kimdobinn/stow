@@ -243,11 +243,9 @@ final class PlaybackController {
         nowPlaying.update(item)
     }
 
-    /// Where you left off; from the start when you'd (nearly) finished it.
+    /// Where you left off (as saved now: `item` may be older); from the start when you'd (nearly) finished it.
     private func resumePosition(_ item: VideoItem) -> Double {
-        guard let local = item.local, local.positionMs > 0 else { return 0 }
-        if local.durationMs > 0, Double(local.positionMs) >= Double(local.durationMs) * 0.95 { return 0 }
-        return Double(local.positionMs) / 1000
+        (repository.item(item.id) ?? item).resumeSeconds
     }
 
     /// Looks the stream up with yt-dlp, then plays it straight from YouTube.

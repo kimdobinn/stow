@@ -61,6 +61,8 @@ final class AppModel {
     @ObservationIgnored let alarm: AlarmController
     /// Sync with the paired phones (Core/PhoneSync). The UI uses it directly.
     @ObservationIgnored let phone: PhoneSync
+    /// Where you left off in videos watched in Stow.
+    let positions: PlaybackPositions
 
     @ObservationIgnored private let youtube: any YouTubeService
     @ObservationIgnored private let account: any AccountService
@@ -115,6 +117,7 @@ final class AppModel {
         self.notifier = notifier
         self.cookiesFile = cookiesFile
         alarm = AlarmController(services: alarmServices)
+        positions = PlaybackPositions(directory: store.directory)
         phone = PhoneSync(keyFile: store.directory.appending(path: AppPaths.firebaseKeyFile.lastPathComponent),
                           pairingKeyFile: store.directory.appending(path: AppPaths.pairingKeyFile.lastPathComponent),
                           makeBackend: phoneBackend)

@@ -263,6 +263,9 @@ struct VideoCard: View {
 
     @State private var isHovered = false
 
+    private var watchedFraction: Double { model.positions.fraction(for: video.id) }
+    private var hasBar: Bool { isWatched || watchedFraction > 0.01 }
+
     var body: some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 10) {
@@ -315,21 +318,29 @@ struct VideoCard: View {
                 .opacity(isWatched ? 0.55 : 1)
             }
             .background(.black)
-            // YouTube's "watched" bar along the bottom of the thumbnail.
+            // YouTube's "watched" bar along the bottom of the thumbnail: all the way once
+            // watched, as far as you got while you're partway through.
             .overlay(alignment: .bottom) {
                 if isWatched {
                     Rectangle().fill(Color.red).frame(height: 4)
+                } else if watchedFraction > 0.01 {
+                    Rectangle().fill(.white.opacity(0.35)).frame(height: 4)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { proxy in
+                                Rectangle().fill(Color.red).frame(width: proxy.size.width * watchedFraction)
+                            }
+                        }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(alignment: .bottomLeading) {
                 if video.isMembersOnly {
-                    MembersBadge(access: model.memberAccess(videoId: video.id)).padding(8).padding(.bottom, isWatched ? 4 : 0)
+                    MembersBadge(access: model.memberAccess(videoId: video.id)).padding(8).padding(.bottom, hasBar ? 4 : 0)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
                 if let status = PhoneBadge.Status(video: video.id, phone: model.phone) {
-                    PhoneBadge(status: status).padding(8).padding(.bottom, isWatched ? 4 : 0)
+                    PhoneBadge(status: status).padding(8).padding(.bottom, hasBar ? 4 : 0)
                 }
             }
             .overlay(alignment: .topLeading) {

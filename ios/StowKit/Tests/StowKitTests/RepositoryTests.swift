@@ -47,6 +47,19 @@ import Testing
         #expect(merged.order == ["short000002"])
         #expect(Set(merged.items.keys) == ["short000002"])
     }
+
+    @Test func aStreamedVideoResumesAndShowsHowFarYouGot() {
+        let feeds = YouTubeFeeds(recommended: [video("stream00001", seconds: 600), video("downld00001", seconds: 600)])
+        let local = ["downld00001": LocalVideo(id: "downld00001", state: .downloaded, fileName: "d.mp4", durationMs: 600_000, positionMs: 300_000)]
+        let saved = ["stream00001": SavedPosition(positionMs: 150_000, durationMs: 600_000),
+                     "downld00001": SavedPosition(positionMs: 10_000, durationMs: 600_000)]
+        let items = Repository.mergeItems(sent: [], channels: [], local: local, watchedHere: [], feeds: feeds, searched: [], saved: saved).items
+        #expect(items["stream00001"]?.resumeSeconds == 150)
+        #expect(items["stream00001"]?.progress == 0.25)
+        // A download's own place wins.
+        #expect(items["downld00001"]?.resumeSeconds == 300)
+        #expect(items["downld00001"]?.progress == 0.5)
+    }
 }
 
 @MainActor

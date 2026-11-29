@@ -10,7 +10,11 @@ extension AppModel {
         }
         Task {
             do {
-                try await WatchPlayer.shared.play(video, cookiesFile: playbackCookiesFile) { [weak self] outcome in
+                // Where you left off, like YouTube.
+                try await WatchPlayer.shared.play(video, from: positions.resume(for: video.id), cookiesFile: playbackCookiesFile,
+                                                  onPosition: { [weak self] id, position, duration in
+                                                      self?.positions.save(id, position: position, duration: duration)
+                                                  }) { [weak self] outcome in
                     switch outcome {
                     case .watched(let videoId):
                         self?.setWatched(true, videoId: videoId)

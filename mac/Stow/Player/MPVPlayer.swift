@@ -41,7 +41,7 @@ actor MPVPlayer: AlarmPlayer {
                     Task { await session.perform(action) }
                 }
             }
-            guard core.load(playlist.map(\.video.watchURL)) else { throw StowError.player("mpv refused the playlist.") }
+            guard core.load(playlist) else { throw StowError.player("mpv refused the playlist.") }
         } catch {
             await stop()
             throw error

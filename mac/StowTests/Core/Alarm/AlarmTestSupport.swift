@@ -50,6 +50,8 @@ final class FakeAlarmPlayer: AlarmPlayer {
     let script = Mutex<[PlayerEvent]>([])
     let failure = Mutex<StowError?>(nil)
     let plays = Mutex<[(ids: [String], output: String?)]>([])
+    /// Where each play's first video starts.
+    let starts = Mutex<[TimeInterval]>([])
     /// What `nowPlaying()` reports.
     let current = Mutex<NowPlaying?>(nil)
     let actions = Mutex<[PlaybackAction]>([])
@@ -58,6 +60,7 @@ final class FakeAlarmPlayer: AlarmPlayer {
     func play(playlist: [PlayableVideo], outputDeviceUID: String?, cookiesFile: URL?) async throws -> AsyncStream<PlayerEvent> {
         if let failure = failure.withLock({ $0 }) { throw failure }
         plays.withLock { $0.append((playlist.map(\.video.id), outputDeviceUID)) }
+        starts.withLock { $0.append(playlist.first?.start ?? 0) }
         let (stream, continuation) = AsyncStream.makeStream(of: PlayerEvent.self)
         for event in script.withLock({ $0 }) {
             continuation.yield(event)
