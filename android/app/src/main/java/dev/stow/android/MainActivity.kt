@@ -353,6 +353,7 @@ class MainActivity : ComponentActivity() {
             sheet.expand()
         }
         val actions = VideoActions(
+            prefetch = player.lookups::prefetch,
             play = { item ->
                 // Plays within the list you're looking at: the rest of it becomes Up next.
                 // A video that isn't downloaded streams on its own.

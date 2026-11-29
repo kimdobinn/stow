@@ -27,6 +27,11 @@ enum StreamItem {
         return AVPlayerItem(asset: composition)
     }
 
+    /// YouTube's HLS, whose qualities the player picks from (capped by `preferredMaximumResolution`).
+    static func isAdaptive(_ info: StreamInfo) -> Bool {
+        info.audioURL == nil && isHLS(info.url)
+    }
+
     static func isHLS(_ url: URL) -> Bool {
         url.pathExtension == "m3u8" || url.path.contains("/hls")
     }

@@ -85,11 +85,34 @@ public struct StreamInfo: Hashable, Sendable {
     public var audioURL: URL?
     /// How long YouTube keeps the URL working.
     public var expiresAt: Date?
+    /// The picture's height when the stream is one fixed file (no HLS); nil for HLS, which
+    /// offers several, or when yt-dlp didn't say.
+    public var height: Int?
 
-    public init(url: URL, headers: [String: String] = [:], audioURL: URL? = nil, expiresAt: Date? = nil) {
+    public init(url: URL, headers: [String: String] = [:], audioURL: URL? = nil, expiresAt: Date? = nil, height: Int? = nil) {
         self.url = url
         self.headers = headers
         self.audioURL = audioURL
         self.expiresAt = expiresAt
+        self.height = height
+    }
+
+    /// `expiresAt`, else what the URLs themselves say.
+    public var urlsExpireAt: Date? {
+        expiresAt ?? [url, audioURL].compactMap { $0.flatMap(Self.expiry(of:)) }.min()
+    }
+
+    /// googlevideo URLs carry their expiry as `expire=<unix time>`, HLS manifests as `/expire/<unix time>/`.
+    public static func expiry(of url: URL) -> Date? {
+        if let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+            .first(where: { $0.name == "expire" })?.value, let seconds = TimeInterval(value) {
+            return Date(timeIntervalSince1970: seconds)
+        }
+        let components = url.pathComponents
+        if let index = components.firstIndex(of: "expire"), index + 1 < components.count,
+           let seconds = TimeInterval(components[index + 1]) {
+            return Date(timeIntervalSince1970: seconds)
+        }
+        return nil
     }
 }

@@ -45,8 +45,9 @@ a day, or on **Check for Updates**. An update is downloaded, checked (checksum, 
 same developer team as the running app), swapped in place of the running Stow.app and opened again. It's refused
 while the alarm runs or within 10 minutes of it.
 
-Stow also keeps its own yt-dlp (the official standalone build, checked against the release's SHA2-256SUMS) in
-`~/Library/Application Support/Stow/bin/yt-dlp`, updated once a day in the background (never around the alarm), so
+Stow also keeps its own yt-dlp (the official macOS folder build `yt-dlp_macos.zip`, checked against the release's
+SHA2-256SUMS; it starts in a fraction of a second, where the single-file build takes seconds every run) in
+`~/Library/Application Support/Stow/bin/yt-dlp_macos/`, updated once a day in the background (never around the alarm), so
 YouTube changes are fixed as soon as yt-dlp ships the fix. Homebrew's yt-dlp is used when Stow's copy is missing or
 doesn't run. **Update Now** gets the latest yt-dlp right away.
 
@@ -152,7 +153,7 @@ Everything is in `~/Library/Application Support/Stow/`:
 | `settings.json` | Channels (with `morning` and `phone` toggles), check interval, launch at login, the alarm. Hand-editable; picked up before the next check. |
 | `state.json` | Seen video ids per channel, the Inbox, recent videos per channel, the last check result, videos the alarm played or you watched, the last alarm run. |
 | `log.json` | The last 500 log entries. |
-| `bin/yt-dlp` | Stow's own yt-dlp, kept current (see Updates). |
+| `bin/yt-dlp_macos/` | Stow's own yt-dlp (the folder build: `yt-dlp_macos` and `_internal/`), kept current (see Updates). Earlier versions kept a single file, `bin/yt-dlp`, deleted once the folder build is in. |
 | `cookies.txt` | YouTube cookies for yt-dlp (mode 0600), exported from Stow's own sign-in window. Deleted on sign-out. |
 
 The sign-in session itself is in a dedicated WebKit data store, separate from Safari.

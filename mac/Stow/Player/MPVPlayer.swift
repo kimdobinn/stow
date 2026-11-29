@@ -26,8 +26,9 @@ actor MPVPlayer: AlarmPlayer {
         // Without cookies only members-only videos fail, so a failed copy isn't fatal.
         let cookiesCopy = cookiesFile.flatMap { try? CookieCopy.make(of: $0) }
         let socketPath = socketDirectory.appending(path: "mpv.sock").path
-        // mpv's lookups go through the cache, so videos looked up ahead start at once.
-        let lookup = (try? StreamCache.wrapper(realYtDlp: ytdlp)) ?? ytdlp
+        // mpv's lookups go through the cache, so videos looked up ahead start at once. The wrapper
+        // finds yt-dlp each time like ToolLocator, so an update during the playlist can't strand it.
+        let lookup = (try? StreamCache.wrapper(candidates: ToolLocator.candidates(for: "yt-dlp"))) ?? ytdlp
         let options = Self.options(socketPath: socketPath, ytdlp: lookup, outputDeviceUID: outputDeviceUID,
                                    cookiesCopy: cookiesCopy, drawsVideo: showsControls)
             + extraArguments.compactMap(Self.option(fromArgument:))

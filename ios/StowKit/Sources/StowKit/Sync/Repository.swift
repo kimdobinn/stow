@@ -30,6 +30,8 @@ public final class Repository {
     /// The phone's own channels, checks and YouTube sign-in, while the mode is standalone.
     public private(set) var standalone: StandaloneEngine?
     @ObservationIgnored public let youtube: YouTubeTool
+    /// Stream lookups, kept until YouTube's URLs expire, and looked up ahead of a tap.
+    @ObservationIgnored public let streams = StreamCache { _ in throw CancellationError() }
     public let isDemo: Bool
     /// Shown on the Mac's list of phones. The app sets it (UIDevice's name).
     @ObservationIgnored public var deviceName = "iPhone"
@@ -143,6 +145,10 @@ public final class Repository {
         firebaseGuard.set(resolved)
         if !demo, mode == .mac { makeRemote() }
         if mode == .standalone { makeStandalone() }
+        streams.lookup = { [weak self] video in
+            guard let self else { throw CancellationError() }
+            return try await self.lookUpStream(video)
+        }
     }
 
     private func makeRemote() {
@@ -828,8 +834,20 @@ public final class Repository {
         rebuildItems()
     }
 
-    /// Where to stream a video that isn't downloaded.
-    public func stream(_ video: Video) async throws -> StreamInfo {
+    /// Where to stream a video that isn't downloaded: kept from a lookup in the last few hours
+    /// (or one ahead of the tap), else looked up now. `fresh` looks it up again (the URLs stopped working).
+    public func stream(_ video: Video, fresh: Bool = false) async throws -> StreamInfo {
+        try await streams.stream(video, fresh: fresh)
+    }
+
+    /// Looks up these videos' streams ahead of a tap (the first few still on screen). Not in demo
+    /// mode, whose sample videos would be looked up on YouTube for nothing.
+    public func prefetchStreams(_ videos: [Video]) {
+        guard !isDemo, !videos.isEmpty else { return }
+        streams.prefetch(videos)
+    }
+
+    private func lookUpStream(_ video: Video) async throws -> StreamInfo {
         let cookies = video.isMembersOnly ? await cookiesFile() : nil
         defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
         return try await youtube.stream(video, cookies: cookies)

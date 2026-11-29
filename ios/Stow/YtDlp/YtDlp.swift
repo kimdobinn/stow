@@ -111,8 +111,9 @@ nonisolated struct YtDlpStream: Sendable, Equatable {
     /// When YouTube stops accepting these URLs (about 6 hours after they were made).
     var expiresAt: Date?
 
-    /// Streams are capped like downloads: YouTube's HLS also lists 1440p and 4K (VP9).
-    static let preferredMaximumResolution = CGSize(width: 1920, height: 1080)
+    /// Streams are capped like downloads: YouTube's HLS also lists 1440p and 4K (VP9). Square, so
+    /// upright 1080p videos aren't held lower (the player uses `StreamQuality.maximumResolution`).
+    static let preferredMaximumResolution = CGSize(width: 1920, height: 1920)
 }
 
 nonisolated struct YtDlpDownloadPlan: Sendable, Equatable, Codable {

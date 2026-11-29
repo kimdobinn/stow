@@ -297,7 +297,22 @@ data class VideoActions(
     val followed: Set<String> = emptySet(),
     /** Standalone: any video can be marked watched (otherwise only ones the Mac sent). */
     val markAnyWatched: Boolean = false,
+    /** Looks a video's stream up ahead while it's on screen, so tapping it plays at once. */
+    val prefetch: (VideoItem) -> Unit = {},
 )
+
+/** A video that stays on screen for a moment is looked up ahead (see [VideoActions.prefetch]). */
+@Composable
+private fun LookAhead(item: VideoItem, actions: VideoActions) {
+    if (item.isPlayable) return
+    LaunchedEffect(item.id) {
+        kotlinx.coroutines.delay(LOOK_AHEAD_DELAY_MS)
+        actions.prefetch(item)
+    }
+}
+
+/** How long a video has to stay on screen (the list at rest) before it's looked up ahead. */
+private const val LOOK_AHEAD_DELAY_MS = 800L
 
 @Composable
 fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismiss: () -> Unit) {
@@ -349,6 +364,7 @@ fun VideoActions.open(item: VideoItem) = play(item)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoCard(item: VideoItem, avatarUrl: String?, actions: VideoActions, modifier: Modifier = Modifier) {
+    LookAhead(item, actions)
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column(modifier.fillMaxWidth().combinedClickable(onClick = { actions.open(item) }, onLongClick = {
@@ -390,6 +406,7 @@ fun VideoCard(item: VideoItem, avatarUrl: String?, actions: VideoActions, modifi
 @Composable
 fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true, trailing: (@Composable () -> Unit)? = null,
              selection: RowSelection? = null, modifier: Modifier = Modifier) {
+    LookAhead(item, actions)
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val selecting = selection?.active == true

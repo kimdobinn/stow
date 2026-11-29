@@ -1,5 +1,6 @@
 import Foundation
 import os
+import StowKit
 
 /// yt-dlp on the embedded Python (see `YtDlpService` for what each call does).
 nonisolated final class YtDlp: YtDlpService {
@@ -196,16 +197,5 @@ nonisolated final class YtDlp: YtDlpService {
     }
 
     /// googlevideo URLs carry their expiry as `expire=<unix time>`, HLS manifests as `/expire/<unix time>/`.
-    static func expiry(of url: URL) -> Date? {
-        if let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-            .first(where: { $0.name == "expire" })?.value, let seconds = TimeInterval(value) {
-            return Date(timeIntervalSince1970: seconds)
-        }
-        let components = url.pathComponents
-        if let index = components.firstIndex(of: "expire"), index + 1 < components.count,
-           let seconds = TimeInterval(components[index + 1]) {
-            return Date(timeIntervalSince1970: seconds)
-        }
-        return nil
-    }
+    static func expiry(of url: URL) -> Date? { StreamInfo.expiry(of: url) }
 }

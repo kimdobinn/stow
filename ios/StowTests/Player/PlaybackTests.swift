@@ -57,7 +57,8 @@ import Testing
         // Autoplay is off: it stops at the end with "You're done", and it's now watched.
         #expect(await eventually { controller.ended })
         #expect(repository.item(first)?.watched == true)
-        #expect(!controller.isPlaying)
+        // The player's own "paused" can come a moment after the end.
+        #expect(await eventually { !controller.isPlaying })
         // Replay starts over.
         controller.resume()
         #expect(!controller.ended)
@@ -139,6 +140,36 @@ import Testing
         shell.actions.delete(item)
         #expect(shell.playback == nil)
         #expect(repository.item(first)?.isPlayable == false)
+    }
+
+    @Test func streamsAtTheChosenQualityAndChangesItInPlace() async throws {
+        repository.prefs.streamQuality = .p720
+        controller.play(PlaybackRequest(queue: [first], startId: first))
+        #expect(controller.isStreaming)
+        #expect(controller.quality == .p720)
+        #expect(await eventually { !controller.isResolving })
+        // The fake's stream is HLS: any quality can be picked.
+        #expect(controller.isAdaptive)
+        let item = try #require(controller.player.currentItem)
+        #expect(item.preferredMaximumResolution == StreamQuality.p720.maximumResolution)
+        controller.setQuality(.auto)
+        #expect(controller.quality == .auto)
+        #expect(item.preferredMaximumResolution == StreamQuality.auto.maximumResolution)
+        // The same item carries on (the place is kept), and Settings' choice stays.
+        #expect(controller.player.currentItem === item)
+        #expect(repository.prefs.streamQuality == .p720)
+        // Kept for the next play of it.
+        #expect(repository.streams.cached(first) != nil)
+        controller.stop()
+    }
+
+    @Test func aDownloadHasNoQualityToPick() async throws {
+        try await download(first)
+        controller.play(PlaybackRequest(queue: [first], startId: first))
+        #expect(!controller.isAdaptive)
+        controller.setQuality(.p360)
+        #expect(controller.quality == repository.prefs.streamQuality)
+        controller.stop()
     }
 
     @Test func framesWhileScrubbing() async throws {

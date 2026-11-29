@@ -23,6 +23,8 @@ struct PlayerVideoArea: View {
     @State private var visibleBeforeTap = true
     @State private var scrubbing: Double?
     @State private var frames = ScrubFrames()
+    /// The gear's menu is open: the controls (and with them the menu) stay.
+    @State private var menuOpen = false
 
     /// A run of double-taps on one side.
     private struct Skip: Equatable {
@@ -62,10 +64,12 @@ struct PlayerVideoArea: View {
             .animation(Motion.fade, value: controller.error)
             .animation(Motion.quick, value: controller.isHolding)
         }
+        // The gear's menu closed: the controls hide 3 s later, as after a tap.
+        .onChange(of: menuOpen) { _, open in if !open { touched() } }
         .task(id: touches) {
             // Controls hide after 3 s of playing untouched.
             try? await Task.sleep(for: .seconds(3))
-            if controller.isPlaying, scrubbing == nil { withAnimation(Motion.controlsOut) { visible = false } }
+            if controller.isPlaying, scrubbing == nil, !menuOpen { withAnimation(Motion.controlsOut) { visible = false } }
         }
         .task(id: skip) {
             guard skip != nil else { return }
@@ -141,6 +145,7 @@ struct PlayerVideoArea: View {
         touches += 1
     }
 
+
     // MARK: - Controls
 
     private var controls: some View {
@@ -155,14 +160,14 @@ struct PlayerVideoArea: View {
                     if controller.pictureInPicture.isSupported {
                         VideoButton("pip.enter", label: "Picture in Picture") { controller.pictureInPicture.toggle() }
                     }
-                    SpeedMenu(controller: controller) {
+                    VideoSettingsMenu(controller: controller, isOpen: $menuOpen) {
                         Image(systemName: "gearshape")
                             .font(.system(size: 19, weight: .medium))
                             .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Playback speed")
+                    .accessibilityLabel(controller.isStreaming ? "Quality and speed" : "Playback speed")
                 }
                 .padding(.horizontal, fullScreen ? 16 : 4)
                 .padding(.top, fullScreen ? 8 : 2)
@@ -495,9 +500,83 @@ struct DarkPill: View {
     }
 }
 
+/// The gear on the video, as on YouTube: the quality of a stream and the playback speed. A
+/// downloaded video is one fixed file, so it has the speed alone.
+struct VideoSettingsMenu<Label: View>: View {
+    let controller: PlaybackController
+    /// Whether the menu is open. A binding, not a closure: the controls redraw as the time ticks,
+    /// and a closure would make this menu look changed each time, which closes its submenus.
+    @Binding var isOpen: Bool
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        if controller.isStreaming {
+            Menu {
+                Group {
+                    QualityPicker(controller: controller)
+                    Picker(selection: Binding(get: { controller.speed }, set: { controller.setSpeed($0) })) {
+                        ForEach(Prefs.playbackSpeeds, id: \.self) { speed in
+                            Text(SpeedMenu<EmptyView>.name(speed)).tag(speed)
+                        }
+                    } label: {
+                        Text("Playback speed")
+                        Text(SpeedMenu<EmptyView>.name(controller.speed))
+                        Image(systemName: "gauge.with.dots.needle.67percent")
+                    }
+                    .pickerStyle(.menu)
+                }
+                .onAppear { isOpen = true }
+                .onDisappear { isOpen = false }
+            } label: {
+                label
+            }
+        } else {
+            SpeedMenu(controller: controller, isOpen: $isOpen) { label }
+        }
+    }
+}
+
+/// The stream's quality, for this video. YouTube's HLS can take any (Auto says what it's at); a
+/// stream that is one fixed file lists just the one it has.
+private struct QualityPicker: View {
+    let controller: PlaybackController
+
+    var body: some View {
+        if controller.isAdaptive {
+            Picker(selection: Binding(get: { controller.quality }, set: { controller.setQuality($0) })) {
+                ForEach(StreamQuality.allCases) { quality in
+                    Text(name(quality)).tag(quality)
+                }
+            } label: {
+                Text("Quality")
+                Text(name(controller.quality))
+                Image(systemName: "slider.horizontal.3")
+            }
+            .pickerStyle(.menu)
+        } else if let height = controller.fixedHeight ?? controller.playingHeight {
+            Picker(selection: .constant(height)) {
+                Text(StreamQuality.name(height: height)).tag(height)
+            } label: {
+                Text("Quality")
+                Text("\(StreamQuality.name(height: height)), the only one this video has")
+                Image(systemName: "slider.horizontal.3")
+            }
+            .pickerStyle(.menu)
+        }
+    }
+
+    private func name(_ quality: StreamQuality) -> String {
+        guard quality == .auto, let height = controller.playingHeight else { return quality.label }
+        return "Auto (\(StreamQuality.name(height: height)))"
+    }
+}
+
 /// Playback speed, with a check by the one in use.
 struct SpeedMenu<Label: View>: View {
     let controller: PlaybackController
+    /// Whether the menu is open. A binding, not a closure: the controls redraw as the time ticks,
+    /// and a closure would make this menu look changed each time, which closes its submenus.
+    @Binding var isOpen: Bool
     @ViewBuilder var label: Label
 
     var body: some View {
@@ -507,6 +586,8 @@ struct SpeedMenu<Label: View>: View {
                     Text(Self.name(speed)).tag(speed)
                 }
             }
+            .onAppear { isOpen = true }
+            .onDisappear { isOpen = false }
         } label: {
             label
         }

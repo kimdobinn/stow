@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.border
 import dev.stow.android.data.AppTheme
 import dev.stow.android.data.DownloadQuality
+import dev.stow.android.data.StreamQuality
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.RadioButton
@@ -104,6 +105,8 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     val theme by repository.prefs.theme.collectAsStateWithLifecycle()
     val quality by repository.prefs.downloadQuality.collectAsStateWithLifecycle()
     var pickQuality by remember { mutableStateOf(false) }
+    var pickStreamQuality by remember { mutableStateOf(false) }
+    val streamQuality by repository.prefs.streamQuality.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var storage by remember { mutableStateOf<Long?>(null) }
@@ -136,6 +139,9 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                            onClick = { repository.prefs.setAutoplay(!autoplay) }) {
                     StowSwitch(autoplay, repository.prefs::setAutoplay)
                 }
+                SettingRow(Icons.Rounded.HighQuality, Purple, "Streaming quality",
+                           if (streamQuality == StreamQuality.AUTO) "Auto: by your connection" else streamQuality.label,
+                           onClick = { pickStreamQuality = true }, chevron = true)
                 SettingRow(Icons.Rounded.HideImage, Teal, "Calm mode", "Titles only, no thumbnails",
                            onClick = { repository.prefs.setCalm(!calm) }) {
                     StowSwitch(calm, repository.prefs::setCalm)
@@ -219,6 +225,36 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                 }
             },
             confirmButton = { TextButton(onClick = { pickQuality = false }) { Text("Done") } },
+        )
+    }
+    if (pickStreamQuality) {
+        AlertDialog(
+            onDismissRequest = { pickStreamQuality = false },
+            title = { Text("Streaming quality") },
+            text = {
+                Column {
+                    Text("For videos that aren't downloaded. The player's settings change it for one video.",
+                         style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(bottom = 8.dp))
+                    StreamQuality.entries.forEach { option ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .selectable(option == streamQuality, role = Role.RadioButton) {
+                                    repository.prefs.setStreamQuality(option)
+                                    pickStreamQuality = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(option == streamQuality, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
+                                        modifier = Modifier.padding(horizontal = 8.dp))
+                            Column {
+                                Text(option.label + if (option == StreamQuality.AUTO) " (default)" else "",
+                                     style = StowType.body, color = Stow.colors.text)
+                                Text(option.detail, style = StowType.footnote, color = Stow.colors.secondaryText)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickStreamQuality = false }) { Text("Done") } },
         )
     }
     if (confirmUnpair) {

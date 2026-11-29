@@ -8,9 +8,10 @@ import UIKit
 /// lock screen (Android's PlayerConnection and PlaybackService).
 ///
 /// Plays a queue of video ids: a downloaded video from its file, any other streamed from YouTube
-/// (yt-dlp finds the stream, which takes a few seconds). Like Android it saves where you are in
-/// each video, marks it watched at 90%, counts the time watched per channel for "Your week", and
-/// stops at the end of each video unless autoplay is on.
+/// (yt-dlp finds the stream, which takes a few seconds unless it was looked up already; see
+/// `StreamCache`). Like Android it saves where you are in each video, marks it watched at 90%,
+/// counts the time watched per channel for "Your week", and stops at the end of each video unless
+/// autoplay is on.
 @MainActor
 @Observable
 final class PlaybackController {
@@ -50,6 +51,15 @@ final class PlaybackController {
     /// The downloaded file playing, for frames while scrubbing.
     private(set) var fileURL: URL?
     private(set) var isPictureInPictureActive = false
+    /// The most the stream playing may show: Settings' streaming quality, until picked in the
+    /// player (for this video only, as on YouTube).
+    private(set) var quality: StreamQuality = .auto
+    /// The stream adapts (YouTube's HLS), so any quality can be picked. Otherwise it's one fixed file.
+    private(set) var isAdaptive = false
+    /// The fixed file's height, when yt-dlp said (streams without HLS).
+    private(set) var fixedHeight: Int?
+    /// What's on screen now, e.g. 720 (from the item's presentation size); nil until it plays.
+    private(set) var playingHeight: Int?
 
     /// Asks the app to show the watch page (Picture in Picture's "back to the app" button).
     @ObservationIgnored var onExpand: (() -> Void)?
@@ -123,11 +133,11 @@ final class PlaybackController {
         start(queue[index - 1])
     }
 
-    /// Tries the video again after an error.
+    /// Tries the video again after an error (with a new stream lookup).
     func retry() {
         guard let currentId else { return }
         recoveredStream = nil
-        start(currentId)
+        start(currentId, freshStream: true)
     }
 
     func togglePlay() {
@@ -190,6 +200,15 @@ final class PlaybackController {
         seek(to: position + (forward ? Self.skipSeconds : -Self.skipSeconds))
     }
 
+    /// Caps the stream playing at `quality`, at once and in place: the player switches at its next
+    /// segment. Only for adaptive streams (a fixed file has just its one).
+    func setQuality(_ quality: StreamQuality) {
+        guard isStreaming, isAdaptive else { return }
+        self.quality = quality
+        player.currentItem?.preferredMaximumResolution = quality.maximumResolution
+        log.info("Streaming quality \(quality.label, privacy: .public)")
+    }
+
     func setSpeed(_ speed: Double) {
         repository.prefs.playbackSpeed = speed
         player.defaultRate = Float(speed)
@@ -215,7 +234,7 @@ final class PlaybackController {
 
     // MARK: - Loading
 
-    private func start(_ id: String) {
+    private func start(_ id: String, freshStream: Bool = false) {
         savePosition()
         loadTask?.cancel()
         loadTask = nil
@@ -226,6 +245,10 @@ final class PlaybackController {
         position = 0
         buffered = 0
         pendingSeek = nil
+        quality = repository.prefs.streamQuality
+        isAdaptive = false
+        fixedHeight = nil
+        playingHeight = nil
         guard let item = repository.item(id) else {
             clearItem()
             error = "This video isn't on the phone any more."
@@ -238,7 +261,7 @@ final class PlaybackController {
             fileURL = file
             load(AVPlayerItem(asset: AVURLAsset(url: file)), from: resumePosition(item))
         } else {
-            stream(item)
+            stream(item, fresh: freshStream)
         }
         nowPlaying.update(item)
     }
@@ -248,8 +271,9 @@ final class PlaybackController {
         (repository.item(item.id) ?? item).resumeSeconds
     }
 
-    /// Looks the stream up with yt-dlp, then plays it straight from YouTube.
-    private func stream(_ item: VideoItem, from start: Double? = nil) {
+    /// Looks the stream up with yt-dlp (or takes the one looked up before, unless `fresh`), then
+    /// plays it straight from YouTube.
+    private func stream(_ item: VideoItem, from start: Double? = nil, fresh: Bool = false) {
         let id = item.id
         isStreaming = true
         isResolving = true
@@ -258,10 +282,12 @@ final class PlaybackController {
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let info = try await repository.stream(item.video)
+                let info = try await repository.stream(item.video, fresh: fresh)
                 let playerItem = try await StreamItem.make(info)
                 guard !Task.isCancelled, currentId == id else { return }
                 isResolving = false
+                isAdaptive = StreamItem.isAdaptive(info)
+                fixedHeight = isAdaptive ? nil : info.height
                 load(playerItem, from: start ?? resumePosition(item))
             } catch {
                 guard !Task.isCancelled, currentId == id, !(error is CancellationError) else { return }
@@ -274,8 +300,8 @@ final class PlaybackController {
     }
 
     private func load(_ item: AVPlayerItem, from start: Double) {
-        // YouTube's HLS also lists 1440p and 4K (VP9): streams are capped like downloads.
-        item.preferredMaximumResolution = YtDlpStream.preferredMaximumResolution
+        // Auto still stops at 1080p: YouTube's HLS also lists 1440p and 4K (VP9), capped like downloads.
+        if isStreaming { item.preferredMaximumResolution = quality.maximumResolution }
         item.audioTimePitchAlgorithm = .timeDomain
         pendingSeek = start > 1 ? start : nil
         position = start > 1 ? start : 0
@@ -349,6 +375,15 @@ final class PlaybackController {
                     if status == .failed { self.failed(error) }
                 }
             },
+            // HLS steps up (or down) while playing: Auto shows what it's at.
+            item.observe(\.presentationSize, options: [.initial, .new]) { @Sendable [weak self] item, _ in
+                let size = item.presentationSize
+                Task { @MainActor in
+                    guard let self, item == self.player.currentItem else { return }
+                    let height = StreamQuality.height(forPresentation: size)
+                    if height != self.playingHeight { self.playingHeight = height }
+                }
+            },
         ]
     }
 
@@ -402,12 +437,14 @@ final class PlaybackController {
         guard let currentId, let item = repository.item(currentId) else { return }
         let message = error?.localizedDescription ?? "Unknown error"
         log.warning("Playback of \(currentId, privacy: .public) failed: \(message, privacy: .public)")
-        // YouTube's stream URLs stop working after a few hours: look it up again where it stopped.
+        // YouTube's stream URLs stop working after a few hours: look it up again where it stopped
+        // (not from the cache, whose copy is the one that stopped).
         if isStreaming, recoveredStream != currentId {
             recoveredStream = currentId
-            stream(item, from: position)
+            stream(item, from: position, fresh: true)
             return
         }
+        if isStreaming { repository.streams.forget(currentId) }
         clearItem()
         self.error = isStreaming ? "Couldn't stream this video. \(message)" : "Couldn't play this video. \(message)"
     }

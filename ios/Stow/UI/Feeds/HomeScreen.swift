@@ -54,6 +54,7 @@ struct HomeScreen: View {
                                                          signIn: repository.standalone?.showsSignInPrompt ?? false))
             .pullUpToRefresh { await shell.refresh() }
         }
+        .prefetchesStreams()
         .background(colors.background)
         .refreshable { await shell.refresh() }
         .navigationTitle("Home")

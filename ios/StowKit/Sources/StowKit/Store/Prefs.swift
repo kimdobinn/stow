@@ -19,6 +19,7 @@ public final class Prefs {
         theme = defaults.string(forKey: Keys.theme).flatMap(AppTheme.init(rawValue:)) ?? .system
         let speed = defaults.double(forKey: Keys.speed)
         playbackSpeed = Self.playbackSpeeds.contains(speed) ? speed : 1
+        streamQuality = defaults.string(forKey: Keys.streamQuality).flatMap(StreamQuality.init(rawValue:)) ?? .auto
         recentSearches = (defaults.stringArray(forKey: Keys.recentSearches) ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         watchedHere = Set(defaults.stringArray(forKey: Keys.watchedHere) ?? [])
     }
@@ -54,6 +55,8 @@ public final class Prefs {
     public static let playbackSpeeds: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
     /// The player's speed, kept between videos and launches.
     public var playbackSpeed: Double { didSet { defaults.set(playbackSpeed, forKey: Keys.speed) } }
+    /// The most a streamed video starts at (the player can change it for the video playing).
+    public var streamQuality: StreamQuality { didSet { defaults.set(streamQuality.rawValue, forKey: Keys.streamQuality) } }
 
     // Recent searches
 
@@ -157,6 +160,7 @@ public final class Prefs {
         static let quality = "downloadQuality"
         static let recentSearches = "recentSearches"
         static let speed = "playbackSpeed"
+        static let streamQuality = "streamQuality"
         static let appMode = "appMode"
         static let expiredBannerClosed = "standaloneExpiredBannerClosed"
         static let signInPrompt = "standaloneSignInPrompt"

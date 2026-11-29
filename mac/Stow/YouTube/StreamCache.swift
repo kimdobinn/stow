@@ -1,7 +1,7 @@
 import Foundation
 
 /// yt-dlp's answers for videos about to be played, kept for a while. mpv runs its yt-dlp through
-/// `wrapper(realYtDlp:)`, which hands back a recent answer instead of looking the video up again
+/// `wrapper(candidates:)`, which hands back a recent answer instead of looking the video up again
 /// (about 3 seconds), so a video Stow looked up ahead starts almost at once.
 enum StreamCache {
     /// Stream addresses stay valid for about six hours; reuse answers for less than that.
@@ -86,10 +86,17 @@ enum StreamCache {
     /// The script mpv runs as its yt-dlp: a fresh cached answer for the video if there is one,
     /// otherwise the real yt-dlp (without the user's yt-dlp config, like every other Stow run).
     static func wrapper(realYtDlp: URL, directory: URL = directory) throws -> URL {
+        try wrapper(candidates: [realYtDlp], directory: directory)
+    }
+
+    /// The wrapper, running the first of `candidates` that's there when it runs (pass
+    /// `ToolLocator.candidates(for: "yt-dlp")`): mpv keeps the wrapper for a whole playlist, and
+    /// Stow's own yt-dlp can move meanwhile (its single file is deleted once the folder build is in).
+    static func wrapper(candidates: [URL], directory: URL = directory) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let url = directory.appending(path: "yt-dlp")
-        let text = script(realYtDlp: realYtDlp.path, directory: directory.path, lifetime: Int(lifetime))
+        let text = script(candidates: candidates.map(\.path), directory: directory.path, lifetime: Int(lifetime))
         if (try? String(contentsOf: url, encoding: .utf8)) != text {
             try text.write(to: url, atomically: true, encoding: .utf8)
         }
@@ -97,7 +104,7 @@ enum StreamCache {
         return url
     }
 
-    static func script(realYtDlp: String, directory: String, lifetime: Int) -> String {
+    static func script(candidates: [String], directory: String, lifetime: Int) -> String {
         let workaround = YTDLP.youTubeWorkaround.map(quoted).joined(separator: " ")
         return """
         #!/bin/sh
@@ -111,7 +118,12 @@ enum StreamCache {
           age=$(( $(date +%s) - $(stat -f %m "$cache") ))
           if [ "$age" -lt \(lifetime) ] && cat "$cache"; then exit 0; fi
         fi
-        \(quoted(realYtDlp)) --ignore-config \(workaround) "$@" && exit 0
+        ytdlp=""
+        for candidate in \(candidates.map(quoted).joined(separator: " ")); do
+          if [ -f "$candidate" ] && [ -x "$candidate" ]; then ytdlp="$candidate"; break; fi
+        done
+        if [ -z "$ytdlp" ]; then echo "ERROR: Stow found no yt-dlp" >&2; exit 127; fi
+        "$ytdlp" --ignore-config \(workaround) "$@" && exit 0
         status=$?
         # A signed-in lookup can fail where a signed-out one works (YouTube's signed-in pages change
         # before yt-dlp catches up): try once more without the sign-in, enough for public videos.
@@ -123,7 +135,7 @@ enum StreamCache {
           case "$arg" in --cookies) skip=1; continue ;; --cookies=*) continue ;; esac
           set -- "$@" "$arg"
         done
-        exec \(quoted(realYtDlp)) --ignore-config \(workaround) "$@"
+        exec "$ytdlp" --ignore-config \(workaround) "$@"
 
         """
     }

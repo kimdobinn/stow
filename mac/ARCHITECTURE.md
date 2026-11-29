@@ -112,16 +112,26 @@ Stow for Mac ships as GitHub pre-releases of kimdobinn/stow tagged `mac-v<versio
   deletes the staging folder (which now holds the old copy); then the app quits. If the helper can't start, the swap is
   undone. Any failure before that leaves the app as it was and shows (and logs) why.
 
-`YtDlpUpdater` keeps `~/Library/Application Support/Stow/bin/yt-dlp`, the official standalone `yt-dlp_macos` from
-github.com/yt-dlp/yt-dlp/releases/latest:
-- At launch it runs `bin/yt-dlp --version`; a copy that doesn't run is deleted, so Homebrew's is used.
-- Then (and hourly, when the last check, UserDefaults `ytdlp.lastChecked`, is a day old; or on "Update Now") it reads
-  the latest release, and when that's newer, downloads `yt-dlp_macos` to `bin/yt-dlp.download`, checks it against the
-  release's `SHA2-256SUMS`, makes it executable, removes quarantine, runs `--version`, and renames it over `bin/yt-dlp`
-  (running yt-dlp processes keep the old file). Never while the alarm runs or is within 10 minutes.
-- `ToolLocator.url(for:)` looks in `AppPaths.binDirectory` first, so every yt-dlp run (and mpv's lookups through
-  `StreamCache.wrapper`) uses Stow's copy when present; any failure leaves Homebrew's as the fallback. The standalone
-  build finds ffmpeg and deno on the child PATH like Homebrew's.
+`YtDlpUpdater` keeps `~/Library/Application Support/Stow/bin/yt-dlp_macos/`, the official macOS folder build
+(`yt-dlp_macos.zip`: the `yt-dlp_macos` executable and `_internal/`) from github.com/yt-dlp/yt-dlp/releases/latest. The
+single-file `yt-dlp_macos` unpacks itself on every run (`--version` about 7 s, every time); the folder build takes about
+0.2 s after its first run (macOS checks its libraries once, about 7 s, done while staging).
+- At launch it runs `bin/yt-dlp_macos/yt-dlp_macos --version`; a folder that doesn't run is deleted. With none, it runs
+  the single file earlier versions kept, `bin/yt-dlp` (deleted if it doesn't run, so Homebrew's is used). When the
+  folder build runs, `bin/yt-dlp` and an interrupted update's leftovers are deleted.
+- Then (and hourly, when the last check, UserDefaults `ytdlp.lastChecked`, is a day old, or there's no folder build yet,
+  at most 3 times per launch; or on "Update Now") it reads the latest release, and when that's newer, or there's no
+  folder build yet (migration from `bin/yt-dlp`, even at the same version), downloads `yt-dlp_macos.zip` to
+  `bin/yt-dlp_macos.zip.download`, checks it against the release's `SHA2-256SUMS`, unzips it (`ditto -x -k`) into
+  `bin/yt-dlp_macos.download/`, removes quarantine, runs `--version` (which has to be the release's), and swaps the
+  folder in with one `renamex_np(RENAME_SWAP)` (one rename for the first install; `BundleInstaller.swap`), then deletes
+  the old folder, and `bin/yt-dlp` 5 minutes later (a single-file run that started just before re-executes its own file
+  once unpacked; nothing new starts on it). Never while the alarm runs or is within 10 minutes.
+- `ToolLocator.url(for:)` tries `bin/yt-dlp_macos/yt-dlp_macos`, then `bin/yt-dlp`, then Homebrew's
+  (`ToolLocator.candidates(for:)`), so every yt-dlp run uses Stow's copy when present. mpv keeps one
+  `StreamCache.wrapper` for a whole playlist, so the wrapper script looks through the same candidates on each run instead
+  of a fixed path (the copy can move mid-playlist). Any failure leaves Homebrew's as the fallback. Stow's build finds
+  ffmpeg and deno on the child PATH like Homebrew's.
 
 Testing: Debug builds, and builds made with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=STOW_TEST_OVERRIDES`, read
 `STOW_UPDATE_FEED_URL` (a JSON list like GitHub's) instead of GitHub, and have `Stow --update-test <report file>`: the whole
@@ -180,7 +190,8 @@ inside object sections such as `alarm`, and per channel.
 
 `log.json` is a capped array (newest last on disk), with entries of the form `{ "date", "id", "level": "info|warning|error", "message" }`.
 
-`bin/yt-dlp` is Stow's own yt-dlp (see Updates).
+`bin/yt-dlp_macos/` is Stow's own yt-dlp, the folder build (see Updates); `bin/yt-dlp` is the single file earlier
+versions kept, deleted once the folder build is in.
 
 `cookies.txt` is a Netscape cookie file for `.youtube.com` and `.google.com`, with mode 0600. It is written by Account and read by yt-dlp.
 

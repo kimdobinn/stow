@@ -382,6 +382,7 @@ struct VideoCard: View {
         .contextMenu { VideoMenuItems(item: item, actions: actions) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Play") { actions.play(item) }
+        .prefetchPlace(item.id)
     }
 }
 
@@ -447,6 +448,7 @@ struct VideoRow: View {
         .accessibilityAction(named: selecting ? "Select" : "Play") {
             if selecting { selection!.toggle() } else { actions.play(item) }
         }
+        .prefetchPlace(item.id)
     }
 }
 

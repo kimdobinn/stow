@@ -41,6 +41,16 @@ struct SettingsScreen: View {
                     SettingLabel("Autoplay next video", prefs.autoplay ? "Plays the next video in the list" : "Stops at the end of each video",
                                  icon: "play.fill", color: .blue)
                 }
+                NavigationLink {
+                    StreamQualityScreen()
+                } label: {
+                    LabeledContent {
+                        Text(prefs.streamQuality.label)
+                    } label: {
+                        SettingLabel("Streaming quality", "For videos that aren't downloaded",
+                                     icon: "antenna.radiowaves.left.and.right", color: .indigo)
+                    }
+                }
                 Toggle(isOn: $prefs.calm) {
                     SettingLabel("Calm mode", "Titles only, no thumbnails", icon: "text.alignleft", color: .teal)
                 }
@@ -353,6 +363,59 @@ private struct QualityScreen: View {
         .background(colors.groupedBackground)
         .navigationTitle("Download quality")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Streaming quality, Auto first. The player's gear changes it for the video playing.
+private struct StreamQualityScreen: View {
+    @Environment(Repository.self) private var repository
+    @Environment(\.stowColors) private var colors
+
+    var body: some View {
+        let prefs = repository.prefs
+        List {
+            Section {
+                ForEach(StreamQuality.allCases) { quality in
+                    Button {
+                        prefs.streamQuality = quality
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(quality == .auto ? "Auto (default)" : quality.label)
+                                    .foregroundStyle(colors.text)
+                                Text(Self.detail(quality))
+                                    .font(.footnote)
+                                    .foregroundStyle(colors.secondaryText)
+                            }
+                            Spacer()
+                            if prefs.streamQuality == quality {
+                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(colors.accent)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(prefs.streamQuality == quality ? .isSelected : [])
+                }
+            } footer: {
+                Text("The most a video plays at when it isn't downloaded. Videos without it play at the next best. To change it for the video playing, tap the gear on the video.")
+            }
+            .listRowBackground(colors.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(colors.groupedBackground)
+        .navigationTitle("Streaming quality")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private static func detail(_ quality: StreamQuality) -> String {
+        switch quality {
+        case .auto: "Starts quickly and gets sharper as your connection allows, up to 1080p"
+        case .p1080: "Full HD; uses the most data"
+        case .p720: "Sharp on a phone; about half the data of 1080p"
+        case .p480: "Uses less data"
+        case .p360: "Uses the least data; fine for talks and podcasts"
+        }
     }
 }
 

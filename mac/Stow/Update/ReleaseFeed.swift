@@ -107,21 +107,25 @@ struct MacRelease: Equatable, Sendable, Codable {
     }
 }
 
-/// yt-dlp's latest release: the standalone macOS binary and the checksums file.
+/// yt-dlp's latest release: the macOS folder build (`yt-dlp_macos.zip`: the `yt-dlp_macos`
+/// executable and its `_internal` folder, which starts at once, where the single-file
+/// `yt-dlp_macos` unpacks itself for seconds on every run) and the checksums file.
 struct YtDlpRelease: Equatable, Sendable {
-    static let binaryName = "yt-dlp_macos"
+    static let zipName = "yt-dlp_macos.zip"
+    /// The executable at the top of the zip.
+    static let executableName = "yt-dlp_macos"
     static let checksumsName = "SHA2-256SUMS"
 
     var version: DottedVersion
-    var binaryURL: URL
+    var zipURL: URL
     var checksumsURL: URL
 
     init?(release: GitHubRelease) {
         guard !release.draft, !release.prerelease, let version = DottedVersion(release.tagName),
-              let binary = release.assets.first(where: { $0.name == Self.binaryName }),
+              let zip = release.assets.first(where: { $0.name == Self.zipName }),
               let sums = release.assets.first(where: { $0.name == Self.checksumsName }) else { return nil }
         self.version = version
-        binaryURL = binary.browserDownloadURL
+        zipURL = zip.browserDownloadURL
         checksumsURL = sums.browserDownloadURL
     }
 }

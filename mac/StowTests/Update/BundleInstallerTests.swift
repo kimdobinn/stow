@@ -163,4 +163,36 @@ struct BundleInstallerTests {
             try ToolLocator.url(for: "mpv", ownDirectory: own, searchDirectories: [homebrew.path])
         }
     }
+
+    /// Stow's yt-dlp folder build (bin/yt-dlp_macos/yt-dlp_macos) comes before its old single
+    /// file, which comes before Homebrew's.
+    @Test func toolLocatorPrefersTheFolderBuild() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let own = root.appending(path: "bin")
+        let homebrew = root.appending(path: "homebrew")
+        let folderBuild = own.appending(path: "yt-dlp_macos/yt-dlp_macos")
+        let single = own.appending(path: "yt-dlp")
+        let brewed = homebrew.appending(path: "yt-dlp")
+        #expect(ToolLocator.candidates(for: "yt-dlp", ownDirectory: own, searchDirectories: [homebrew.path])
+                == [folderBuild, single, brewed])
+        #expect(ToolLocator.candidates(for: "mpv", ownDirectory: own, searchDirectories: [homebrew.path])
+                == [own.appending(path: "mpv"), homebrew.appending(path: "mpv")])
+        let locate = { try ToolLocator.url(for: "yt-dlp", ownDirectory: own, searchDirectories: [homebrew.path]) }
+
+        for url in [folderBuild, single, brewed] {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        // The folder alone (no executable in it yet) doesn't count.
+        #expect(throws: StowError.toolNotFound("yt-dlp")) { try locate() }
+        for url in [brewed, single, folderBuild] {
+            try Data("#!/bin/sh\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            #expect(try locate() == url)
+        }
+        // A folder where a tool should be isn't one.
+        try FileManager.default.removeItem(at: folderBuild)
+        try FileManager.default.createDirectory(at: folderBuild, withIntermediateDirectories: true)
+        #expect(!ToolLocator.isExecutableFile(folderBuild))
+        #expect(try locate() == single)
+    }
 }

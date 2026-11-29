@@ -43,10 +43,11 @@ nonisolated struct YtDlpTool: YouTubeTool {
             return StreamInfo(url: hls, headers: stream.headers, expiresAt: stream.expiresAt)
         }
         if let videoURL = stream.videoURL, let audioURL = stream.audioURL {
-            return StreamInfo(url: videoURL, headers: stream.headers, audioURL: audioURL, expiresAt: stream.expiresAt)
+            return StreamInfo(url: videoURL, headers: stream.headers, audioURL: audioURL, expiresAt: stream.expiresAt,
+                              height: stream.videoHeight)
         }
         if let progressive = stream.progressiveURL {
-            return StreamInfo(url: progressive, headers: stream.headers, expiresAt: stream.expiresAt)
+            return StreamInfo(url: progressive, headers: stream.headers, expiresAt: stream.expiresAt, height: stream.progressiveHeight)
         }
         throw YtDlpError.noPlayableFormat
     }

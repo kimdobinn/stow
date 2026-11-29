@@ -71,10 +71,11 @@ struct ReleaseFeedTests {
                            assets: ["yt-dlp", "yt-dlp_macos", "yt-dlp_macos.zip", "SHA2-256SUMS", "SHA2-512SUMS"])
         let parsed = try #require(YtDlpRelease(release: GitHubRelease.decodeOne(Data(json.utf8))))
         #expect(parsed.version == DottedVersion("2026.11.23"))
-        #expect(parsed.binaryURL.lastPathComponent == "yt-dlp_macos")
+        #expect(parsed.zipURL.lastPathComponent == "yt-dlp_macos.zip")
         #expect(parsed.checksumsURL.lastPathComponent == "SHA2-256SUMS")
-        let noBinary = Self.release("2026.11.23", prerelease: false, assets: ["yt-dlp", "SHA2-256SUMS"])
-        #expect(YtDlpRelease(release: try GitHubRelease.decodeOne(Data(noBinary.utf8))) == nil)
+        // The single file alone isn't enough: Stow keeps the folder build.
+        let noZip = Self.release("2026.11.23", prerelease: false, assets: ["yt-dlp", "yt-dlp_macos", "SHA2-256SUMS"])
+        #expect(YtDlpRelease(release: try GitHubRelease.decodeOne(Data(noZip.utf8))) == nil)
     }
 
     @MainActor

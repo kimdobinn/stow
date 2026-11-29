@@ -112,6 +112,7 @@ struct ChannelScreen: View {
             .animation(Motion.fade, value: loading)
             .padding(.bottom, 16)
         }
+        .prefetchesStreams()
     }
 
     private func header(channel: Channel?, count: Int, title: String) -> some View {

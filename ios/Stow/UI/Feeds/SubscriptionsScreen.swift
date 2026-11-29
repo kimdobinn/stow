@@ -67,6 +67,7 @@ struct SubscriptionsScreen: View {
             }
             .pullUpToRefresh { await shell.refresh() }
         }
+        .prefetchesStreams()
         .background(colors.background)
         .refreshable { await shell.refresh() }
         .navigationTitle("Subscriptions")

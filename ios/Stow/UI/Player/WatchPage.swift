@@ -169,7 +169,7 @@ struct WatchPage: View {
                     }
                 }
                 PillButton(label: "Save", systemImage: "text.badge.plus") { shell.actions.saveToPlaylist(item) }
-                SpeedMenu(controller: controller) {
+                SpeedMenu(controller: controller, isOpen: .constant(false)) {
                     HStack(spacing: 6) {
                         Image(systemName: "gauge.with.dots.needle.67percent")
                         Text(controller.speed == 1 ? "Speed" : SpeedMenu<EmptyView>.name(controller.speed))

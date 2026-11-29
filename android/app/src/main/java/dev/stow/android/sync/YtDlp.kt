@@ -22,6 +22,13 @@ object YtDlp {
     private const val APPROXIMATE_DATES = "youtubetab:approximate_date"
     private const val UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000L
 
+    /**
+     * yt-dlp's cache: YouTube's player script and the answers to its challenges, worked out once
+     * and reused (solving them again in QuickJS took most of every lookup). Without this option
+     * youtubedl-android runs every request with --no-cache-dir.
+     */
+    fun cacheDir(context: Context) = File(context.cacheDir, "yt-dlp")
+
     /** Unpacks Python and ffmpeg the first time (a few seconds). */
     suspend fun ensureReady(context: Context) = mutex.withLock {
         if (ready) return@withLock
@@ -91,6 +98,7 @@ object YtDlp {
             ensureReady(context)
             val dir = downloadDir(context)
             val request = YoutubeDLRequest(video.watchUrl).apply {
+                addOption("--cache-dir", cacheDir(context).absolutePath)
                 addOption("-o", File(dir, "%(id)s.%(ext)s").absolutePath)
                 addOption("-S", formatSort)
                 addOption("-f", "bv*+ba/b")
@@ -114,40 +122,32 @@ object YtDlp {
             }?.maxByOrNull { it.length() } ?: error("yt-dlp finished but no file was found")
         }
 
-    /** Where to stream a video from: video URL, separate audio URL (HD), and the HTTP headers. */
-    data class Stream(val videoUrl: String, val audioUrl: String?, val headers: Map<String, String>)
-
-    /** Resolves the same format a download would pick, without downloading (a few seconds). */
-    suspend fun stream(context: Context, video: Video, cookies: File?): Stream = withContext(Dispatchers.IO) {
+    /**
+     * Looks up everything needed to stream a video (see [StreamInfo]): one lookup serves every
+     * quality. yt-dlp's own pick (the best up to 1080p, H.264 first) is the fallback.
+     */
+    suspend fun stream(context: Context, video: Video, cookies: File?): StreamInfo = withContext(Dispatchers.IO) {
+        val started = System.currentTimeMillis()
         ensureReady(context)
         val request = YoutubeDLRequest(video.watchUrl).apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("-j")
             addOption("-S", STREAM_SORT)
             addOption("-f", "bv*+ba/b")
             addOption("--no-playlist")
             if (cookies != null) addOption("--cookies", cookies.absolutePath)
         }
-        val response = YoutubeDL.getInstance().execute(request, "stream-${video.id}")
+        val response = YoutubeDL.getInstance().execute(request, "stream-${video.id}-$started")
+        Log.i("StowStream", "${video.id} looked up in ${System.currentTimeMillis() - started} ms")
         if (response.exitCode != 0) error(summary(response.err))
-        val info = org.json.JSONObject(response.out.lineSequence().first { it.trimStart().startsWith("{") })
-        fun headers(o: org.json.JSONObject) = o.optJSONObject("http_headers")?.let { h ->
-            h.keys().asSequence().associateWith { h.getString(it) }
-        }.orEmpty()
-        val formats = info.optJSONArray("requested_formats")
-        if (formats != null && formats.length() >= 2) {
-            val parts = (0 until formats.length()).map { formats.getJSONObject(it) }
-            val videoPart = parts.firstOrNull { it.optString("vcodec") != "none" } ?: parts[0]
-            val audioPart = parts.firstOrNull { it.optString("vcodec") == "none" } ?: parts[1]
-            Stream(videoPart.getString("url"), audioPart.getString("url"), headers(videoPart))
-        } else {
-            Stream(info.getString("url"), null, headers(info))
-        }
+        StreamInfo.parse(org.json.JSONObject(response.out.lineSequence().first { it.trimStart().startsWith("{") }))
     }
 
     /** What a download would take, in bytes (yt-dlp's figure for the format it would pick); null when it doesn't say. */
     suspend fun downloadSize(context: Context, video: Video, cookies: File?, formatSort: String): Long? = withContext(Dispatchers.IO) {
         ensureReady(context)
         val request = YoutubeDLRequest(video.watchUrl).apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("-j")
             addOption("-S", formatSort)
             addOption("-f", "bv*+ba/b")
@@ -173,6 +173,7 @@ object YtDlp {
         val id = "search-${searches.incrementAndGet()}"
         lastSearch.getAndSet(id)?.let(::cancel)
         val request = YoutubeDLRequest("ytsearch$count:$query").apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("--flat-playlist")
             addOption("-J")
             addOption("--extractor-args", APPROXIMATE_DATES)
@@ -190,6 +191,7 @@ object YtDlp {
     suspend fun channelTab(context: Context, channelId: String, tab: String, count: Int): String = withContext(Dispatchers.IO) {
         ensureReady(context)
         val request = YoutubeDLRequest("https://www.youtube.com/channel/$channelId/$tab").apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("--flat-playlist")
             addOption("-J")
             addOption("--extractor-args", APPROXIMATE_DATES)
@@ -211,6 +213,7 @@ object YtDlp {
     suspend fun comments(context: Context, videoId: String, cookies: File?): String = withContext(Dispatchers.IO) {
         ensureReady(context)
         val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId").apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("-j")
             addOption("--skip-download")
             addOption("--write-comments")
@@ -228,6 +231,7 @@ object YtDlp {
     suspend fun videoInfo(context: Context, videoId: String): String = withContext(Dispatchers.IO) {
         ensureReady(context)
         val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$videoId").apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("-J")
             addOption("--skip-download")
             addOption("--no-playlist")

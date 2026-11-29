@@ -33,6 +33,7 @@ class YtDlpTool(private val context: Context, private val prefs: dev.stow.androi
         val file = cookies?.let { writeCookies(context, it) }
         try {
             val request = YoutubeDLRequest(emptyList<String>()).apply {
+                addOption("--cache-dir", YtDlp.cacheDir(context).absolutePath)
                 addCommands(listOf("--ignore-config", "--no-progress") +
                             (if (file != null) listOf("--cookies", file.absolutePath) else emptyList()) + args)
             }

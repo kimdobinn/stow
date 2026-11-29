@@ -53,6 +53,15 @@ class Prefs(context: Context) {
     /** yt-dlp's format order for downloads. */
     val downloadFormatSort: String get() = downloadQuality.value.formatSort
 
+    private val _streamQuality = MutableStateFlow(
+        runCatching { StreamQuality.valueOf(prefs.getString(KEY_STREAM_QUALITY, null) ?: "") }.getOrDefault(StreamQuality.AUTO))
+    /** The quality streamed videos start at (the player's menu changes it for one video). */
+    val streamQuality: StateFlow<StreamQuality> = _streamQuality.asStateFlow()
+    fun setStreamQuality(quality: StreamQuality) {
+        prefs.edit().putString(KEY_STREAM_QUALITY, quality.name).apply()
+        _streamQuality.value = quality
+    }
+
     /** Play the next video when one ends (off: stop with a "done" screen). PlaybackService reads it too. */
     private val _autoplay = flag(KEY_AUTOPLAY, false)
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
@@ -208,6 +217,7 @@ class Prefs(context: Context) {
         const val KEY_GROUP = "groupByChannel"
         const val KEY_THEME = "theme"
         const val KEY_QUALITY = "downloadQuality"
+        const val KEY_STREAM_QUALITY = "streamQuality"
         const val KEY_RECENT_SEARCHES = "recentSearches"
         const val KEY_ALARM_HOSTS = "alarmHosts"
         const val KEY_ALARM_PORT = "alarmPort"
@@ -258,4 +268,13 @@ data class AlarmPush(val hosts: List<String>, val port: Int, val macName: String
         /** No alarm runs this long; past it a missed "ended" push no longer leaves the remote up. */
         const val MAX_AGE_MS = 2 * 60 * 60 * 1000L
     }
+}
+
+/** The quality a streamed video plays at. Auto picks by the connection when it starts (PlayerConnection.autoHeight). */
+enum class StreamQuality(val height: Int?, val label: String, val detail: String) {
+    AUTO(null, "Auto", "1080p on Wi-Fi, 720p on mobile data, less when the connection is slow"),
+    P1080(1080, "1080p", "Full HD"),
+    P720(720, "720p", "Uses about half the data of 1080p"),
+    P480(480, "480p", "Saves data"),
+    P360(360, "360p", "Uses the least data");
 }

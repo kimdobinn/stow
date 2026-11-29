@@ -23,6 +23,7 @@ struct SearchScreen: View {
             }
         }
         .listStyle(.plain)
+        .prefetchesStreams()
         // The results (or the error) fade in over the placeholders.
         .animation(Motion.fade, value: search.loading)
         .scrollContentBackground(.hidden)

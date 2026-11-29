@@ -6,13 +6,16 @@ import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import dev.stow.android.data.Repository
 import dev.stow.android.data.VideoItem
-import dev.stow.android.sync.YtDlp
+import dev.stow.android.sync.StreamChoice
+import dev.stow.android.sync.autoHeight
+import dev.stow.android.sync.StreamInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,6 +69,14 @@ class PlayerConnection(private val context: Context, private val repository: Rep
                     _current.value = mediaItem?.mediaId
                 }
 
+                override fun onRenderedFirstFrame() {
+                    if (_streamInfo.value != null) android.util.Log.i("StowStream", "first frame ${System.currentTimeMillis() - streamStarted} ms after the tap")
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (_streamInfo.value != null) streamFailed()
+                }
+
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     _isPlaying.value = isPlaying
                     if (!isPlaying) savePosition()
@@ -94,6 +105,7 @@ class PlayerConnection(private val context: Context, private val repository: Rep
         _error.value = null
         if (!start.isPlayable) return stream(start)
         _resolving.value = null
+        _streamInfo.value = null
         // The list may not hold the tapped video (one only in YouTube's feeds): it plays first then.
         val listed = items.filter { it.isPlayable }
         val playable = if (listed.any { it.id == start.id }) listed else listOf(start) + listed
@@ -110,42 +122,113 @@ class PlayerConnection(private val context: Context, private val repository: Rep
         _current.value = start.id
     }
 
-    /** Looks the stream up with yt-dlp, then plays video and audio straight from YouTube. */
-    private fun stream(item: VideoItem) {
+    /** Stream lookups, kept and shared with looking ahead (see [StreamLookups]). */
+    val lookups = StreamLookups(context, repository, scope)
+
+    /**
+     * The quality the streamed video plays at: a height, or null for Auto. Starts at the
+     * setting's choice; the player's menu changes it for this video.
+     */
+    private val _streamHeight = MutableStateFlow<Int?>(null)
+    val streamHeight: StateFlow<Int?> = _streamHeight.asStateFlow()
+
+    /** The quality the streamed video is playing at (what Auto picked, say); null when unknown. */
+    private val _playingHeight = MutableStateFlow<Int?>(null)
+    val playingHeight: StateFlow<Int?> = _playingHeight.asStateFlow()
+
+    /** What the streamed video offers (for the quality menu); null for downloads. */
+    private val _streamInfo = MutableStateFlow<StreamInfo?>(null)
+    val streamInfo: StateFlow<StreamInfo?> = _streamInfo.asStateFlow()
+
+    /** The video already recovered once from a failed stream (so a broken one doesn't loop). */
+    private var recovered: String? = null
+    private var streamStarted = 0L
+
+    /** Looks the stream up with yt-dlp (or takes the lookup made ahead), then plays it straight from YouTube. */
+    private fun stream(item: VideoItem, from: Long? = null) {
         val controller = _controller.value ?: return
-        if (_current.value == item.id && controller.currentMediaItem?.mediaId == item.id) {
+        if (from == null && _current.value == item.id && controller.currentMediaItem?.mediaId == item.id) {
             controller.play()
             return
         }
-        savePosition()
+        if (from == null) savePosition()
         controller.stop()
         controller.clearMediaItems()
         _current.value = item.id
         _queue.value = listOf(item.id)
+        _streamInfo.value = null
+        if (from == null) {
+            recovered = null
+            _streamHeight.value = repository.prefs.streamQuality.value.height
+        }
         _resolving.value = item.id
+        streamStarted = System.currentTimeMillis()
         scope.launch {
-            val cookies = if (item.video.isMembersOnly) repository.cookiesFile() else null
             try {
-                val stream = YtDlp.stream(context, item.video, cookies)
+                val info = lookups.get(item)
                 if (_resolving.value != item.id) return@launch
-                val media = MediaItem.Builder()
-                    .setMediaId(item.id)
-                    .setUri(stream.videoUrl)
-                    .setMediaMetadata(metadata(item))
-                    .setRequestMetadata(MediaItem.RequestMetadata.Builder()
-                        .setExtras(StreamSourceFactory.extras(stream.audioUrl, stream.headers)).build())
-                    .build()
+                _streamInfo.value = info
                 // Where you left off, from what's saved now (the tapped item may be older).
-                controller.setMediaItem(media, (repository.item(item.id) ?: item).resumeMs)
+                val start = from ?: (repository.item(item.id) ?: item).resumeMs
+                controller.setMediaItem(media(item, info, info.choose(_streamHeight.value ?: autoHeight())), start)
                 controller.prepare()
                 controller.play()
             } catch (e: Exception) {
                 if (_resolving.value == item.id) _error.value = "Couldn't stream this video. ${e.message.orEmpty()}".trim()
             } finally {
-                cookies?.delete()
                 if (_resolving.value == item.id) _resolving.value = null
             }
         }
+    }
+
+    /** Plays the streamed video at `height` (null: Auto) from where it is, without a new lookup. */
+    fun setQuality(height: Int?) {
+        val controller = _controller.value ?: return
+        val id = _current.value ?: return
+        val info = _streamInfo.value ?: return
+        val item = repository.item(id) ?: return
+        _streamHeight.value = height
+        if (!info.isFresh()) return stream(item, from = controller.currentPosition)
+        val position = controller.currentPosition
+        val playing = controller.playWhenReady
+        controller.setMediaItem(media(item, info, info.choose(height ?: autoHeight())), position)
+        controller.prepare()
+        controller.playWhenReady = playing
+    }
+
+    /** A stream that stopped working (its links expired early): it's looked up again where it stopped. Once per video. */
+    private fun streamFailed() {
+        val controller = _controller.value ?: return
+        val id = controller.currentMediaItem?.mediaId ?: return
+        if (_streamInfo.value == null || recovered == id) return
+        recovered = id
+        val item = repository.item(id) ?: return
+        lookups.forget(id)
+        stream(item, from = controller.currentPosition)
+    }
+
+    /**
+     * Auto's quality, picked by the connection when the video starts: 1080p on Wi-Fi (or any
+     * unmetered network), 720p on mobile data, 480p when the connection is slow.
+     */
+    fun autoHeight(): Int {
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork) ?: return 720
+        return autoHeight(
+            metered = !capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            downstreamKbps = capabilities.linkDownstreamBandwidthKbps,
+        )
+    }
+
+    private fun media(item: VideoItem, info: StreamInfo, choice: StreamChoice): MediaItem {
+        _playingHeight.value = choice.height
+        return MediaItem.Builder()
+            .setMediaId(item.id)
+            .setUri(choice.videoUrl)
+            .setMediaMetadata(metadata(item))
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder()
+                .setExtras(StreamSourceFactory.extras(choice.audioUrl, info.headers)).build())
+            .build()
     }
 
     fun togglePlay() {
@@ -164,6 +247,7 @@ class PlayerConnection(private val context: Context, private val repository: Rep
     fun stop() {
         savePosition()
         _resolving.value = null
+        _streamInfo.value = null
         _error.value = null
         _controller.value?.run {
             stop()

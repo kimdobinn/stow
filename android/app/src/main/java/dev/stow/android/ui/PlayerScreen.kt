@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -80,6 +81,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -139,6 +141,27 @@ private const val SKIP_MS = 5_000L
 private const val HOLD_SPEED = 2f
 
 private val Speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+private fun speedLabel(speed: Float) = if (speed == 1f) "Normal" else "${speed}x".replace(".0x", "x")
+
+/** Streams go up to 1080p (what YouTube offers in H.264, which every phone decodes in hardware). */
+private const val MAX_STREAM_HEIGHT = 1080
+
+/** "Auto (720p)" when Auto picked 720p, "Auto" before it knows, or the fixed choice. */
+internal fun qualityLabel(choice: Int?, playing: Int?): String = when {
+    choice != null -> "${choice}p"
+    playing != null && playing > 0 -> "Auto (${playing}p)"
+    else -> "Auto"
+}
+
+@Composable
+private fun SettingsChoice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 16.dp))
+        Text(title, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 14.sp, color = Stow.colors.secondaryText)
+    }
+}
 
 /** How tall the mini player is, above the tabs. */
 val MiniPlayerHeight = 60.dp
@@ -214,6 +237,11 @@ fun PlayerScreen(
     val controller by connection.controller.collectAsStateCompat()
     val playing by connection.isPlaying.collectAsStateCompat()
     var speedDialog by remember { mutableStateOf(false) }
+    var qualityDialog by remember { mutableStateOf(false) }
+    var settingsDialog by remember { mutableStateOf(false) }
+    val streamInfo by connection.streamInfo.collectAsStateCompat()
+    val streamHeight by connection.streamHeight.collectAsStateCompat()
+    val playingQuality by connection.playingHeight.collectAsStateCompat()
     var confirmDelete by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
     val expanded = sheet.isExpanded
@@ -411,6 +439,8 @@ fun PlayerScreen(
                     else -> PillButton("Download", Icons.Outlined.Download, onClick = { actions.download(current) }, filled = true)
                 }
                 PillButton("Save", Icons.AutoMirrored.Outlined.PlaylistAdd, onClick = { actions.saveToPlaylist(current) })
+                if (streamInfo != null) PillButton(qualityLabel(streamHeight, playingQuality), Icons.Outlined.HighQuality,
+                                                   onClick = { qualityDialog = true })
                 PillButton("Speed", Icons.Outlined.Speed, onClick = { speedDialog = true })
                 if (current.isPlayable) PillButton("Delete", Icons.Outlined.Delete, onClick = { confirmDelete = true })
             }
@@ -463,9 +493,18 @@ fun PlayerScreen(
                     }
                 }
                 .background(Color.Black).then(verticalDrag).then(if (p < 0.01f) sideSwipe else Modifier)) {
+            // The video surface takes its place on screen when it's laid out. One that starts while
+            // the player is opening (a stream looked up ahead starts at once) would keep the mini
+            // player's size, as the opening only scales the drawing: re-measure it once settled.
+            var playerView by remember { mutableStateOf<PlayerView?>(null) }
+            LaunchedEffect(playerView) {
+                val view = playerView ?: return@LaunchedEffect
+                snapshotFlow { sheet.progress.value.let { it == 0f || it == 1f } }
+                    .collect { settled -> if (settled) view.videoSurfaceView?.requestLayout() }
+            }
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    PlayerView(ctx).also { playerView = it }.apply {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -496,7 +535,7 @@ fun PlayerScreen(
                         onDone = { connection.stop() },
                         onFullscreen = { setFullscreen(!fullscreen) },
                         onCollapse = { if (fullscreen) setFullscreen(false) else sheet.collapse() },
-                        onSettings = { speedDialog = true },
+                        onSettings = { if (streamInfo != null) settingsDialog = true else speedDialog = true },
                         filePath = current?.local?.filePath,
                     )
                 }
@@ -528,6 +567,47 @@ fun PlayerScreen(
         }
     }
 
+    if (settingsDialog) {
+        val currentSpeed = player?.playbackParameters?.speed ?: 1f
+        AlertDialog(
+            onDismissRequest = { settingsDialog = false },
+            title = { Text("Settings") },
+            text = {
+                Column {
+                    SettingsChoice(Icons.Outlined.HighQuality, "Quality", qualityLabel(streamHeight, playingQuality)) {
+                        settingsDialog = false; qualityDialog = true
+                    }
+                    SettingsChoice(Icons.Outlined.Speed, "Playback speed", speedLabel(currentSpeed)) {
+                        settingsDialog = false; speedDialog = true
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
+    val info = streamInfo
+    if (qualityDialog && info != null) {
+        AlertDialog(
+            onDismissRequest = { qualityDialog = false },
+            title = { Text("Quality") },
+            text = {
+                Column {
+                    val options: List<Int?> = listOf<Int?>(null) + info.heights.filter { it <= MAX_STREAM_HEIGHT }
+                    options.forEach { height ->
+                        Row(Modifier.fillMaxWidth().clickable { connection.setQuality(height); qualityDialog = false }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(28.dp)) { if (height == streamHeight) Icon(Icons.Filled.Check, contentDescription = null) }
+                            Column {
+                                Text(if (height == null) "Auto" else "${height}p", fontSize = 15.sp)
+                                if (height == null) Text("By your connection", fontSize = 12.sp, color = Stow.colors.secondaryText)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+        )
+    }
     if (speedDialog) {
         val currentSpeed = player?.playbackParameters?.speed ?: 1f
         AlertDialog(
@@ -539,7 +619,7 @@ fun PlayerScreen(
                         Row(Modifier.fillMaxWidth().clickable { connection.setSpeed(speed); speedDialog = false }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(28.dp)) { if (speed == currentSpeed) Icon(Icons.Filled.Check, contentDescription = null) }
-                            Text(if (speed == 1f) "Normal" else "${speed}x".replace(".0x", "x"), fontSize = 15.sp)
+                            Text(speedLabel(speed), fontSize = 15.sp)
                         }
                     }
                 }
