@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.5",
+          "buildVersion": "8",
+          "date": "2026-11-29",
+          "localizedDescription": "- Full screen: the progress line hides with the controls, as on YouTube (tap to bring it back)",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.5/Stow-0.2.5.ipa",
+          "size": 16637348,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.4",
           "buildVersion": "7",
           "date": "2026-11-29",
