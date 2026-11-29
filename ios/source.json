@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.2",
+          "buildVersion": "5",
+          "date": "2026-11-29",
+          "localizedDescription": "Pick up where you left off: streamed videos now remember their place too, and their thumbnails show how far you got.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.2/Stow-0.2.2.ipa",
+          "size": 16181040,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.1",
           "buildVersion": "4",
           "date": "2026-11-28",
