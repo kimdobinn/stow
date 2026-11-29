@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.4",
+          "buildVersion": "7",
+          "date": "2026-11-29",
+          "localizedDescription": "- Chapters: gaps in the seek bar, the chapter's name by the time, and a row of chapter cards\n- Seek-bar previews for streamed videos\n- Views, likes and date under the title, and the description (links open, times seek)\n- Play next / Add to queue, Share (from where you are), and Listen only\n- The thumbnail shows while a video loads, and the next video is looked up ahead\n- Continue watching on Home, and search filters\n- Channels can download new videos automatically; watched downloads can be deleted after a chosen time",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.4/Stow-0.2.4.ipa",
+          "size": 16636884,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.3",
           "buildVersion": "6",
           "date": "2026-11-29",
