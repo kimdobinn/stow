@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.7",
+          "buildVersion": "10",
+          "date": "2026-11-29",
+          "localizedDescription": "Buttons over the video (pause, minimize) work again; 0.2.6 broke them. New You tab: your watch history, playlists, downloads and channels in one place. Full screen shows the video's title when you tap.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.7/Stow-0.2.7.ipa",
+          "size": 16753802,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.6",
           "buildVersion": "9",
           "date": "2026-11-29",
