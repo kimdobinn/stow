@@ -95,6 +95,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -499,7 +500,7 @@ fun PlayerScreen(
                     }
                 }
                 // All the comments slide up over the page under the video, which stays in view.
-                CommentsPanel(comments, Modifier.offset { IntOffset(0, (videoTop + videoHeight).roundToInt()) }
+                CommentsPanel(comments, onOpenChannel = actions.openChannel, modifier = Modifier.offset { IntOffset(0, (videoTop + videoHeight).roundToInt()) }
                         .width(width.px()).height((height - videoTop - videoHeight).coerceAtLeast(0f).px())
                         .graphicsLayer { alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f) })
             }
@@ -840,7 +841,13 @@ private fun PlayerControls(
                 player.setPlaybackSpeed(HOLD_SPEED)
                 player.play()
                 try {
-                    waitForUpOrCancellation()
+                    // Until the finger lifts, wherever it moves: its moves are kept from the page and
+                    // the player (which would take them as a drag and end the hold).
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        if (event.changes.none { it.pressed }) break
+                    }
                 } finally {
                     player.playbackParameters = previous
                     if (!wasPlaying) player.pause()

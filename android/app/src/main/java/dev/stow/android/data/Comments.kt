@@ -8,6 +8,8 @@ data class Comment(
     val id: String,
     val author: String,
     val authorThumbnail: String?,
+    /** The author's channel ID (UC…), for going to their channel; null when yt-dlp didn't say. */
+    val authorId: String? = null,
     val text: String,
     val likes: Long,
     /** Seconds since 1970. */
@@ -46,6 +48,7 @@ object Comments {
             val comment = Comment(
                 id = id, author = o.optString("author"),
                 authorThumbnail = o.optString("author_thumbnail").ifEmpty { null },
+                authorId = o.optString("author_id").takeIf { it.startsWith("UC") },
                 text = o.optString("text"), likes = o.optLong("like_count"),
                 postedAt = if (o.has("timestamp") && !o.isNull("timestamp")) o.optLong("timestamp") else null,
                 isPinned = o.optBoolean("is_pinned"), byUploader = o.optBoolean("author_is_uploader"),

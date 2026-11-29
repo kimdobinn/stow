@@ -2,6 +2,8 @@ package dev.stow.android.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class YouTubeListingTest {
@@ -72,5 +74,11 @@ class YouTubeListingTest {
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg", video.thumbnailUrl)
         assertNull(YouTubeListing.video("""{"title":"no id"}"""))
         assertNull(YouTubeListing.video("not json"))
+    }
+
+    @Test fun aChannelThatNeverUploadedIsEmptyNotAnError() {
+        assertTrue(YouTubeListing.hasNoVideosTab("[youtube:tab] UCscn169NlZna3ARUH4gi14w: This channel does not have a videos tab"))
+        assertFalse(YouTubeListing.hasNoVideosTab("Unable to download API page"))
+        assertFalse(YouTubeListing.hasNoVideosTab(null))
     }
 }

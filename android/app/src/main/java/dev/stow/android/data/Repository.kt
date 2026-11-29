@@ -611,15 +611,23 @@ class Repository(private val context: Context) {
         val known = _channelPages.value[channelId]
         if (known != null && System.currentTimeMillis() - known.loadedAt < CHANNEL_PAGE_FRESH_MS) return
         val (uploadsJson, streamsJson) = kotlinx.coroutines.coroutineScope {
-            val uploads = async { YtDlp.channelTab(context, channelId, "videos", CHANNEL_PAGE_VIDEOS) }
+            val uploads = async {
+                try {
+                    YtDlp.channelTab(context, channelId, "videos", CHANNEL_PAGE_VIDEOS)
+                } catch (e: Exception) {
+                    // Someone who never uploaded (most people in the comments): an empty channel, as on YouTube.
+                    if (YouTubeListing.hasNoVideosTab(e.message)) null else throw e
+                }
+            }
             val streams = async { runCatching { YtDlp.channelTab(context, channelId, "streams", CHANNEL_PAGE_STREAMS) }.getOrNull() }
             uploads.await() to streams.await()
         }
-        val uploads = YouTubeListing.parse(uploadsJson)
+        val uploads = uploadsJson?.let(YouTubeListing::parse).orEmpty()
         val streams = streamsJson?.let(YouTubeListing::parse).orEmpty().filter { it.isPastStream }
         addFound(uploads + streams)
-        val page = ChannelPage(YouTubeListing.channelTitle(uploadsJson).orEmpty(), YouTubeListing.channelAvatar(uploadsJson),
-                               uploads.map { it.id }, streams.map { it.id }, System.currentTimeMillis(), YouTubeListing.channelHandle(uploadsJson))
+        val about = uploadsJson ?: streamsJson
+        val page = ChannelPage(about?.let(YouTubeListing::channelTitle).orEmpty(), about?.let(YouTubeListing::channelAvatar),
+                               uploads.map { it.id }, streams.map { it.id }, System.currentTimeMillis(), about?.let(YouTubeListing::channelHandle))
         _channelPages.value = _channelPages.value + (channelId to page)
     }
 

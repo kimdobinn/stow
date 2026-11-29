@@ -174,6 +174,9 @@ data class ChannelPage(val title: String, val avatarUrl: String?, val videoIds: 
  * channel's tab (…/videos, …/streams).
  */
 object YouTubeListing {
+    /** yt-dlp's answer for a channel that has never uploaded ("This channel does not have a videos tab"). */
+    fun hasNoVideosTab(error: String?): Boolean = error?.contains("does not have a videos tab", ignoreCase = true) == true
+
     /** The channel's picture, on a channel tab. */
     fun channelAvatar(json: String): String? {
         val thumbnails = JSONObject(json).optJSONArray("thumbnails") ?: return null

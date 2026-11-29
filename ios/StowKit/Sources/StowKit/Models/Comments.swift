@@ -5,6 +5,8 @@ public struct Comment: Hashable, Sendable, Identifiable {
     public var id: String
     public var author: String
     public var authorThumbnail: String?
+    /// The author's channel ID (UC…), for going to their channel; nil when yt-dlp didn't say.
+    public var authorId: String?
     public var text: String
     public var likes: Int
     public var postedAt: Date?
@@ -16,10 +18,12 @@ public struct Comment: Hashable, Sendable, Identifiable {
     public var replies: [Comment]
 
     public init(id: String, author: String, authorThumbnail: String?, text: String, likes: Int, postedAt: Date?,
-                isPinned: Bool = false, byUploader: Bool = false, isHearted: Bool = false, replies: [Comment] = []) {
+                isPinned: Bool = false, byUploader: Bool = false, isHearted: Bool = false, replies: [Comment] = [],
+                authorId: String? = nil) {
         self.id = id
         self.author = author
         self.authorThumbnail = authorThumbnail
+        self.authorId = authorId
         self.text = text
         self.likes = likes
         self.postedAt = postedAt
@@ -74,7 +78,8 @@ public enum Comments {
                 postedAt: o.number("timestamp").map(Date.init(epochSeconds:)),
                 isPinned: o.bool("is_pinned"),
                 byUploader: o.bool("author_is_uploader"),
-                isHearted: o.bool("is_favorited")
+                isHearted: o.bool("is_favorited"),
+                authorId: o.string("author_id").flatMap { $0.hasPrefix("UC") ? $0 : nil }
             )
             let parent = o.isNull("parent") ? "root" : (o.raw["parent"] as? String ?? "root")
             if parent == "root" { threads.append(comment) } else { replies[parent, default: []].append(comment) }

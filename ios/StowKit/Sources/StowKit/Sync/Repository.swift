@@ -275,7 +275,16 @@ public final class Repository {
     /// The channel's name, from whatever knows it.
     public func channelTitle(_ channelId: String) -> String {
         channel(channelId)?.title ?? knownChannels.first { $0.id == channelId }?.title
-            ?? channelPages[channelId]?.title.nilIfEmpty ?? channelVideos(channelId).first?.video.channelTitle ?? ""
+            ?? channelPages[channelId]?.title.nilIfEmpty ?? channelVideos(channelId).first?.video.channelTitle
+            ?? channelHints[channelId]?.title ?? ""
+    }
+
+    /// The name and picture of channels opened from a comment, for their page's header: someone
+    /// who never uploaded has an empty channel that names nobody.
+    public private(set) var channelHints: [String: (title: String, avatarURL: String?)] = [:]
+
+    public func rememberChannel(_ channelId: String, title: String, avatarURL: String?) {
+        channelHints[channelId] = (title, avatarURL)
     }
 
     public func groupVideos(_ group: ChannelGroup) -> [VideoItem] { Feeds.group(group, all: everything) }
@@ -832,14 +841,23 @@ public final class Repository {
     public func loadChannelPage(_ channelId: String) async throws {
         if let known = channelPages[channelId], Date.now.timeIntervalSince(known.loadedAt) < Self.channelPageFresh { return }
         let youtube = youtube
-        async let uploadsJSON = youtube.channelTab(channelId: channelId, tab: .videos, count: Self.channelPageVideos)
+        async let uploadsJSON: String? = {
+            do {
+                return try await youtube.channelTab(channelId: channelId, tab: .videos, count: Self.channelPageVideos)
+            } catch {
+                // Someone who never uploaded (most people in the comments): an empty channel, as on YouTube.
+                if YouTubeListing.hasNoVideosTab(String(describing: error)) { return nil }
+                throw error
+            }
+        }()
         async let streamsJSON = try? youtube.channelTab(channelId: channelId, tab: .streams, count: Self.channelPageStreams)
         let (uploadsText, streamsText) = try await (uploadsJSON, streamsJSON)
-        let uploads = try YouTubeListing.parse(uploadsText)
+        let uploads = try uploadsText.map(YouTubeListing.parse) ?? []
         let streams = (streamsText.flatMap { try? YouTubeListing.parse($0) } ?? []).filter(\.isPastStream)
         addFound(uploads + streams)
-        channelPages[channelId] = ChannelPage(title: YouTubeListing.channelTitle(uploadsText) ?? "",
-                                              avatarURL: YouTubeListing.channelAvatar(uploadsText),
+        let about = uploadsText ?? streamsText
+        channelPages[channelId] = ChannelPage(title: about.flatMap(YouTubeListing.channelTitle) ?? "",
+                                              avatarURL: about.flatMap(YouTubeListing.channelAvatar),
                                               videoIds: uploads.map(\.id), streamIds: streams.map(\.id), loadedAt: .now)
     }
 

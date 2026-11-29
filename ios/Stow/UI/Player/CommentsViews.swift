@@ -6,6 +6,7 @@ import SwiftUI
 struct CommentsCard: View {
     let video: Video
     @Environment(Repository.self) private var repository
+    @Environment(Shell.self) private var shell
     @Environment(\.stowColors) private var colors
     @State private var state: LoadState = .loading
     @State private var attempt = 0
@@ -71,7 +72,11 @@ struct CommentsCard: View {
         }
         .sheet(isPresented: $open) {
             if case .loaded(let page) = state {
-                CommentsSheet(page: page, onRefresh: { attempt += 1 }).sheetTheme(repository)
+                CommentsSheet(page: page, onRefresh: { attempt += 1 }, onOpenChannel: { id in
+                    // The sheet goes and the player shrinks to the mini player, then the channel opens.
+                    open = false
+                    shell.openChannel(id)
+                }).sheetTheme(repository)
             }
         }
     }
@@ -89,13 +94,14 @@ struct CommentsCard: View {
 struct CommentsSheet: View {
     let page: CommentsPage
     let onRefresh: () -> Void
+    let onOpenChannel: (String) -> Void
     @Environment(\.stowColors) private var colors
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             List(page.threads) { thread in
-                CommentThread(thread: thread)
+                CommentThread(thread: thread, onOpenChannel: onOpenChannel)
                     .listRowBackground(colors.raised)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
@@ -128,12 +134,13 @@ struct CommentsSheet: View {
 
 private struct CommentThread: View {
     let thread: Comment
+    let onOpenChannel: (String) -> Void
     @State private var showReplies = false
     @Environment(\.stowColors) private var colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            CommentRow(comment: thread, avatar: 32)
+            CommentRow(comment: thread, avatar: 32, onOpenChannel: onOpenChannel)
             if !thread.replies.isEmpty {
                 Button {
                     withAnimation(Motion.brisk) { showReplies.toggle() }
@@ -154,7 +161,7 @@ private struct CommentThread: View {
                 .padding(.top, 4)
                 if showReplies {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(thread.replies) { CommentRow(comment: $0, avatar: 24) }
+                        ForEach(thread.replies) { CommentRow(comment: $0, avatar: 24, onOpenChannel: onOpenChannel) }
                     }
                     .padding(.leading, 42)
                     .padding(.top, 8)
@@ -168,8 +175,17 @@ private struct CommentThread: View {
 private struct CommentRow: View {
     let comment: Comment
     let avatar: CGFloat
+    let onOpenChannel: (String) -> Void
     @State private var showAll = false
     @Environment(\.stowColors) private var colors
+
+    @Environment(Repository.self) private var repository
+
+    private func openChannel() {
+        guard let id = comment.authorId else { return }
+        repository.rememberChannel(id, title: comment.author, avatarURL: comment.authorThumbnail)
+        onOpenChannel(id)
+    }
 
     private var isLong: Bool {
         comment.text.count > 300 || comment.text.filter { $0 == "\n" }.count >= 5
@@ -177,7 +193,12 @@ private struct CommentRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            // Their picture and name go to their channel, as on YouTube.
             ChannelAvatar(url: comment.authorThumbnail, name: comment.author.trimmingPrefix("@").description, size: avatar)
+                .contentShape(Circle())
+                .onTapGesture { openChannel() }
+                .accessibilityAddTraits(comment.authorId == nil ? [] : .isButton)
+                .accessibilityHint(comment.authorId == nil ? "" : "Goes to their channel")
             VStack(alignment: .leading, spacing: 2) {
                 if comment.isPinned {
                     Label("Pinned", systemImage: "pin")
@@ -190,6 +211,7 @@ private struct CommentRow: View {
                         .foregroundStyle(colors.text)
                         .padding(.horizontal, comment.byUploader ? 6 : 0)
                         .background(comment.byUploader ? colors.chip : .clear, in: Capsule())
+                        .onTapGesture { openChannel() }
                     if let posted = comment.postedAt {
                         Text("  ·  " + Format.ago(posted))
                             .font(.caption)

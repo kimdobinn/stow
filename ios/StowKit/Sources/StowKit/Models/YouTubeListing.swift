@@ -3,6 +3,11 @@ import Foundation
 /// YouTube lists from yt-dlp's `--flat-playlist -J` answer: search results (`ytsearchN:`) or a
 /// channel's tab (…/videos, …/streams).
 public enum YouTubeListing {
+    /// yt-dlp's answer for a channel that has never uploaded ("This channel does not have a videos tab").
+    public static func hasNoVideosTab(_ error: String) -> Bool {
+        error.range(of: "does not have a videos tab", options: .caseInsensitive) != nil
+    }
+
     /// The channel's picture, on a channel tab.
     public static func channelAvatar(_ json: String) -> String? {
         guard let root = try? JSONObject(parsing: json) else { return nil }

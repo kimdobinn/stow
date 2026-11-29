@@ -5,6 +5,11 @@ import Testing
 /// Ported from the Android app's YouTubeListingTest, YouTubeFeedsTest, FeedsTest,
 /// DownloadQualityTest and CommentsTest.
 @Suite struct YouTubeListingTests {
+    @Test func aChannelThatNeverUploadedIsEmptyNotAnError() {
+        #expect(YouTubeListing.hasNoVideosTab("[youtube:tab] UCscn169NlZna3ARUH4gi14w: This channel does not have a videos tab"))
+        #expect(!YouTubeListing.hasNoVideosTab("Unable to download API page"))
+    }
+
     /// Trimmed from yt-dlp's `ytsearch:` answer with `--flat-playlist -J`.
     private let json = """
         {"_type":"playlist","entries":[
@@ -210,7 +215,7 @@ import Testing
     private let json = """
         {"id":"v","formats":[{"url":"x"}],"comment_count":1234,"comments":[
           {"id":"a","parent":"root","text":"First!","author":"@ann","like_count":1500,"timestamp":1800000000,
-           "is_pinned":true,"author_is_uploader":true,"is_favorited":true,"author_thumbnail":"https://yt3.ggpht.com/a.jpg"},
+           "is_pinned":true,"author_is_uploader":true,"is_favorited":true,"author_thumbnail":"https://yt3.ggpht.com/a.jpg","author_id":"UCann"},
           {"id":"b","parent":"root","text":"Second","author":"@bob"},
           {"id":"a.1","parent":"a","text":"reply one","author":"@cat","like_count":3},
           {"id":"a.2","parent":"a","text":"reply two","author":"@dan"},
@@ -236,6 +241,9 @@ import Testing
         #expect(second.likes == 0)
         #expect(second.postedAt == nil)
         #expect(second.authorThumbnail == nil)
+        // The author's channel, for going there from their picture.
+        #expect(first.authorId == "UCann")
+        #expect(second.authorId == nil)
         #expect(!second.isPinned)
     }
 

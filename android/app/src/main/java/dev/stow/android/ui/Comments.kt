@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
@@ -75,6 +76,17 @@ import dev.stow.android.data.CommentsPage
 import dev.stow.android.data.Video
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+
+/**
+ * The name and picture of channels opened from a comment, for their page's header: someone who
+ * never uploaded has an empty channel that names nobody.
+ */
+object ChannelHints {
+    private val known = androidx.compose.runtime.mutableStateMapOf<String, Pair<String, String?>>()
+    fun remember(id: String, title: String, avatar: String?) { known[id] = title to avatar }
+    fun title(id: String): String? = known[id]?.first
+    fun avatar(id: String): String? = known[id]?.second
+}
 
 internal sealed interface CommentsState {
     data object Loading : CommentsState
@@ -173,7 +185,7 @@ fun CommentsCard(comments: CommentsHolder) {
  * over the area under the video.
  */
 @Composable
-fun CommentsPanel(comments: CommentsHolder, modifier: Modifier = Modifier) {
+fun CommentsPanel(comments: CommentsHolder, onOpenChannel: (String) -> Unit, modifier: Modifier = Modifier) {
     val page = rememberLast((comments.state as? CommentsState.Loaded)?.page)
     // Shown from the moment it opens until it has slid away.
     var shown by remember(comments) { mutableStateOf(false) }
@@ -264,17 +276,17 @@ fun CommentsPanel(comments: CommentsHolder, modifier: Modifier = Modifier) {
             HorizontalDivider(thickness = 0.5.dp, color = Stow.colors.divider)
             LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), verticalArrangement = Arrangement.spacedBy(18.dp),
                        contentPadding = PaddingValues(16.dp)) {
-                items(page.threads, key = { it.id }) { CommentThread(it) }
+                items(page.threads, key = { it.id }) { CommentThread(it, onOpenChannel) }
             }
         }
     }
 }
 
 @Composable
-private fun CommentThread(thread: Comment) {
+private fun CommentThread(thread: Comment, onOpenChannel: (String) -> Unit) {
     var showReplies by remember(thread.id) { mutableStateOf(false) }
     Column {
-        CommentRow(thread, 32)
+        CommentRow(thread, 32, onOpenChannel)
         if (thread.replies.isNotEmpty()) {
             Row(Modifier.padding(start = 42.dp, top = 6.dp).clip12().clickable { showReplies = !showReplies }
                     .padding(vertical = 4.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -286,7 +298,7 @@ private fun CommentThread(thread: Comment) {
             // The thread opens downward and the replies fade in as it grows (and fold away the same way).
             Appear(showReplies, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
                 Column(Modifier.padding(start = 42.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    thread.replies.forEach { CommentRow(it, 24) }
+                    thread.replies.forEach { CommentRow(it, 24, onOpenChannel) }
                 }
             }
         }
@@ -294,11 +306,18 @@ private fun CommentThread(thread: Comment) {
 }
 
 @Composable
-private fun CommentRow(comment: Comment, avatar: Int) {
+private fun CommentRow(comment: Comment, avatar: Int, onOpenChannel: (String) -> Unit) {
     var showAll by remember(comment.id) { mutableStateOf(false) }
     val long = comment.text.length > 300 || comment.text.count { it == '\n' } >= 5
     Row {
-        ChannelAvatar(comment.authorThumbnail, avatar.dp, name = comment.author.removePrefix("@"))
+        // Their picture and name go to their channel, as on YouTube.
+        val toChannel = comment.authorId?.let { id ->
+            Modifier.clickable(onClickLabel = "Go to channel") {
+                ChannelHints.remember(id, comment.author, comment.authorThumbnail)
+                onOpenChannel(id)
+            }
+        } ?: Modifier
+        ChannelAvatar(comment.authorThumbnail, avatar.dp, Modifier.clip(CircleShape).then(toChannel), name = comment.author.removePrefix("@"))
         Spacer(Modifier.width(10.dp))
         // Read more / Show less grows and shrinks the comment smoothly.
         Column(Modifier.weight(1f).animateContentSize(tween(Motion.MEDIUM, easing = Motion.Standard))) {
@@ -310,7 +329,7 @@ private fun CommentRow(comment: Comment, avatar: Int) {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val name = Modifier.then(if (comment.byUploader) Modifier.clip12().background(Stow.colors.chip).padding(horizontal = 6.dp) else Modifier)
+                val name = toChannel.then(if (comment.byUploader) Modifier.clip12().background(Stow.colors.chip).padding(horizontal = 6.dp) else Modifier)
                 Text(comment.author, style = StowType.caption, fontWeight = FontWeight.SemiBold, color = Stow.colors.text, modifier = name)
                 comment.postedAt?.let {
                     Text("  ·  " + Format.ago(java.util.Date(it * 1000)), style = StowType.caption, color = Stow.colors.secondaryText)

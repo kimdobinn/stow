@@ -20,6 +20,8 @@ struct VideoGestures: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped(_:)))
         let hold = UILongPressGestureRecognizer(target: coordinator, action: #selector(Coordinator.held(_:)))
         hold.minimumPressDuration = 0.4
+        hold.delegate = coordinator
+        coordinator.hold = hold
         let pan = UIPanGestureRecognizer(target: coordinator, action: #selector(Coordinator.panned(_:)))
         pan.delegate = coordinator
         [tap, hold, pan].forEach(view.addGestureRecognizer)
@@ -32,6 +34,7 @@ struct VideoGestures: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: VideoGestures?
+        weak var hold: UILongPressGestureRecognizer?
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view else { return }
@@ -53,6 +56,13 @@ struct VideoGestures: UIViewRepresentable {
             case .ended, .cancelled: parent?.onDragEnd(gesture.translation(in: view).y, gesture.velocity(in: view).y)
             default: break
             }
+        }
+
+        /// Once the hold has begun, 2× lasts until the finger lifts, wherever it moves: nothing else
+        /// (this view's drag, the page's scrolling, the player's) may start and cancel it. Moving
+        /// before then is a drag, and the hold gives way.
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            gesture === hold && !(other is UITapGestureRecognizer)
         }
 
         /// Only up and down: sideways belongs to the seek bar.

@@ -556,8 +556,8 @@ class MainActivity : ComponentActivity() {
                         val loaded = page?.let { (it.videoIds + it.streamIds).mapNotNull { v -> itemsById[v] } }.orEmpty()
                         val videos = loaded + known.filterNot { k -> loaded.any { it.id == k.id } }
                         val currentTitle = channel?.title ?: knownChannels.firstOrNull { it.id == id }?.title ?: page?.title?.takeIf { it.isNotEmpty() }
-                            ?: videos.firstOrNull()?.video?.channelTitle.orEmpty()
-                        val currentAvatar = channel?.avatarUrl ?: page?.avatarUrl ?: avatars[id]
+                            ?: videos.firstOrNull()?.video?.channelTitle ?: id?.let(dev.stow.android.ui.ChannelHints::title).orEmpty()
+                        val currentAvatar = channel?.avatarUrl ?: page?.avatarUrl ?: avatars[id] ?: id?.let(dev.stow.android.ui.ChannelHints::avatar)
                         LaunchedEffect(currentTitle) { if (currentTitle.isNotEmpty()) knownTitle = currentTitle }
                         LaunchedEffect(currentAvatar) { if (currentAvatar != null) knownAvatar = currentAvatar }
                         val title = dev.stow.android.ui.ChannelPageRules.title(currentTitle, knownTitle)

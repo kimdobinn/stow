@@ -117,7 +117,7 @@ struct ChannelScreen: View {
 
     private func header(channel: Channel?, count: Int, title: String) -> some View {
         let groupNames = repository.groups.filter { $0.channels.contains { $0.id == channelId } }.map(\.name)
-        let avatar = channel?.avatarURL ?? repository.avatars[channelId] ?? knownAvatar
+        let avatar = channel?.avatarURL ?? repository.avatars[channelId] ?? knownAvatar ?? repository.channelHints[channelId]?.avatarURL
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                                                    : AnyLayout(HStackLayout(spacing: 16))
         return layout {
