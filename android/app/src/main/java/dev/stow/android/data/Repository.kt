@@ -39,6 +39,7 @@ import dev.stow.android.standalone.YtDlpTool
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.transform
 
 sealed interface PairState {
     data class Unpaired(val message: String? = null) : PairState
@@ -57,6 +58,8 @@ class Repository(private val context: Context) {
     val positions = PositionStore(File(context.filesDir, "positions.json"))
     val playlistStore = PlaylistStore(context)
     val stats = WatchStats(context)
+    /** The videos of streamed positions, so Continue watching has them after a relaunch. */
+    private val watching = WatchingVideos(File(context.filesDir, "watching.json"))
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var observing: Job? = null
@@ -138,7 +141,10 @@ class Repository(private val context: Context) {
 
     /** Videos found by searching YouTube on the phone, newest search last (this run of the app only). */
     private val searched = MutableStateFlow<Map<String, Video>>(emptyMap())
-    private val youtubeVideos = combine(_youtubeFeeds, searched, _mode) { feeds, searched, mode -> Triple(feeds, searched, mode) }
+    private val youtubeVideos = combine(_youtubeFeeds, searched, _mode, watching.videos) { feeds, searched, mode, watching ->
+        // Videos you're partway through that nothing else lists any more count as found by a search.
+        Triple(feeds, if (watching.isEmpty()) searched else watching + searched, mode)
+    }
 
     /**
      * Every known video (sent to the phone, recent on a channel, in YouTube's feeds or found by a
@@ -181,10 +187,30 @@ class Repository(private val context: Context) {
 
     val isPaired: Boolean get() = _pairState.value == PairState.Paired && _mode.value == AppMode.MAC
 
+    /** Home's Continue watching shelf: videos you're partway through, the most recently played first. */
+    val continueWatching: StateFlow<List<VideoItem>> =
+        items.map { ContinueWatching.shelf(it.values) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * [items] for the screens: the latest at most every [SCREEN_UPDATE_MS]. Each change rebuilds
+     * the lists on the main thread; at launch (the stores, the channels, the feeds and the older
+     * downloads' backfill each change it) and while a download counts up, that was a full rebuild
+     * many times a second.
+     */
+    val screenItems: StateFlow<Map<String, VideoItem>> = items
+        // A StateFlow keeps only the latest for a busy collector: the pause skips what came in between.
+        .transform { emit(it); delay(SCREEN_UPDATE_MS) }
+        .stateIn(scope, SharingStarted.Eagerly, items.value)
+
     init {
         // Downloads made before 0.9.0 don't carry their video: take it from whatever lists it
         // (the Mac's sent videos and channels, feeds, searches), so they stay listed without the Mac.
         scope.launch { items.collect { all -> backfillDownloads(all.values.map { it.video }) } }
+        // New videos from channels set to download automatically, as the checks (or the Mac) bring them.
+        scope.launch {
+            dev.stow.android.Startup.settled()
+            combine(_channels, prefs.autoDownloadChannels, ::Pair).collect { (channels, on) -> queueNewVideos(channels, on) }
+        }
     }
 
     private fun backfillDownloads(known: Iterable<Video>) {
@@ -201,6 +227,8 @@ class Repository(private val context: Context) {
     private fun recoverOrphanDownloads() {
         if (recovering?.isActive == true) return
         recovering = scope.launch(Dispatchers.IO) {
+            // Each look-up is a yt-dlp run: not while the first screen is being drawn.
+            dev.stow.android.Startup.settled()
             val listed = (standalone.channels.value.flatMap { c -> c.recent.map { it.video.id } } +
                           standalone.youtubeFeeds.value.let { f -> (f.recommended + f.subscriptions).map { it.id } }).toSet()
             for (id in DownloadBackfill.orphans(local.videos.value, listed)) {
@@ -550,9 +578,13 @@ class Repository(private val context: Context) {
         }
     }
 
-    /** Searches all of YouTube; the results join [items] (so they play and download like any video). Returns their ids. */
-    suspend fun searchYouTube(query: String): List<String> {
-        val videos = YouTubeListing.parse(YtDlp.search(context, query, SEARCH_RESULTS))
+    /**
+     * Searches all of YouTube, with YouTube's own `filters`; the results join [items] (so they play
+     * and download like any video). Returns their ids.
+     */
+    suspend fun searchYouTube(query: String, filters: SearchFilters = SearchFilters()): List<String> {
+        val url = filters.takeUnless { it.isDefault }?.resultsUrl(query)
+        val videos = YouTubeListing.parse(YtDlp.search(context, query, SEARCH_RESULTS, url))
         prefs.addRecentSearch(query)
         addFound(videos)
         return videos.map { it.id }
@@ -651,8 +683,26 @@ class Repository(private val context: Context) {
 
     /** Remembers where you are in a video, downloaded or streamed, to pick up from there next time. */
     fun savePosition(id: String, positionMs: Long, durationMs: Long) {
-        if (local[id] == null) return positions.save(id, positionMs, durationMs)
+        if (local[id] == null) {
+            positions.save(id, positionMs, durationMs)
+            // Its video too, while it's partway: searches and channel pages aren't kept past this run.
+            val saved = positions[id] ?: return
+            val video = items.value[id]?.video
+            if (video != null && ContinueWatching.isPartway(saved.positionMs, saved.durationMs.takeIf { it > 0 } ?: ((video.durationSeconds ?: 0) * 1000))) {
+                watching.remember(video)
+            } else {
+                watching.forget(id)
+            }
+            return
+        }
         local.update(id) { it?.copy(positionMs = positionMs, durationMs = if (durationMs > 0) durationMs else it.durationMs) }
+    }
+
+    /** "Remove from Continue watching": forgets where you left off (it starts from the beginning next time). */
+    fun removeFromContinueWatching(id: String) {
+        positions.remove(id)
+        watching.forget(id)
+        if ((local[id]?.positionMs ?: 0) > 0) local.update(id) { it?.copy(positionMs = 0) }
     }
 
     fun retry(id: String) {
@@ -831,6 +881,38 @@ class Repository(private val context: Context) {
         }
     }
 
+    // Automatic downloads
+
+    /** "Download new videos automatically" on a channel's page. */
+    fun setAutoDownload(channelId: String, on: Boolean) = prefs.setAutoDownload(channelId, on)
+
+    /**
+     * Queues the channels' new videos like a tap on Download (Wi-Fi only and the quality as set):
+     * ones uploaded since their channel was set to download automatically, and not watched yet.
+     */
+    private fun queueNewVideos(channels: List<Channel>, on: Map<String, Long>) {
+        if (on.isEmpty() || _mode.value == AppMode.CHOOSING) return
+        val all = items.value
+        val known = local.videos.value.keys + all.values.filter { it.watched }.map { it.id }
+        val signedIn = !isStandalone || standalone.account.value.state == AccountState.SIGNED_IN
+        val videos = channels.filter { it.id in on }.flatMap { c -> c.recent.map { it.video } }
+            .filter { signedIn || !it.isMembersOnly }
+        val queued = AutoDownload.newVideos(videos, on, known)
+        for (video in queued) download(all[video.id] ?: VideoItem(video, null, local[video.id], false))
+        if (queued.isNotEmpty()) Log.i(TAG, "Downloading ${queued.size} new videos by themselves")
+    }
+
+    /**
+     * Settings › "Delete watched downloads after": deletes the watched downloads older than that
+     * (their list entries stay). With the app's regular background work. `playing` is kept.
+     */
+    fun cleanUpWatchedDownloads(playing: String? = null): Int {
+        val expired = AutoDownload.expiredWatched(items.value.values, prefs.watchedCleanup.value, keep = setOfNotNull(playing))
+        expired.forEach { deleteDownload(it.id) }
+        if (expired.isNotEmpty()) Log.i(TAG, "Deleted ${expired.size} watched downloads by themselves")
+        return expired.size
+    }
+
     fun storageUsedBytes(): Long = YtDlp.downloadDir(context).walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     companion object {
@@ -841,6 +923,8 @@ class Repository(private val context: Context) {
         const val CHANNEL_PAGE_VIDEOS = 30
         const val CHANNEL_PAGE_STREAMS = 15
         const val CHANNEL_PAGE_FRESH_MS = 30 * 60 * 1000L
+        /** How often the screens get [items] at most. */
+        const val SCREEN_UPDATE_MS = 120L
         /** Where FCM keeps its auto-init flag (firebase-messaging's own SharedPreferences). */
         private const val FCM_PREFS = "com.google.firebase.messaging"
         private const val FCM_AUTO_INIT = "auto_init"

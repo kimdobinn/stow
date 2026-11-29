@@ -11,7 +11,6 @@ enum BackgroundWork {
     static let downloadsID = "dev.stow.ios.downloads"
     /// iOS decides when; this is the soonest it may.
     static let refreshInterval: TimeInterval = 30 * 60
-    private static let log = Logger(subsystem: "dev.stow.ios", category: "background")
 
     static func register(_ services: AppServices) {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshID, using: .main) { task in
@@ -23,24 +22,36 @@ enum BackgroundWork {
     }
 
     static func scheduleRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: refreshID)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: refreshInterval)
-        submit(request)
+        let (id, interval) = (refreshID, refreshInterval)
+        submit {
+            let request = BGAppRefreshTaskRequest(identifier: id)
+            request.earliestBeginDate = Date(timeIntervalSinceNow: interval)
+            return request
+        }
     }
 
     static func scheduleDownloads() {
-        let request = BGProcessingTaskRequest(identifier: downloadsID)
-        request.requiresNetworkConnectivity = true
-        request.requiresExternalPower = false
-        submit(request)
+        let id = downloadsID
+        submit {
+            let request = BGProcessingTaskRequest(identifier: id)
+            request.requiresNetworkConnectivity = true
+            request.requiresExternalPower = false
+            return request
+        }
     }
 
-    private static func submit(_ request: BGTaskRequest) {
-        do {
-            try BGTaskScheduler.shared.submit(request)
-        } catch {
-            // Always the case in the simulator, and when Background App Refresh is off.
-            log.info("Couldn't schedule \(request.identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+    /// `submit` is synchronous and can block for a while (Apple suggests not calling it on the
+    /// main thread): it goes to a background queue, so leaving the app never waits on it.
+    private static func submit(_ make: @escaping @Sendable () -> BGTaskRequest) {
+        DispatchQueue.global(qos: .utility).async {
+            let request = make()
+            do {
+                try BGTaskScheduler.shared.submit(request)
+            } catch {
+                // Always the case in the simulator, and when Background App Refresh is off.
+                Logger(subsystem: "dev.stow.ios", category: "background")
+                    .info("Couldn't schedule \(request.identifier, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -55,7 +66,10 @@ enum BackgroundWork {
         }
         let work = Task { @MainActor in
             let ok = await repository.backgroundRefresh()
+            services.cleanUpWatchedDownloads()
             if !downloads { await services.checkForUpdatesIfDue() }
+            // New videos queued by the refresh (automatic downloads) get their time later.
+            if !downloads, !repository.downloads.queuedIds.isEmpty { scheduleDownloads() }
             if downloads { await repository.downloads.waitUntilIdle() }
             if downloads { keeper.inProcessingTask = false }
             finish.complete(ok)

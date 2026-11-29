@@ -1,9 +1,10 @@
 import StowKit
 import SwiftUI
 
-/// Like YouTube's Home: everything YouTube recommends, from any channel. Chips after "All" are
-/// your channel groups: one shows only its channels, newest first, ending in "You're all caught
-/// up". Long-press a group's chip to edit it; "+" makes one.
+/// Like YouTube's Home: what you were watching (Continue watching), then everything YouTube
+/// recommends, from any channel. Chips after "All" are your channel groups: one shows only its
+/// channels, newest first, ending in "You're all caught up". Long-press a group's chip to edit
+/// it; "+" makes one.
 struct HomeScreen: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
@@ -17,6 +18,8 @@ struct HomeScreen: View {
         let group = groups.first { $0.id == groupId }
         let groupVideos = group.map(repository.groupVideos) ?? []
         let actions = shell.actions
+        // Only on "All": a group's chip shows just its channels.
+        let continuing = group == nil ? repository.continueWatching : []
         ScrollView {
             LazyVStack(spacing: 0) {
                 UpdateBanner()
@@ -43,12 +46,15 @@ struct HomeScreen: View {
                 if let group {
                     groupFeed(group, videos: groupVideos, actions: actions)
                 } else {
+                    ContinueWatchingShelf(items: continuing)
                     allFeed(actions: actions)
                 }
             }
             // A video marked watched leaves a group's feed and the cards below close the gap;
             // banners slide in and fold away instead of pushing the feed in one frame.
             .animation(Motion.standard, value: groupVideos.filter { !$0.watched }.map(\.id))
+            // The shelf slides in when there's something to continue, and folds away with its last card.
+            .animation(Motion.standard, value: continuing.isEmpty)
             .animation(Motion.standard, value: BannerKey(updates: updates.showsBanner,
                                                          expired: repository.standalone?.showsExpiredBanner ?? false,
                                                          signIn: repository.standalone?.showsSignInPrompt ?? false))

@@ -22,6 +22,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val repository = app.repository
         // At most once a day, so the dot on the settings button is there before you open the app.
         app.updater.checkIfDue()
+        // Settings › "Delete watched downloads after", in either mode.
+        runCatching { repository.cleanUpWatchedDownloads(app.playing) }
         // Only a paired phone in Mac mode has anything to read (standalone never touches Firebase).
         // Switched to standalone (or unpaired) while this ran: it stops there, its answer unused.
         val era = repository.modeEra

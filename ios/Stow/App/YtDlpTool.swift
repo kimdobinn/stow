@@ -37,17 +37,20 @@ nonisolated struct YtDlpTool: YouTubeTool {
 
     /// HLS first (AVPlayer picks the quality, capped by the player); then separate H.264 and AAC;
     /// then the single progressive file.
+    /// "Listen only" takes the best sound on its own, whichever way the picture comes.
     func stream(_ video: Video, cookies: URL?) async throws -> StreamInfo {
         let stream = try await ytdlp.stream(videoID: video.id, cookies: cookies)
+        let listen = stream.bestAudioURL ?? stream.audioURL
         if let hls = stream.hlsURL {
-            return StreamInfo(url: hls, headers: stream.headers, expiresAt: stream.expiresAt)
+            return StreamInfo(url: hls, headers: stream.headers, expiresAt: stream.expiresAt, details: stream.details, listenURL: listen)
         }
         if let videoURL = stream.videoURL, let audioURL = stream.audioURL {
             return StreamInfo(url: videoURL, headers: stream.headers, audioURL: audioURL, expiresAt: stream.expiresAt,
-                              height: stream.videoHeight)
+                              height: stream.videoHeight, details: stream.details, listenURL: listen)
         }
         if let progressive = stream.progressiveURL {
-            return StreamInfo(url: progressive, headers: stream.headers, expiresAt: stream.expiresAt, height: stream.progressiveHeight)
+            return StreamInfo(url: progressive, headers: stream.headers, expiresAt: stream.expiresAt, height: stream.progressiveHeight,
+                              details: stream.details, listenURL: listen)
         }
         throw YtDlpError.noPlayableFormat
     }

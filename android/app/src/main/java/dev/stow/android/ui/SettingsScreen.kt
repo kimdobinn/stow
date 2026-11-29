@@ -13,6 +13,8 @@ import androidx.compose.foundation.border
 import dev.stow.android.data.AppTheme
 import dev.stow.android.data.DownloadQuality
 import dev.stow.android.data.StreamQuality
+import dev.stow.android.data.WatchedCleanup
+import androidx.compose.material.icons.rounded.AutoDelete
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.RadioButton
@@ -106,6 +108,9 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     val quality by repository.prefs.downloadQuality.collectAsStateWithLifecycle()
     var pickQuality by remember { mutableStateOf(false) }
     var pickStreamQuality by remember { mutableStateOf(false) }
+    val cleanup by repository.prefs.watchedCleanup.collectAsStateWithLifecycle()
+    var pickCleanup by remember { mutableStateOf(false) }
+    val autoChannels by repository.prefs.autoDownloadChannels.collectAsStateWithLifecycle()
     val streamQuality by repository.prefs.streamQuality.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -151,8 +156,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                     StowSwitch(grayscale, repository.prefs::setGrayscale)
                 }
             }
-            Section("Downloads", footer = if (standaloneMode) "Videos download only when you tap the download button."
-                                          else "Videos download only when you tap the download button, here or with Send to Phone on the Mac.") {
+            Section("Downloads", footer = downloadsFooter(standaloneMode, autoChannels.size)) {
                 SettingRow(Icons.Rounded.Wifi, Blue, "Download on Wi-Fi only", if (wifiOnly) "Waits for Wi-Fi" else "Also uses mobile data",
                            onClick = { repository.setWifiOnly(!wifiOnly) }) {
                     StowSwitch(wifiOnly, repository::setWifiOnly)
@@ -161,6 +165,9 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                            if (quality == DownloadQuality.BEST) "Best available" else "Up to ${quality.label}",
                            onClick = { pickQuality = true }, chevron = true)
                 SettingRow(Icons.Rounded.SdStorage, Gray, "Storage used", storage?.let(Format::bytes) ?: "…")
+                SettingRow(Icons.Rounded.AutoDelete, Orange, "Delete watched downloads after",
+                           if (cleanup == WatchedCleanup.NEVER) "Never: they stay until you delete them" else "${cleanup.label} · videos stay in your lists",
+                           onClick = { pickCleanup = true }, chevron = true)
                 SettingRow(Icons.Rounded.DeleteSweep, Orange, "Delete watched downloads", "Frees space; videos stay in your lists",
                            onClick = { confirmDeleteWatched = true })
                 SettingRow(Icons.Rounded.DeleteForever, Red, "Delete all downloads", "Every video on this phone, watched or not",
@@ -257,6 +264,42 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
             confirmButton = { TextButton(onClick = { pickStreamQuality = false }) { Text("Done") } },
         )
     }
+    if (pickCleanup) {
+        AlertDialog(
+            onDismissRequest = { pickCleanup = false },
+            title = { Text("Delete watched downloads after") },
+            text = {
+                Column {
+                    Text("Downloads you've watched are deleted this long after you last played them. They stay in your lists, and can be downloaded again.",
+                         style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(bottom = 8.dp))
+                    WatchedCleanup.entries.forEach { option ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .selectable(option == cleanup, role = Role.RadioButton) {
+                                    repository.prefs.setWatchedCleanup(option)
+                                    pickCleanup = false
+                                    // Done now as well as with the regular background work.
+                                    if (option != WatchedCleanup.NEVER) scope.launch {
+                                        // Never the video loaded in the player.
+                                        val playing = (context.applicationContext as? dev.stow.android.StowApplication)?.playing
+                                        val deleted = withContext(Dispatchers.IO) { repository.cleanUpWatchedDownloads(playing) }
+                                        if (deleted > 0) {
+                                            notify(if (deleted == 1) "Deleted 1 watched download" else "Deleted $deleted watched downloads")
+                                            storage = withContext(Dispatchers.IO) { repository.storageUsedBytes() }
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(option == cleanup, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
+                                        modifier = Modifier.padding(horizontal = 8.dp))
+                            Text(option.label + if (option == WatchedCleanup.NEVER) " (default)" else "", style = StowType.body, color = Stow.colors.text)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickCleanup = false }) { Text("Done") } },
+        )
+    }
     if (confirmUnpair) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
@@ -341,6 +384,13 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
             dismissButton = { TextButton(onClick = { confirmDeleteWatched = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** What starts a download: your taps, the Mac's Send to Phone, and channels set to download by themselves. */
+private fun downloadsFooter(standalone: Boolean, autoChannels: Int): String {
+    val taps = if (standalone) "Videos download when you tap the download button" else "Videos download when you tap the download button, here or with Send to Phone on the Mac"
+    return if (autoChannels == 0) "$taps, or by themselves from channels you set to (on the channel's page, ⋮)."
+    else "$taps. New videos from ${Format.count(autoChannels, "channel")} download by themselves (on the channel's page, ⋮)."
 }
 
 private val Purple = Color(0xFFAF52DE)

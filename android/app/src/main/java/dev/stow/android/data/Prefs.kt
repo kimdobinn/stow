@@ -201,7 +201,35 @@ class Prefs(context: Context) {
         _dismissedUpdate.value = version
     }
 
+    private val _autoDownloadChannels = MutableStateFlow(readAutoDownloadChannels())
+    /** Channels whose new videos download by themselves: channel id → when that was turned on (epoch ms). */
+    val autoDownloadChannels: StateFlow<Map<String, Long>> = _autoDownloadChannels.asStateFlow()
+    @Synchronized
+    fun setAutoDownload(channelId: String, on: Boolean, now: Long = System.currentTimeMillis()) {
+        val current = _autoDownloadChannels.value
+        if (on == (channelId in current)) return
+        val updated = if (on) current + (channelId to now) else current - channelId
+        prefs.edit().putStringSet(KEY_AUTO_DOWNLOAD, updated.mapTo(HashSet()) { (id, since) -> "$id $since" }).apply()
+        _autoDownloadChannels.value = updated
+    }
+    private fun readAutoDownloadChannels(): Map<String, Long> =
+        prefs.getStringSet(KEY_AUTO_DOWNLOAD, emptySet()).orEmpty().mapNotNull { entry ->
+            val (id, since) = entry.split(" ").takeIf { it.size == 2 } ?: return@mapNotNull null
+            since.toLongOrNull()?.let { id to it }
+        }.toMap()
+
+    private val _watchedCleanup = MutableStateFlow(
+        runCatching { WatchedCleanup.valueOf(prefs.getString(KEY_WATCHED_CLEANUP, null) ?: "") }.getOrDefault(WatchedCleanup.NEVER))
+    /** How long watched downloads stay before they're deleted by themselves. */
+    val watchedCleanup: StateFlow<WatchedCleanup> = _watchedCleanup.asStateFlow()
+    fun setWatchedCleanup(cleanup: WatchedCleanup) {
+        prefs.edit().putString(KEY_WATCHED_CLEANUP, cleanup.name).apply()
+        _watchedCleanup.value = cleanup
+    }
+
     companion object {
+        const val KEY_AUTO_DOWNLOAD = "autoDownloadChannels"
+        const val KEY_WATCHED_CLEANUP = "watchedCleanup"
         const val KEY_UPDATE_CHECK = "lastUpdateCheck"
         const val KEY_UPDATE_AVAILABLE = "availableUpdate"
         const val KEY_UPDATE_DISMISSED = "dismissedUpdate"

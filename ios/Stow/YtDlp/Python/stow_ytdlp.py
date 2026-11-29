@@ -443,6 +443,8 @@ def _op_stream(call, request):
         ydl.params['format_sort'] = [f'res:{MAX_HEIGHT}', 'fps', 'vcodec:h264', 'acodec:m4a']
         _, pair = _select(ydl, raw, 'bv*[vcodec^=avc1][protocol^=http]+ba[ext=m4a][protocol^=http]')
         _, single = _select(ydl, raw, 'b[vcodec^=avc1][acodec!=none][ext=mp4][protocol^=http]')
+        # The best sound on its own, for "Listen only" (AAC: AVPlayer can't play Opus in WebM).
+        _, sound = _select(ydl, raw, 'ba[ext=m4a][protocol^=http]/ba[acodec^=mp4a][protocol^=http]')
         video = audio = None
         if pair and len(pair) == 2:
             video, audio = pair
@@ -454,12 +456,43 @@ def _op_stream(call, request):
             'video': video and video.get('url'),
             'video_height': video and video.get('height'),
             'audio': audio and audio.get('url'),
+            'best_audio': sound[0].get('url') if sound else None,
             'progressive': progressive and progressive.get('url'),
             'progressive_height': progressive and progressive.get('height'),
             'headers': headers,
             'duration': raw.get('duration'),
             'is_live': bool(raw.get('is_live')),
+            'details': _details(raw),
         }
+
+
+# The fields of yt-dlp's info dict the watch page shows (StowKit's VideoDetails reads them).
+_DETAIL_KEYS = ('description', 'view_count', 'like_count', 'upload_date', 'timestamp', 'release_date',
+                'release_timestamp', 'duration')
+
+
+def _details(raw):
+    """The description, counts, date, chapters and storyboards, with the same keys as `-j`, so the
+    watch page needs no second lookup for a streamed video."""
+    details = {key: raw.get(key) for key in _DETAIL_KEYS if raw.get(key) is not None}
+    chapters = [{'start_time': chapter.get('start_time'), 'end_time': chapter.get('end_time'),
+                 'title': chapter.get('title')} for chapter in raw.get('chapters') or []]
+    if chapters:
+        details['chapters'] = chapters
+    boards = []
+    for fmt in raw.get('formats') or []:
+        if fmt.get('format_note') != 'storyboard' and fmt.get('protocol') != 'mhtml':
+            continue
+        fragments = fmt.get('fragments')
+        # Generated fragments (live streams) have no fixed sheets to show.
+        if not isinstance(fragments, list):
+            continue
+        boards.append({key: fmt.get(key) for key in ('format_id', 'format_note', 'protocol', 'width', 'height',
+                                                     'rows', 'columns', 'fps')}
+                      | {'fragments': [{'url': f.get('url'), 'duration': f.get('duration')} for f in fragments]})
+    if boards:
+        details['formats'] = boards
+    return details
 
 
 def _op_plan(call, request):

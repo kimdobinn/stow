@@ -1,6 +1,7 @@
 import Foundation
 import StowKit
 import Testing
+import UIKit
 @testable import Stow
 
 /// Search, its suggestions, playlists, Your week and the launch routes, on a demo repository.
@@ -99,6 +100,16 @@ import Testing
         #expect(WeekReport(thisWeek: [], lastWeek: []).change == "in the last 7 days")
         #expect(WeekReport(thisWeek: [], lastWeek: [day("2026-11-14", ["a": 120])]).change == "2 min less than the week before")
         #expect(WeekReport(thisWeek: [day("x", ["a": 5])], lastWeek: []).channelMax == 60)
+    }
+
+    /// The share sheet reads the window's tint on a background thread: resolving it there must
+    /// not trip the main actor's check (it crashed the app on Share).
+    @Test func theWindowTintResolvesOffTheMainThread() async {
+        let tint = WindowStyle.dynamic(light: .red, dark: .blue)
+        let resolved = await Task.detached {
+            tint.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        }.value
+        #expect(resolved == .blue)
     }
 
     @Test func launchRoutesOpenScreens() throws {

@@ -143,6 +143,26 @@ object YtDlp {
         StreamInfo.parse(org.json.JSONObject(response.out.lineSequence().first { it.trimStart().startsWith("{") }))
     }
 
+    /**
+     * The watch page's details for a video that wasn't streamed (a download): one `-J` run without
+     * picking formats, which still lists the storyboards. `cookies` for members-only videos.
+     */
+    suspend fun details(context: Context, video: Video, cookies: File?): VideoDetails? = withContext(Dispatchers.IO) {
+        ensureReady(context)
+        val request = YoutubeDLRequest(video.watchUrl).apply {
+            addOption("--cache-dir", cacheDir(context).absolutePath)
+            addOption("-J")
+            addOption("--skip-download")
+            addOption("--no-playlist")
+            addOption("--ignore-no-formats-error")
+            addOption("--no-warnings")
+            if (cookies != null) addOption("--cookies", cookies.absolutePath)
+        }
+        val response = YoutubeDL.getInstance().execute(request, "details-${video.id}")
+        if (response.exitCode != 0) throw java.io.IOException(summary(response.err))
+        VideoDetails.parse(org.json.JSONObject(response.out.lineSequence().first { it.trimStart().startsWith("{") }))
+    }
+
     /** What a download would take, in bytes (yt-dlp's figure for the format it would pick); null when it doesn't say. */
     suspend fun downloadSize(context: Context, video: Video, cookies: File?, formatSort: String): Long? = withContext(Dispatchers.IO) {
         ensureReady(context)
@@ -165,18 +185,24 @@ object YtDlp {
         } else size(info)
     }
 
-    /** YouTube's search results for `query` as yt-dlp's JSON (a second or two; no cookies, so not personalized). */
-    suspend fun search(context: Context, query: String, count: Int): String = withContext(Dispatchers.IO) {
+    /**
+     * YouTube's search results for `query` as yt-dlp's JSON (a second or two; no cookies, so not
+     * personalized). `resultsUrl` (YouTube's results page with its filters, see
+     * [dev.stow.android.data.SearchFilters]) is listed instead of a plain search when given.
+     */
+    suspend fun search(context: Context, query: String, count: Int, resultsUrl: String? = null): String = withContext(Dispatchers.IO) {
         ensureReady(context)
         // One search at a time: a new one stops the last. Each has its own id, since the stopped
         // one's cleanup would otherwise clear the new one's.
         val id = "search-${searches.incrementAndGet()}"
         lastSearch.getAndSet(id)?.let(::cancel)
-        val request = YoutubeDLRequest("ytsearch$count:$query").apply {
+        val request = YoutubeDLRequest(resultsUrl ?: "ytsearch$count:$query").apply {
             addOption("--cache-dir", cacheDir(context).absolutePath)
             addOption("--flat-playlist")
             addOption("-J")
             addOption("--extractor-args", APPROXIMATE_DATES)
+            // The results page goes on for as long as you scroll.
+            if (resultsUrl != null) addOption("--playlist-end", count.toString())
         }
         val response = try {
             YoutubeDL.getInstance().execute(request, id)

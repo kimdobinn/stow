@@ -273,6 +273,8 @@ struct ProgressRing: View {
 struct VideoMenuItems: View {
     let item: VideoItem
     let actions: VideoActions
+    /// For "Share from current time" on the video playing (absent in previews).
+    @Environment(PlaybackController.self) private var player: PlaybackController?
 
     var body: some View {
         if item.isPlayable {
@@ -282,7 +284,24 @@ struct VideoMenuItems: View {
             Button(item.state == .failed ? "Retry download" : "Download",
                    systemImage: item.state == .failed ? "arrow.clockwise" : "arrow.down.circle") { actions.download(item) }
         }
+        // Not on the video playing: it's already on.
+        if player?.currentId != item.id {
+            if let playNext = actions.playNext {
+                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { playNext(item) }
+            }
+            if let addToQueue = actions.addToQueue {
+                Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue(item) }
+            }
+        }
+        if let removeFromQueue = actions.removeFromQueue {
+            Button("Remove from queue", systemImage: "minus.circle") { removeFromQueue(item) }
+        }
         Button("Save to playlist", systemImage: "text.badge.plus") { actions.saveToPlaylist(item) }
+        Button("Share", systemImage: "square.and.arrow.up") { Share.video(item.video) }
+        // Only which video is playing is read here, so the menus don't redraw as it plays.
+        if let player, player.currentId == item.id {
+            Button("Share from current time", systemImage: "clock") { Share.video(item.video, from: player) }
+        }
         if item.sent != nil || actions.marksAnyWatched {
             Button(item.watched ? "Mark as unwatched" : "Mark as watched",
                    systemImage: item.watched ? "eye.slash" : "eye") { actions.setWatched(item, !item.watched) }

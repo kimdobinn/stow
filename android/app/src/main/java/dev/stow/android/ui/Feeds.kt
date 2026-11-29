@@ -80,7 +80,10 @@ import dev.stow.android.data.Channel
 import dev.stow.android.data.ChannelGroup
 import dev.stow.android.data.ChannelPage
 import dev.stow.android.data.Feeds
+import dev.stow.android.data.SearchFilters
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.MoreVert
 import dev.stow.android.data.VideoItem
 import kotlinx.coroutines.delay
 
@@ -177,6 +180,9 @@ fun HomeScreen(
     update: String? = null, onUpdate: () -> Unit = {}, onHideUpdate: () -> Unit = {},
     /** Standalone mode's banners and empty state; null with the Mac. */
     standalone: StandaloneHome? = null,
+    /** Videos you're partway through, for the shelf above the feed (hidden when empty). */
+    continueWatching: List<VideoItem> = emptyList(),
+    onRemoveFromContinueWatching: (VideoItem) -> Unit = {},
 ) {
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
     var showWatched by rememberSaveable { mutableStateOf(false) }
@@ -210,6 +216,10 @@ fun HomeScreen(
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 topAnchor()
                 if (group == null) {
+                    // Like YouTube's shelves: above the feed, scrolling sideways; gone when there's nothing to go back to.
+                    if (continueWatching.isNotEmpty()) item(key = "continue-watching", contentType = "shelf") {
+                        ContinueWatchingShelf(continueWatching, actions, onRemoveFromContinueWatching, itemMotion())
+                    }
                     // YouTube's recommendations; your channels' newest until the Mac has shared them.
                     val videos = recommended.ifEmpty { everything.filter { !it.watched } }
                     if (standalone != null && standalone.followsNone && videos.isEmpty()) {
@@ -489,6 +499,8 @@ fun ChannelScreen(
     avatarUrl: String? = null,
     /** Standalone: Follow / Following, and pull to check the channels. */
     follow: FollowState? = null, onRefresh: (suspend () -> Unit)? = null,
+    /** "Download new videos automatically": on or off, for a followed channel (null: not offered). */
+    autoDownload: Boolean? = null, onAutoDownload: (Boolean) -> Unit = {},
 ) {
     var oldestFirst by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(ChannelTab.VIDEOS) }
@@ -514,6 +526,13 @@ fun ChannelScreen(
                         Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(channel?.handle ?: page?.handle, Format.count(videos.size, "recent video")).joinToString(" · "),
                              fontSize = 13.sp, color = Stow.colors.secondaryText)
+                        Appear(autoDownload == true, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
+                            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Download, contentDescription = null, tint = Stow.colors.secondaryText, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New videos download automatically", fontSize = 13.sp, color = Stow.colors.secondaryText)
+                            }
+                        }
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             follow?.let { FollowPill(it) }
@@ -521,6 +540,7 @@ fun ChannelScreen(
                                        if (groupNames.isEmpty()) Icons.Filled.Add else Icons.Rounded.Check, onGroups)
                         }
                     }
+                    if (autoDownload != null) ChannelMenu(autoDownload, onAutoDownload)
                 }
                 if (channel == null) {
                     Text(when {
@@ -550,6 +570,33 @@ fun ChannelScreen(
             items(sorted, key = { it.id }) { item -> VideoRow(item, actions, showChannel = false, modifier = itemMotion()) }
         } }
         if (onRefresh != null) Refreshable(onRefresh) { list(it) } else list(null)
+    }
+}
+
+/** A followed channel's ⋮ menu: "Download new videos automatically", ticked while it's on. */
+@Composable
+private fun ChannelMenu(autoDownload: Boolean, onAutoDownload: (Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = "Channel options", tint = Stow.colors.secondaryText)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Download new videos automatically")
+                        Text("Each new one, as if you tapped Download", style = StowType.footnote, color = Stow.colors.secondaryText)
+                    }
+                },
+                leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                trailingIcon = { if (autoDownload) Icon(Icons.Rounded.Check, contentDescription = "On", tint = Stow.colors.accent) },
+                onClick = {
+                    open = false
+                    onAutoDownload(!autoDownload)
+                },
+            )
+        }
     }
 }
 
@@ -586,12 +633,13 @@ private fun LoadError(message: String, onRetry: () -> Unit) {
 
 /**
  * Search, as in the YouTube app: as you type it suggests your recent searches and matching videos
- * you already have; search (the keyboard's button) looks through all of YouTube.
+ * you already have; search (the keyboard's button) looks through all of YouTube. The results have
+ * YouTube's filter chips (upload date, length, sort); a new search starts without them.
  */
 @Composable
 fun SearchScreen(
     yourVideos: List<VideoItem>, itemsById: Map<String, VideoItem>, recent: List<String>, actions: VideoActions,
-    onSearch: suspend (String) -> List<String>, onRemoveRecent: (String) -> Unit,
+    onSearch: suspend (String, SearchFilters) -> List<String>, onRemoveRecent: (String) -> Unit,
     onPlay: (List<VideoItem>, VideoItem) -> Unit, onBack: () -> Unit,
 ) {
     var field by rememberSaveable(stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
@@ -606,10 +654,18 @@ fun SearchScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var uploadDate by rememberSaveable { mutableStateOf(SearchFilters.UploadDate.ANY) }
+    var length by rememberSaveable { mutableStateOf(SearchFilters.Length.ANY) }
+    var sort by rememberSaveable { mutableStateOf(SearchFilters.Sort.RELEVANCE) }
+    val filters = SearchFilters(uploadDate, length, sort)
 
-    fun search(text: String) {
+    /** Searches YouTube for `text` with `with` (a new search: none; a chip: the changed set). */
+    fun search(text: String, with: SearchFilters = SearchFilters()) {
         val q = text.trim()
         if (q.isEmpty()) return
+        uploadDate = with.uploadDate
+        length = with.length
+        sort = with.sort
         field = androidx.compose.ui.text.input.TextFieldValue(q, androidx.compose.ui.text.TextRange(q.length))
         submitted = q
         resultIds = emptyList()
@@ -620,7 +676,7 @@ fun SearchScreen(
         job?.cancel()
         job = scope.launch {
             try {
-                resultIds = onSearch(q)
+                resultIds = onSearch(q, with)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -637,8 +693,8 @@ fun SearchScreen(
         val last = submitted
         when {
             last == null -> focus.requestFocus()
-            // Back after the app was closed: the results are gone, so search again.
-            resultIds.none { it in itemsById } && !loading -> search(last)
+            // Back after the app was closed: the results are gone, so search again (with the same chips).
+            resultIds.none { it in itemsById } && !loading -> search(last, filters)
         }
     }
 
@@ -672,6 +728,20 @@ fun SearchScreen(
                 if (field.text.isEmpty()) Spacer(Modifier.height(36.dp))
             }
         }
+        // YouTube's filters, over the results only; changing one searches again at once.
+        Appear(showingResults, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
+            ChipRow {
+                FilterChip("Upload date", uploadDate, SearchFilters.UploadDate.entries, SearchFilters.UploadDate.ANY, { it.label }) {
+                    submitted?.let { q -> search(q, filters.copy(uploadDate = it)) }
+                }
+                FilterChip("Length", length, SearchFilters.Length.entries, SearchFilters.Length.ANY, { it.label }) {
+                    submitted?.let { q -> search(q, filters.copy(length = it)) }
+                }
+                FilterChip("Sort by", sort, SearchFilters.Sort.entries, SearchFilters.Sort.RELEVANCE, { it.label }) {
+                    submitted?.let { q -> search(q, filters.copy(sort = it)) }
+                }
+            }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             topAnchor()
             when {
@@ -685,10 +755,14 @@ fun SearchScreen(
                                 Text("Couldn't search YouTube.", style = StowType.subheadline, color = Stow.colors.text)
                                 Text(error.orEmpty(), style = StowType.footnote, color = Stow.colors.secondaryText, textAlign = TextAlign.Center,
                                      maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                                TextButton(onClick = { submitted?.let(::search) }) { Text("Try Again", color = Stow.colors.accent) }
+                                TextButton(onClick = { submitted?.let { search(it, filters) } }) { Text("Try Again", color = Stow.colors.accent) }
                             }
                         }
-                        results.isEmpty() -> item("none") { Box(itemMotion()) { EmptyState("No videos found for “$submitted”.") } }
+                        results.isEmpty() -> item("none") {
+                            Box(itemMotion()) {
+                                EmptyState(if (filters.isDefault) "No videos found for “$submitted”." else "No videos found for “$submitted” with these filters.")
+                            }
+                        }
                         else -> {
                             val resultActions = actions.copy(play = { onPlay(results, it) })
                             items(results, key = { "r-" + it.id }) { VideoCard(it, LocalChannelAvatars.current[it.video.channelId], resultActions, itemMotion()) }
@@ -721,6 +795,33 @@ fun SearchScreen(
                         items(yours, key = { "y-" + it.id }) { VideoRow(it, actions) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One of the search results' filter chips: its name until something is picked ("Upload date"),
+ * then the pick ("This week"), filled. Tapping opens its choices, the current one checked.
+ */
+@Composable
+private fun <T> FilterChip(name: String, value: T, options: List<T>, none: T, label: (T) -> String, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Chip(if (value == none) name else label(value), value != none, onClick = { open = true }, trailing = {
+            Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = null,
+                 tint = if (value != none) Stow.colors.chipSelectedText else Stow.colors.text, modifier = Modifier.size(18.dp))
+        })
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label(option)) },
+                    trailingIcon = { if (option == value) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Stow.colors.accent) },
+                    onClick = {
+                        open = false
+                        if (option != value) onPick(option)
+                    },
+                )
             }
         }
     }

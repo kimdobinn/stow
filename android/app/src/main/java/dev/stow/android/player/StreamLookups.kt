@@ -30,6 +30,15 @@ class StreamLookups(private val context: Context, private val repository: Reposi
 
     fun cached(id: String): StreamInfo? = cache[id]?.takeIf { it.isFresh() }
 
+    /** Told each time a lookup comes in (the player adds a queued video it was waiting for). */
+    var onFound: ((String) -> Unit)? = null
+
+    /** The lookup for `id` if one is here or under way (never starts one); null otherwise or when it fails. */
+    suspend fun peek(id: String): StreamInfo? =
+        cached(id) ?: running[id]?.let {
+            try { it.await() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
+        }
+
     /** After a stream stopped working (its links expired early): the next play looks it up again. */
     fun forget(id: String) {
         cache.remove(id)
@@ -84,7 +93,7 @@ class StreamLookups(private val context: Context, private val repository: Reposi
             // Expired ones aren't worth keeping.
             cache.entries.removeAll { !it.value.isFresh() }
         }
-    }.also { running[item.id] = it }
+    }.also { running[item.id] = it; it.invokeOnCompletion { e -> if (e == null) scope.launch { onFound?.invoke(item.id) } } }
 
     private fun dataSaverOn(): Boolean {
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false

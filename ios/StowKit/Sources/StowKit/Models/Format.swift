@@ -13,7 +13,10 @@ public enum Format {
         case ..<10_000: return trimmed(Double(n) / 1_000) + "K"
         case ..<1_000_000: return "\(n / 1_000)K"
         case ..<10_000_000: return trimmed(Double(n) / 1_000_000) + "M"
-        default: return "\(n / 1_000_000)M"
+        case ..<1_000_000_000: return "\(n / 1_000_000)M"
+        // The most watched videos (the watch page's views): "9.1B", as YouTube writes them.
+        case ..<10_000_000_000: return trimmed(Double(n) / 1_000_000_000) + "B"
+        default: return "\(n / 1_000_000_000)B"
         }
     }
 

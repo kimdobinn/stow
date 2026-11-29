@@ -64,6 +64,14 @@ class StreamInfoTest {
         assertEquals(4 * 60 * 60 * 1000L, StreamInfo.expiry(listOf("https://example.com/video.mp4"), now = 0))
     }
 
+    @Test fun listenOnlyPlaysJustTheBestAudio() {
+        // The AAC audio the video plays with, on its own.
+        assertEquals(StreamChoice(url("140"), null, null), StreamInfo.parse(json).listenChoice())
+        // One file with both (no separate audio): Listen only isn't offered.
+        val single = JSONObject().put("url", url("18")).put("formats", JSONArray().put(format("18", 360, "avc1.42001E", "mp4a.40.2")))
+        assertEquals(null, StreamInfo.parse(single).listenChoice())
+    }
+
     @Test fun theQualityLabelSaysWhatAutoIsPlaying() {
         assertEquals("Auto", qualityLabel(null, null))
         assertEquals("Auto (720p)", qualityLabel(null, 720))

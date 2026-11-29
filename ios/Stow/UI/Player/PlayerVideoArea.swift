@@ -2,8 +2,11 @@ import StowKit
 import SwiftUI
 
 /// The video with YouTube-style controls: tap to show or hide them, double-tap a side to skip
-/// 5 s (taps in a row add up), hold for 2×, drag the bar to seek (with the frame there, for a
-/// downloaded video), drag the video down to shrink it, up for full screen.
+/// 5 s (taps in a row add up), hold for 2×, drag the bar to seek (with the frame there: from the
+/// file for a downloaded video, from YouTube's storyboard for a stream), drag the video down to
+/// shrink it, up for full screen. Chapters break the bar into parts and name the one playing.
+/// While a stream loads, its thumbnail shows (dimmed) instead of black; "Listen only" shows it
+/// the whole time.
 struct PlayerVideoArea: View {
     let controller: PlaybackController
     let fullScreen: Bool
@@ -13,6 +16,7 @@ struct PlayerVideoArea: View {
     var onPull: (CGFloat) -> Void
     var onPullEnd: (CGFloat, CGFloat) -> Void
     @Environment(Shell.self) private var shell
+    @Environment(Repository.self) private var repository
     @Environment(\.stowColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -25,6 +29,11 @@ struct PlayerVideoArea: View {
     @State private var frames = ScrubFrames()
     /// The gear's menu is open: the controls (and with them the menu) stay.
     @State private var menuOpen = false
+    /// The chapters sheet (from the chapter's name by the time).
+    @State private var chaptersOpen = false
+
+    /// The break between chapters on the bar, in points.
+    static let chapterGap: CGFloat = 2
 
     /// A run of double-taps on one side.
     private struct Skip: Equatable {
@@ -38,6 +47,10 @@ struct PlayerVideoArea: View {
             ZStack {
                 Color.black
                 VideoSurface(controller: controller)
+                if controller.isStreaming, !controller.hasFirstFrame, controller.error == nil, let item = controller.current {
+                    LoadingThumbnail(url: item.video.thumbnailURL, listening: controller.isListening).id(item.id).transition(.opacity)
+                }
+                if controller.isListening, !visible, !controller.isHolding, scrubbing == nil { listenBadge }
                 VideoGestures(onTap: { tapped($0, $1) }, onHold: held, onDrag: dragged, onDragEnd: dragEnded)
                 if let skip { skipBadge(skip, width: proxy.size.width) }
                 if controller.isHolding { holdBadge }
@@ -61,15 +74,24 @@ struct PlayerVideoArea: View {
             // The end screen, loading and errors fade in and out; the 2× pill too.
             .animation(Motion.fade, value: controller.ended)
             .animation(Motion.fade, value: controller.isResolving)
+            // The first picture fades in over the thumbnail.
+            .animation(Motion.fade, value: controller.hasFirstFrame)
             .animation(Motion.fade, value: controller.error)
             .animation(Motion.quick, value: controller.isHolding)
+            .animation(Motion.fade, value: controller.isListening)
         }
-        // The gear's menu closed: the controls hide 3 s later, as after a tap.
+        // The gear's menu (or the chapters) closed: the controls hide 3 s later, as after a tap.
         .onChange(of: menuOpen) { _, open in if !open { touched() } }
+        .onChange(of: chaptersOpen) { _, open in if !open { touched() } }
+        .sheet(isPresented: $chaptersOpen) {
+            ChapterList(chapters: controller.details?.chapters ?? [], controller: controller)
+                .presentationDetents([.medium, .large])
+                .sheetTheme(repository)
+        }
         .task(id: touches) {
             // Controls hide after 3 s of playing untouched.
             try? await Task.sleep(for: .seconds(3))
-            if controller.isPlaying, scrubbing == nil, !menuOpen { withAnimation(Motion.controlsOut) { visible = false } }
+            if controller.isPlaying, scrubbing == nil, !menuOpen, !chaptersOpen { withAnimation(Motion.controlsOut) { visible = false } }
         }
         .task(id: skip) {
             guard skip != nil else { return }
@@ -157,7 +179,8 @@ struct PlayerVideoArea: View {
                         if fullScreen { onFullScreen(false) } else { onCollapse() }
                     }
                     Spacer()
-                    if controller.pictureInPicture.isSupported {
+                    // Listening there's no picture to float.
+                    if controller.pictureInPicture.isSupported, !controller.isListening {
                         VideoButton("pip.enter", label: "Picture in Picture") { controller.pictureInPicture.toggle() }
                     }
                     VideoSettingsMenu(controller: controller, isOpen: $menuOpen) {
@@ -167,7 +190,7 @@ struct PlayerVideoArea: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel(controller.isStreaming ? "Quality and speed" : "Playback speed")
+                    .accessibilityLabel(controller.isStreaming ? "Settings" : "Playback speed")
                 }
                 .padding(.horizontal, fullScreen ? 16 : 4)
                 .padding(.top, fullScreen ? 8 : 2)
@@ -176,7 +199,11 @@ struct PlayerVideoArea: View {
                     Text("\(Format.duration(ms: Int(controller.position * 1000))) / \(Format.duration(ms: Int(controller.duration * 1000)))")
                         .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(.white)
-                    Spacer()
+                        .layoutPriority(1)
+                    if let chapter = controller.details?.chapter(at: controller.position) {
+                        chapterButton(chapter)
+                    }
+                    Spacer(minLength: 8)
                     VideoButton(fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                 label: fullScreen ? "Exit full screen" : "Full screen") {
                         onFullScreen(!fullScreen)
@@ -202,6 +229,28 @@ struct PlayerVideoArea: View {
             }
         }
         .transition(.opacity)
+    }
+
+    /// " · Intro ›" after the time, as on YouTube: opens the chapters.
+    private func chapterButton(_ chapter: Chapter) -> some View {
+        Button {
+            chaptersOpen = true
+            touched()
+        } label: {
+            HStack(spacing: 3) {
+                Text("·")
+                Text(chapter.title.isEmpty ? "Chapters" : chapter.title).lineLimit(1)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.leading, 5)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Chapter: \(chapter.title)")
+        .accessibilityHint("Shows the chapters")
     }
 
     private var statusOverlay: some View {
@@ -262,6 +311,20 @@ struct PlayerVideoArea: View {
             .padding(.horizontal, fullScreen ? 16 : 4)
             .padding(.top, fullScreen ? 8 : 2)
         }
+    }
+
+    /// While listening with the controls hidden: what's on, over the thumbnail.
+    private var listenBadge: some View {
+        Label("Listen only", systemImage: "headphones")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.55), in: Capsule())
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, fullScreen ? 24 : 14)
+            .allowsHitTesting(false)
+            .transition(.opacity)
     }
 
     private var pictureInPictureNote: some View {
@@ -328,10 +391,16 @@ struct PlayerVideoArea: View {
         let showDot = visible || scrubbing != nil
         let barHeight: CGFloat = showDot ? 3 : 2
         let dot: CGFloat = scrubbing != nil ? 16 : 12
+        let segments = Chapter.segments(controller.details?.chapters ?? [], duration: controller.duration)
         return ZStack(alignment: .leading) {
-            Rectangle().fill(.white.opacity(0.3)).frame(height: barHeight)
-            Rectangle().fill(.white.opacity(0.5)).frame(width: width * bufferedFraction, height: barHeight)
-            Rectangle().fill(colors.accent).frame(width: width * fraction, height: barHeight)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(.white.opacity(0.3)).frame(height: barHeight)
+                Rectangle().fill(.white.opacity(0.5)).frame(width: width * bufferedFraction, height: barHeight)
+                Rectangle().fill(colors.accent).frame(width: width * fraction, height: barHeight)
+            }
+            .frame(width: width, height: barHeight, alignment: .leading)
+            // Chapters: small breaks in the bar where each starts.
+            .mask { ChapterBreaks(segments: segments, gap: Self.chapterGap) }
             if showDot {
                 Circle().fill(colors.accent).frame(width: dot, height: dot)
                     .offset(x: width * fraction - dot / 2)
@@ -363,12 +432,13 @@ struct PlayerVideoArea: View {
                     // Touching the bar: the dot grows, the controls fade out and the preview fades
                     // in. The moves after this follow the finger without animation.
                     withAnimation(Motion.quick) { scrubbing = scrubStart }
+                    showPreview(at: scrubStart)
                 }
                 if abs(value.translation.width) > 4 { scrubMoved = true }
                 if scrubMoved {
                     let at = min(max(scrubStart + value.translation.width / max(width, 1), 0), 1)
                     scrubbing = at
-                    frames.show(at * controller.duration)
+                    showPreview(at: at)
                 }
                 touches += 1
             }
@@ -385,22 +455,44 @@ struct PlayerVideoArea: View {
             }
     }
 
-    /// While scrubbing: the frame there (downloaded videos) and its time, above the bar.
+    /// The frame at `at` (0…1): from the file, else from the storyboard.
+    private func showPreview(at: Double) {
+        let seconds = at * controller.duration
+        if controller.fileURL != nil {
+            frames.show(seconds)
+        } else {
+            controller.storyboardFrames.show(seconds)
+        }
+    }
+
+    /// While scrubbing: the frame there (from the file, or the stream's storyboard), the chapter
+    /// and the time, above the bar.
     private func scrubPreview(_ at: Double, width: CGFloat) -> some View {
         let boxWidth: CGFloat = fullScreen ? 200 : 150
         let x = min(max(width * at - boxWidth / 2, 8), max(width - boxWidth - 8, 8))
+        let fromFile = controller.fileURL != nil
+        let chapter = controller.details?.chapter(at: at * controller.duration)
         return VStack(spacing: 4) {
-            if controller.fileURL != nil {
+            if fromFile || controller.details?.storyboard != nil {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(.black)
                     .overlay {
-                        if let image = frames.image {
+                        if fromFile, let image = frames.image {
                             Image(uiImage: image).resizable().scaledToFill()
+                        } else if !fromFile, let image = controller.storyboardFrames.image {
+                            Image(uiImage: image).resizable().scaledToFit()
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 1.5) }
                     .frame(width: boxWidth, height: boxWidth * 9 / 16)
+            }
+            if let chapter, !chapter.title.isEmpty {
+                Text(chapter.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .shadow(color: .black.opacity(0.7), radius: 3)
             }
             Text(Format.duration(ms: Int(at * controller.duration * 1000)))
                 .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -412,6 +504,43 @@ struct PlayerVideoArea: View {
         .offset(x: x)
         .padding(.bottom, fullScreen ? 52 : 20)
         .allowsHitTesting(false)
+    }
+}
+
+/// The seek bar's mask: the whole bar, or with chapters, each chapter's part with a small break
+/// between them.
+private struct ChapterBreaks: View {
+    let segments: [ClosedRange<Double>]
+    let gap: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            guard !segments.isEmpty else {
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black))
+                return
+            }
+            for span in Chapter.spans(segments, width: size.width, gap: gap) {
+                context.fill(Path(CGRect(x: span.lowerBound, y: 0, width: span.upperBound - span.lowerBound, height: size.height)),
+                             with: .color(.black))
+            }
+        }
+    }
+}
+
+/// A stream's thumbnail while it's looked up and buffers, dimmed under the spinner, in the
+/// video's 16:9 (YouTube's 4:3 thumbnails carry bars, which this crops). Listening it stays,
+/// dimmed less: it's what there is to see.
+private struct LoadingThumbnail: View {
+    let url: String?
+    var listening = false
+
+    var body: some View {
+        RemoteImage(url)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .overlay(Color.black.opacity(listening ? 0.2 : 0.45))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -500,8 +629,8 @@ struct DarkPill: View {
     }
 }
 
-/// The gear on the video, as on YouTube: the quality of a stream and the playback speed. A
-/// downloaded video is one fixed file, so it has the speed alone.
+/// The gear on the video, as on YouTube: the quality of a stream, "Listen only" and the playback
+/// speed. A downloaded video is one fixed file, so it has the speed alone.
 struct VideoSettingsMenu<Label: View>: View {
     let controller: PlaybackController
     /// Whether the menu is open. A binding, not a closure: the controls redraw as the time ticks,
@@ -513,7 +642,15 @@ struct VideoSettingsMenu<Label: View>: View {
         if controller.isStreaming {
             Menu {
                 Group {
-                    QualityPicker(controller: controller)
+                    // Listening there's no picture to pick a quality for.
+                    if !controller.isListening { QualityPicker(controller: controller) }
+                    if controller.canListen {
+                        Toggle(isOn: Binding(get: { controller.isListening }, set: { controller.setListening($0) })) {
+                            Text("Listen only")
+                            Text("Just the sound, for this video. Uses much less data.")
+                            Image(systemName: "headphones")
+                        }
+                    }
                     Picker(selection: Binding(get: { controller.speed }, set: { controller.setSpeed($0) })) {
                         ForEach(Prefs.playbackSpeeds, id: \.self) { speed in
                             Text(SpeedMenu<EmptyView>.name(speed)).tag(speed)

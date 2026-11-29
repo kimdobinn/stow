@@ -5,7 +5,7 @@ import dev.stow.android.data.VideoItem
 
 object Format {
     /** "1 video", "3 videos". */
-    /** 950, 1.2K, 34K, 1.5M: YouTube's short counts. */
+    /** 950, 1.2K, 34K, 1.5M, 9.1B: YouTube's short counts. */
     fun shortCount(n: Long): String {
         fun trimmed(v: Double): String {
             val r = kotlin.math.floor(v * 10) / 10
@@ -16,7 +16,10 @@ object Format {
             n < 10_000 -> trimmed(n / 1_000.0) + "K"
             n < 1_000_000 -> "${n / 1_000}K"
             n < 10_000_000 -> trimmed(n / 1_000_000.0) + "M"
-            else -> "${n / 1_000_000}M"
+            n < 1_000_000_000 -> "${n / 1_000_000}M"
+            // The most watched videos have billions of views: "9.1B", as YouTube puts it.
+            n < 10_000_000_000 -> trimmed(n / 1_000_000_000.0) + "B"
+            else -> "${n / 1_000_000_000}B"
         }
     }
 

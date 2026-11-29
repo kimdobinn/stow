@@ -1,10 +1,10 @@
 import StowKit
 import SwiftUI
 
-/// The watch page, over the whole app while it's open: the video, its title and channel, the
-/// actions (watched, download, save, speed, delete), the comments and Up next. Drag the video
-/// down (or tap the chevron) to shrink it into the mini player; turn the phone, drag the video
-/// up or tap the full screen button for full screen.
+/// The watch page, over the whole app while it's open: the video, its title, views and date, the
+/// channel, the actions (watched, download, save, share, speed, delete), the description and
+/// chapters, the comments and Up next. Drag the video down (or tap the chevron) to shrink it into
+/// the mini player; turn the phone, drag the video up or tap the full screen button for full screen.
 struct WatchPage: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
@@ -88,19 +88,60 @@ struct WatchPage: View {
                     header(item)
                     channelRow(item)
                     actionPills(item)
+                    // Known with the stream (or looked up beside a download): it fades in when it comes.
+                    if let details = controller.details, details.description?.isEmpty == false || details.likeCount != nil {
+                        DescriptionCard(item: item, details: details) { controller.seek(to: $0) }
+                            .transition(.opacity)
+                    }
+                    if let chapters = controller.details?.chapters, !chapters.isEmpty {
+                        ChaptersSection(chapters: chapters, controller: controller)
+                            .transition(.opacity)
+                    }
                     CommentsCard(video: item.video).id(item.id)
-                    let upNext = controller.upNext
-                    if !upNext.isEmpty {
+                    // What you queued plays first, then the rest of the list.
+                    let queued = controller.queuedUpNext
+                    if !queued.isEmpty {
+                        SectionHeader(text: "Queue · \(queued.count)") { clearQueueButton }
+                        ForEach(queued) { VideoRow(item: $0, actions: queueActions(actions)) }
+                    }
+                    let later = controller.laterUpNext
+                    if !later.isEmpty {
                         SectionHeader("Up next")
-                        ForEach(upNext) { VideoRow(item: $0, actions: actions) }
+                        ForEach(later) { VideoRow(item: $0, actions: actions) }
                     }
                 }
                 .padding(.bottom, 24)
+                .animation(Motion.fade, value: controller.details)
+                // Queued, moved or taken out: the rows slide into their new places.
+                .animation(Motion.standard, value: controller.queue)
             }
             .scrollIndicators(.hidden)
         } else {
             Spacer()
         }
+    }
+
+    /// A queued video's menu also takes it out of the queue.
+    private func queueActions(_ actions: VideoActions) -> VideoActions {
+        var queued = actions
+        queued.removeFromQueue = { [controller] in controller.removeFromQueue($0.id) }
+        return queued
+    }
+
+    private var clearQueueButton: some View {
+        Button {
+            controller.clearQueue()
+            shell.notify("Queue cleared")
+        } label: {
+            Text("Clear")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(colors.text)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Clear the queue")
     }
 
     private func header(_ item: VideoItem) -> some View {
@@ -109,12 +150,13 @@ struct WatchPage: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(colors.text)
                 .textSelection(.enabled)
-            // The player knows the length once it loads, when the listing didn't say.
+            // The player knows the length once it loads, when the listing didn't say; the views
+            // and exact date come with the details.
             let length = item.durationMs > 0 ? item.durationMs : Int(controller.duration * 1000)
-            Text([Format.whenText(item), length > 0 ? Format.duration(ms: length) : "",
-                  item.video.isMembersOnly ? "Members only" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+            Text(WatchLine.line(item, details: controller.details, length: length))
                 .font(.footnote)
                 .foregroundStyle(colors.secondaryText)
+                .contentTransition(.opacity)
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -169,6 +211,7 @@ struct WatchPage: View {
                     }
                 }
                 PillButton(label: "Save", systemImage: "text.badge.plus") { shell.actions.saveToPlaylist(item) }
+                SharePill(item: item, controller: controller)
                 SpeedMenu(controller: controller, isOpen: .constant(false)) {
                     HStack(spacing: 6) {
                         Image(systemName: "gauge.with.dots.needle.67percent")

@@ -17,6 +17,8 @@ class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val repository = (applicationContext as StowApplication).repository
         if (!repository.isStandalone) return Result.success()
         repository.standalone.checkIfDue(Trigger.BACKGROUND)
+        // Settings › "Delete watched downloads after".
+        runCatching { repository.cleanUpWatchedDownloads((applicationContext as StowApplication).playing) }
         return Result.success()
     }
 

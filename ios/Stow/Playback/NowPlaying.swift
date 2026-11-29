@@ -44,6 +44,8 @@ final class NowPlaying {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = controller.position
         info[MPNowPlayingInfoPropertyPlaybackRate] = controller.isPlaying ? Double(controller.player.rate) : 0
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = controller.speed
+        // "Listen only" is just sound: the lock screen shows it as audio.
+        info[MPNowPlayingInfoPropertyMediaType] = (controller.isListening ? MPNowPlayingInfoMediaType.audio : .video).rawValue
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         let commands = MPRemoteCommandCenter.shared()
         // The lock screen shows either previous and next or the skips: a queue gets previous and next.

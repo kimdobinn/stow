@@ -87,7 +87,7 @@ struct DownloadsScreen: View {
             }
         }
         .task(id: "\(playable.count)/\(downloading.count)/\(downloading.first?.local?.progress ?? 0 / 10)") {
-            storage = repository.storageUsedBytes()
+            storage = await repository.storageUsed()
         }
         .onChange(of: playable.map(\.id)) { _, ids in
             picked.formIntersection(ids)

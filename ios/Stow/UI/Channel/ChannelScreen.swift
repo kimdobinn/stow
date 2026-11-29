@@ -139,6 +139,7 @@ struct ChannelScreen: View {
                                systemImage: groupNames.isEmpty ? "plus" : "checkmark") {
                         shell.grouping = GroupChannel(id: channelId, title: title)
                     }
+                    autoDownloadButton(title: title)
                 }
                 .padding(.top, 6)
             }
@@ -168,6 +169,31 @@ struct ChannelScreen: View {
                 shell.follow(channelId, title: title, avatarURL: avatar)
             }
         }
+    }
+
+    /// "Download new videos automatically", a round button like YouTube's bell: a filled arrow
+    /// while it's on.
+    private func autoDownloadButton(title: String) -> some View {
+        let on = repository.isAutoDownloading(channelId)
+        let name = title.isEmpty ? "this channel" : title
+        return Menu {
+            Toggle("Download new videos automatically", systemImage: "arrow.down.circle",
+                   isOn: Binding(get: { on }, set: { value in
+                       repository.setAutoDownload(channelId, value)
+                       shell.notify(value ? "New videos from \(name) will download" : "New videos from \(name) won't download")
+                   }))
+        } label: {
+            Image(systemName: on ? "arrow.down.circle.fill" : "arrow.down.circle")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(on ? colors.accent : colors.text)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .background(colors.chip, in: Circle())
+                .contentShape(Circle())
+        }
+        .animation(Motion.quick, value: on)
+        .accessibilityLabel("Download new videos automatically")
+        .accessibilityValue(on ? "On" : "Off")
     }
 
     /// Not followed on the Mac: its latest videos from YouTube (kept half an hour).

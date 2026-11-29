@@ -137,6 +137,11 @@ class MainActivity : ComponentActivity() {
             StowTheme(theme) {
                 Surface(Modifier.fillMaxSize(), color = Stow.colors.background) { App() }
             }
+            // The launch's busy background work starts once this frame is up (see Startup).
+            LaunchedEffect(Unit) {
+                androidx.compose.runtime.withFrameNanos { }
+                Startup.onFirstFrame()
+            }
         }
     }
 
@@ -251,7 +256,10 @@ class MainActivity : ComponentActivity() {
     private fun Shell() {
         val nav = rememberNavController()
         val player = app.player
-        val itemsById by repository.items.collectAsStateWithLifecycle()
+        // At most every few frames: each change rebuilds every list below (see Repository.screenItems).
+        val itemsById by repository.screenItems.collectAsStateWithLifecycle()
+        val continueWatching by repository.continueWatching.collectAsStateWithLifecycle()
+        val autoDownloadChannels by repository.prefs.autoDownloadChannels.collectAsStateWithLifecycle()
         val channels by repository.channels.collectAsStateWithLifecycle()
         val playlists by repository.playlists.collectAsStateWithLifecycle()
         val sort by repository.prefs.downloadSort.collectAsStateWithLifecycle()
@@ -293,24 +301,38 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val all = itemsById.values.filterNot { it.onlyInYouTubeFeeds }
+        // Worked out again only when what they're made of changes, not on every recomposition of
+        // this screen (the player's state, a snackbar, a dialog): sorting every video on the main
+        // thread each time was much of what kept it busy at launch.
+        val all = remember(itemsById) { itemsById.values.filterNot { it.onlyInYouTubeFeeds } }
         // Downloads also include videos from searches and YouTube's feeds (standalone never "sends" them).
-        val downloads = itemsById.values.filter { !it.onlyInYouTubeFeeds || it.state != null }
+        val downloads = remember(itemsById) { itemsById.values.filter { !it.onlyInYouTubeFeeds || it.state != null } }
         val youtubeFeeds by repository.youtubeFeeds.collectAsStateWithLifecycle()
         val groups by repository.groups.collectAsStateWithLifecycle()
-        val feed = all.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 }
-        val everything = itemsById.values.filterNot { it.fromSearch }.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 }
-        val recommended = youtubeFeeds.recommended.mapNotNull { itemsById[it.id] }
-        val subscriptionsFeed = dev.stow.android.data.Feeds.subscriptions(youtubeFeeds.subscriptions.mapNotNull { itemsById[it.id] }, feed)
+        val feed = remember(all) { all.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 } }
+        val everything = remember(itemsById) {
+            itemsById.values.filterNot { it.fromSearch }.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 }
+        }
+        val recommended = remember(youtubeFeeds, itemsById) { youtubeFeeds.recommended.mapNotNull { itemsById[it.id] } }
+        val subscriptionsFeed = remember(youtubeFeeds, itemsById, feed) {
+            dev.stow.android.data.Feeds.subscriptions(youtubeFeeds.subscriptions.mapNotNull { itemsById[it.id] }, feed)
+        }
         // The Mac's channels first (with their pictures), then the rest YouTube's feeds mention.
-        val knownChannels = (channels.map { dev.stow.android.ui.SubscriptionChannel(it.id, it.title, it.avatarUrl) } +
-            (youtubeFeeds.subscriptions + youtubeFeeds.recommended).filter { it.channelId.isNotEmpty() }
-                .map { dev.stow.android.ui.SubscriptionChannel(it.channelId, it.channelTitle, youtubeFeeds.channelAvatars[it.channelId]) }).distinctBy { it.id }
-        val subscribedChannels = knownChannels.filter { c -> channels.any { it.id == c.id } || youtubeFeeds.subscriptions.any { it.channelId == c.id } }
+        val knownChannels = remember(channels, youtubeFeeds) {
+            (channels.map { dev.stow.android.ui.SubscriptionChannel(it.id, it.title, it.avatarUrl) } +
+                (youtubeFeeds.subscriptions + youtubeFeeds.recommended).filter { it.channelId.isNotEmpty() }
+                    .map { dev.stow.android.ui.SubscriptionChannel(it.channelId, it.channelTitle, youtubeFeeds.channelAvatars[it.channelId]) }).distinctBy { it.id }
+        }
+        val subscribedChannels = remember(knownChannels, channels, youtubeFeeds) {
+            val subscribed = channels.mapTo(HashSet()) { it.id } + youtubeFeeds.subscriptions.map { it.channelId }
+            knownChannels.filter { it.id in subscribed }
+        }
         // The Mac's channels' pictures, then the ones it looked up for channels only in YouTube's feeds.
         val channelPages by repository.channelPages.collectAsStateWithLifecycle()
-        val avatars = channelPages.mapNotNull { (id, page) -> page.avatarUrl?.let { id to it } }.toMap() +
-            youtubeFeeds.channelAvatars + channels.mapNotNull { c -> c.avatarUrl?.let { c.id to it } }
+        val avatars = remember(channelPages, youtubeFeeds, channels) {
+            channelPages.mapNotNull { (id, page) -> page.avatarUrl?.let { id to it } }.toMap() +
+                youtubeFeeds.channelAvatars + channels.mapNotNull { c -> c.avatarUrl?.let { c.id to it } }
+        }
         var grouping by remember { mutableStateOf<dev.stow.android.data.GroupChannel?>(null) }
         var newGroup by remember { mutableStateOf(false) }
         var sizing by remember { mutableStateOf<VideoItem?>(null) }
@@ -354,6 +376,14 @@ class MainActivity : ComponentActivity() {
         }
         val actions = VideoActions(
             prefetch = player.lookups::prefetch,
+            positionOf = player::positionOf,
+            // The player's queue, like YouTube's: a short note says where it went.
+            playNext = { item ->
+                if (item.id == current) notify("Playing now") else if (player.playNext(item)) notify("Will play next")
+            },
+            addToQueue = { item ->
+                if (item.id == current) notify("Playing now") else if (player.addToQueue(item)) notify("Added to queue")
+            },
             play = { item ->
                 // Plays within the list you're looking at: the rest of it becomes Up next.
                 // A video that isn't downloaded streams on its own.
@@ -449,7 +479,12 @@ class MainActivity : ComponentActivity() {
                                    alarmMac = alarm?.takeIf { it.isRecent() && !standaloneMode }?.macName, onRemote = { nav.navigate("remote") },
                                    update = update?.version?.takeIf { it != dismissedUpdate }, onUpdate = { showUpdate = true },
                                    onHideUpdate = { update?.let { repository.prefs.dismissUpdate(it.version) } },
-                                   standalone = standaloneHome)
+                                   standalone = standaloneHome,
+                                   continueWatching = continueWatching,
+                                   onRemoveFromContinueWatching = { item ->
+                                       repository.removeFromContinueWatching(item.id)
+                                       notify("Removed from Continue watching")
+                                   })
                     }
                     screen("subscriptions") {
                         SubscriptionsScreen(subscriptionsFeed, subscribedChannels, actions,
@@ -538,7 +573,13 @@ class MainActivity : ComponentActivity() {
                                           onFollow = { repository.follow(id, title, avatar, page?.handle) },
                                           onUnfollow = { repository.unfollow(id) },
                                       ) else null,
-                                      onRefresh = if (standaloneMode) refresh else null)
+                                      onRefresh = if (standaloneMode) refresh else null,
+                                      // A followed channel's new videos can download by themselves.
+                                      autoDownload = if (channel != null && id != null) id in autoDownloadChannels else null,
+                                      onAutoDownload = { on ->
+                                          if (id != null) repository.setAutoDownload(id, on)
+                                          notify(if (on) "New videos from $title will download automatically" else "New videos from $title won't download automatically")
+                                      })
                     }
                     screen("playlist/{id}") { entry ->
                         val playlist = playlists.firstOrNull { it.id == entry.arguments?.getString("id") }
@@ -567,7 +608,7 @@ class MainActivity : ComponentActivity() {
                     screen("search") {
                         val recentSearches by repository.prefs.recentSearches.collectAsStateWithLifecycle()
                         SearchScreen(everything, itemsById, recentSearches, actions,
-                                     onSearch = { withContext(Dispatchers.IO) { repository.searchYouTube(it) } },
+                                     onSearch = { query, filters -> withContext(Dispatchers.IO) { repository.searchYouTube(query, filters) } },
                                      onRemoveRecent = repository.prefs::removeRecentSearch,
                                      onPlay = { list, item -> play(list, item) },
                                      onBack = { nav.popBackStack() })

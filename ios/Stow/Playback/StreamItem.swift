@@ -27,6 +27,12 @@ enum StreamItem {
         return AVPlayerItem(asset: composition)
     }
 
+    /// The sound alone ("Listen only"), when yt-dlp found it: one AAC file, no picture.
+    static func listenOnly(_ info: StreamInfo) -> AVPlayerItem? {
+        guard let url = info.listenURL else { return nil }
+        return AVPlayerItem(asset: asset(url, headers: info.headers))
+    }
+
     /// YouTube's HLS, whose qualities the player picks from (capped by `preferredMaximumResolution`).
     static func isAdaptive(_ info: StreamInfo) -> Bool {
         info.audioURL == nil && isHLS(info.url)

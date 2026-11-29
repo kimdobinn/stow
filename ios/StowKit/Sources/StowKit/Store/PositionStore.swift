@@ -5,11 +5,14 @@ public struct SavedPosition: Hashable, Codable, Sendable {
     public var positionMs: Int
     public var durationMs: Int
     public var updatedAt: Date
+    /// What the video is, for Continue watching after a relaunch (nil in files from before it).
+    public var video: Video?
 
-    public init(positionMs: Int, durationMs: Int, updatedAt: Date = .now) {
+    public init(positionMs: Int, durationMs: Int, updatedAt: Date = .now, video: Video? = nil) {
         self.positionMs = positionMs
         self.durationMs = durationMs
         self.updatedAt = updatedAt
+        self.video = video
     }
 
     /// Where to start, in seconds: where you left off, or the start when that was the end (or nearly).
@@ -40,9 +43,10 @@ public final class PositionStore {
 
     public subscript(_ id: String) -> SavedPosition? { positions[id] }
 
-    public func save(_ id: String, positionMs: Int, durationMs: Int) {
+    public func save(_ id: String, positionMs: Int, durationMs: Int, video: Video? = nil) {
         let known = positions[id]
-        positions[id] = SavedPosition(positionMs: max(0, positionMs), durationMs: durationMs > 0 ? durationMs : known?.durationMs ?? 0)
+        positions[id] = SavedPosition(positionMs: max(0, positionMs), durationMs: durationMs > 0 ? durationMs : known?.durationMs ?? 0,
+                                      video: video ?? known?.video)
         positions = Self.trim(positions)
         write()
     }

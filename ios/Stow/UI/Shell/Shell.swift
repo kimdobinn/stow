@@ -197,7 +197,9 @@ final class Shell {
             },
             follow: repository.mode == .standalone ? { [weak self] item in self?.follow(item.video.channelId, title: item.video.channelTitle) } : nil,
             isFollowing: { [weak self] in self?.repository.followedIds.contains($0) ?? false },
-            marksAnyWatched: repository.mode == .standalone
+            marksAnyWatched: repository.mode == .standalone,
+            playNext: { [weak self] in self?.queue($0, next: true) },
+            addToQueue: { [weak self] in self?.queue($0, next: false) }
         )
     }
 

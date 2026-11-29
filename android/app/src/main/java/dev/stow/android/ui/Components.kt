@@ -299,6 +299,16 @@ data class VideoActions(
     val markAnyWatched: Boolean = false,
     /** Looks a video's stream up ahead while it's on screen, so tapping it plays at once. */
     val prefetch: (VideoItem) -> Unit = {},
+    /** Where a video is playing, when it's the one loaded: its menu can share from there. */
+    val positionOf: (String) -> Long? = { null },
+    /** Home's Continue watching shelf: forgets where you left off, so it leaves the shelf. */
+    val removeFromContinueWatching: ((VideoItem) -> Unit)? = null,
+    /** The player's queue: plays the video straight after the one playing (or now, with nothing playing). */
+    val playNext: ((VideoItem) -> Unit)? = null,
+    /** The player's queue: the video goes at the end of the videos you queued. */
+    val addToQueue: ((VideoItem) -> Unit)? = null,
+    /** Up next's queued videos: takes one back out. */
+    val removeFromQueue: ((VideoItem) -> Unit)? = null,
 )
 
 /** A video that stays on screen for a moment is looked up ahead (see [VideoActions.prefetch]). */
@@ -319,6 +329,9 @@ fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismi
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         fun act(block: () -> Unit) = { onDismiss(); block() }
         if (item.isPlayable) DropdownMenuItem(text = { Text("Play") }, onClick = act { actions.play(item) })
+        actions.playNext?.let { next -> DropdownMenuItem(text = { Text("Play next") }, onClick = act { next(item) }) }
+        actions.addToQueue?.let { add -> DropdownMenuItem(text = { Text("Add to queue") }, onClick = act { add(item) }) }
+        actions.removeFromQueue?.let { remove -> DropdownMenuItem(text = { Text("Remove from queue") }, onClick = act { remove(item) }) }
         when {
             item.isPlayable -> {}
             item.isDownloading -> {}
@@ -326,6 +339,11 @@ fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismi
                                      onClick = act { actions.download(item) })
         }
         DropdownMenuItem(text = { Text("Save to playlist") }, onClick = act { actions.saveToPlaylist(item) })
+        val context = androidx.compose.ui.platform.LocalContext.current
+        DropdownMenuItem(text = { Text("Share") }, onClick = act { shareVideo(context, item.video) })
+        sharePosition(actions.positionOf(item.id))?.let { at ->
+            DropdownMenuItem(text = { Text("Share from ${Format.duration(at)}") }, onClick = act { shareVideo(context, item.video, at) })
+        }
         if (item.sent != null || actions.markAnyWatched) {
             DropdownMenuItem(text = { Text(if (item.watched) "Mark as unwatched" else "Mark as watched") },
                              onClick = act { actions.setWatched(item, !item.watched) })
@@ -346,6 +364,9 @@ fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismi
         actions.move?.let { move ->
             DropdownMenuItem(text = { Text("Move up") }, onClick = act { move(item, -1) })
             DropdownMenuItem(text = { Text("Move down") }, onClick = act { move(item, 1) })
+        }
+        actions.removeFromContinueWatching?.let { remove ->
+            DropdownMenuItem(text = { Text("Remove from Continue watching") }, onClick = act { remove(item) })
         }
         actions.removeFromPlaylist?.let { remove ->
             DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = act { remove(item) })
@@ -508,7 +529,9 @@ private fun WatchedLine(fraction: Float) {
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 fun Chip(label: String, selected: Boolean, onClick: () -> Unit, leading: (@Composable () -> Unit)? = null,
-         onLongClick: (() -> Unit)? = null) {
+         onLongClick: (() -> Unit)? = null,
+         /** After the label: a drop-down arrow on a chip that opens choices. */
+         trailing: (@Composable () -> Unit)? = null) {
     val colors = Stow.colors
     // Selection changes colour quickly, with no slide, like YouTube's chips.
     val fill by animateColorAsState(if (selected) colors.chipSelected else colors.chip, tween(Motion.SHORT), label = "chip")
@@ -525,6 +548,7 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit, leading: (@Compo
         if (label.isNotEmpty()) {
             Text(label, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = text, maxLines = 1)
         }
+        trailing?.let { Spacer(Modifier.width(2.dp)); it() }
     }
 }
 

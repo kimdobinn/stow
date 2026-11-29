@@ -30,6 +30,8 @@ public final class StreamCache {
     private var running: [String: Running] = [:]
     /// Prefetches not started yet, first first.
     private var waiting: [Video] = []
+    /// The video to play after the one playing, looked up before `waiting` (see `lookAhead`).
+    private var upcoming: Video?
     private var worker: Task<Void, Never>?
     private var prefetchStarts: [Date] = []
     /// Prefetches that failed (members only, removed, …): not tried again ahead of a tap.
@@ -70,6 +72,15 @@ public final class StreamCache {
     public func prefetch(_ videos: [Video]) {
         waiting = videos.filter { cached($0.id) == nil && running[$0.id] == nil && !failedPrefetches.contains($0.id) }
         guard !waiting.isEmpty, worker == nil else { return }
+        worker = Task(priority: .utility) { [weak self] in await self?.runPrefetches() }
+    }
+
+    /// Looks up the video that plays next (the queue's, or Up next's) in the background, ahead of
+    /// the screen's prefetches and with the same limits (a tap's lookup first, a few a minute), so
+    /// autoplay and Next start at once. Screen prefetches don't replace it; nil drops it.
+    public func lookAhead(_ video: Video?) {
+        upcoming = video.flatMap { cached($0.id) == nil && running[$0.id] == nil && !failedPrefetches.contains($0.id) ? $0 : nil }
+        guard upcoming != nil, worker == nil else { return }
         worker = Task(priority: .utility) { [weak self] in await self?.runPrefetches() }
     }
 
@@ -161,7 +172,7 @@ public final class StreamCache {
 
     private func runPrefetches() async {
         defer { worker = nil }
-        while !waiting.isEmpty {
+        while upcoming != nil || !waiting.isEmpty {
             // A tap's lookup goes first.
             if running.values.contains(where: { !$0.isPrefetch }) {
                 try? await Task.sleep(for: .milliseconds(300))
@@ -172,7 +183,14 @@ public final class StreamCache {
                 try? await Task.sleep(for: .seconds(wait))
                 continue
             }
-            let video = waiting.removeFirst()
+            // The next video to play goes before the ones on screen.
+            let video: Video
+            if let next = upcoming {
+                upcoming = nil
+                video = next
+            } else {
+                video = waiting.removeFirst()
+            }
             guard cached(video.id) == nil, running[video.id] == nil else { continue }
             prefetchStarts = (prefetchStarts + [now()]).suffix(Self.prefetchesPerMinute)
             log.info("Looking up the stream of \(video.id, privacy: .public) ahead of a tap")

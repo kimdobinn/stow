@@ -22,6 +22,9 @@ public final class Prefs {
         streamQuality = defaults.string(forKey: Keys.streamQuality).flatMap(StreamQuality.init(rawValue:)) ?? .auto
         recentSearches = (defaults.stringArray(forKey: Keys.recentSearches) ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         watchedHere = Set(defaults.stringArray(forKey: Keys.watchedHere) ?? [])
+        autoDownloadChannels = (defaults.dictionary(forKey: Keys.autoDownload) as? [String: Double] ?? [:])
+            .mapValues { Date(timeIntervalSince1970: $0) }
+        deleteWatchedAfter = defaults.string(forKey: Keys.deleteWatchedAfter).flatMap(WatchedCleanup.init(rawValue:)) ?? .never
     }
 
     /// Download only on Wi-Fi (default) or also on mobile data.
@@ -80,6 +83,21 @@ public final class Prefs {
         recentSearches = list
         defaults.set(list, forKey: Keys.recentSearches)
     }
+
+    // Automatic downloads
+
+    /// Channels whose new videos download by themselves, and since when (videos uploaded
+    /// before that aren't "new"). Use `Repository.setAutoDownload`.
+    public private(set) var autoDownloadChannels: [String: Date]
+
+    public func setAutoDownload(_ channelId: String, _ on: Bool, since: Date = .now) {
+        guard on != (autoDownloadChannels[channelId] != nil) else { return }
+        autoDownloadChannels[channelId] = on ? since : nil
+        defaults.set(autoDownloadChannels.mapValues(\.timeIntervalSince1970), forKey: Keys.autoDownload)
+    }
+
+    /// Watched downloads go by themselves this long after you last watched them.
+    public var deleteWatchedAfter: WatchedCleanup { didSet { defaults.set(deleteWatchedAfter.rawValue, forKey: Keys.deleteWatchedAfter) } }
 
     // Watched here
 
@@ -164,6 +182,8 @@ public final class Prefs {
         static let appMode = "appMode"
         static let expiredBannerClosed = "standaloneExpiredBannerClosed"
         static let signInPrompt = "standaloneSignInPrompt"
+        static let autoDownload = "autoDownloadChannels"
+        static let deleteWatchedAfter = "deleteWatchedAfter"
     }
 }
 

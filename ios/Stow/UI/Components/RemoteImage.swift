@@ -28,8 +28,10 @@ nonisolated final class ImagePipeline: Sendable {
         memory.object(forKey: Self.key(url, maxPixels))
     }
 
-    /// The image, scaled down so its longer side is at most `maxPixels`.
-    func image(_ url: URL, maxPixels: Int) async throws -> UIImage {
+    /// The image, scaled down so its longer side is at most `maxPixels`. Off the main thread
+    /// (`@concurrent`): the app's async functions otherwise run where they're called from, and a
+    /// screen of thumbnails decoding on the main thread holds up launch and scrolling.
+    @concurrent func image(_ url: URL, maxPixels: Int) async throws -> UIImage {
         let key = Self.key(url, maxPixels)
         if let image = memory.object(forKey: key) { return image }
         let (data, response) = try await session.data(from: url)

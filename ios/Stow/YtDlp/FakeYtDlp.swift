@@ -7,6 +7,8 @@ nonisolated struct FakeYtDlp: YtDlpService {
     var infoJSON = Data(#"{"id":"aqz-KE-bpKQ","title":"Big Buck Bunny 60fps 4K","channel":"Blender","channel_id":"UCSMOQeBJ2RAnuFungnQOxLg","duration":635,"description":"A short film by the Blender Institute."}"#.utf8)
     var commentsJSON = Data(#"{"comments":[{"id":"c1","parent":"root","text":"Still a classic.","author":"@viewer","like_count":12,"timestamp":1700000000}],"comment_count":1}"#.utf8)
     var streamURL = URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8")!
+    /// The stream's sound on its own ("Listen only"); none unless a test sets it.
+    var listenURL: URL?
     var plannedBytes: Int64? = 48_000_000
     /// The `flat` op's answer, by URL (else `searchJSON`), and whether it says the cookies were rejected.
     var flatJSON: [String: Data] = [:]
@@ -48,7 +50,7 @@ nonisolated struct FakeYtDlp: YtDlpService {
 
     func stream(videoID: String, cookies: URL?) async throws -> YtDlpStream {
         try check()
-        return YtDlpStream(videoID: videoID, hlsURL: streamURL, headers: [:], duration: 600, isLive: false)
+        return YtDlpStream(videoID: videoID, hlsURL: streamURL, bestAudioURL: listenURL, headers: [:], duration: 600, isLive: false)
     }
 
     func downloadPlan(videoID: String, maxHeight: Int, cookies: URL?) async throws -> YtDlpDownloadPlan {

@@ -175,6 +175,7 @@ public final class Repository {
         if feeds != youtubeFeeds { youtubeFeeds = feeds }
         if shared.groups != standalone.groups { shared.groups = standalone.groups }
         rebuildItems()
+        autoDownloadNew()
     }
 
     /// The app's repository: Firebase.plist from the app bundle, tokens in the Keychain, demo mode
@@ -193,6 +194,7 @@ public final class Repository {
         if let standalone, mode == .standalone {
             rebuildItems()
             downloads.restore()
+            autoDownloadNew()
             Task { await standalone.checkIfDue(.launch) }
             return
         }
@@ -206,6 +208,7 @@ public final class Repository {
             rebuildItems()
         }
         downloads.restore()
+        autoDownloadNew()
     }
 
     public func item(_ id: String) -> VideoItem? { items[id] }
@@ -513,6 +516,7 @@ public final class Repository {
         case .failure(let error): failure = failure ?? error
         }
         rebuildItems()
+        autoDownloadNew()
 
         guard let failure else {
             lastSync = .now
@@ -738,6 +742,15 @@ public final class Repository {
             put(VideoItem(video: known, sent: nil, local: video, watchedOnMac: watchedHere.contains(video.id),
                           onlyInYouTubeFeeds: true, fromSearch: true))
         }
+        // Videos you're partway through stay listed too, for Continue watching.
+        let partway = saved.filter { id, position in
+            result[id] == nil && local[id] == nil && position.video != nil && ContinueWatching.isPartway(position)
+        }
+        for (id, position) in partway.sorted(by: { $0.key < $1.key }) {
+            guard let known = position.video else { continue }
+            put(VideoItem(video: known, sent: nil, local: nil, watchedOnMac: watchedHere.contains(id),
+                          onlyInYouTubeFeeds: true, fromSearch: true))
+        }
         for (id, item) in result where item.video.isShort && item.local?.state != .downloaded {
             result[id] = nil
         }
@@ -803,6 +816,17 @@ public final class Repository {
         return videos.map(\.id)
     }
 
+    /// The same with YouTube's search filters (upload date, length, sort): yt-dlp lists YouTube's
+    /// results page for them. Without any, a plain search.
+    public func searchYouTube(_ query: String, filters: SearchFilters) async throws -> [String] {
+        guard !filters.isDefault else { return try await searchYouTube(query) }
+        let listing = try await youtube.flatListing(filters.resultsURL(for: query), count: Self.searchResults, cookies: nil)
+        let videos = try YouTubeListing.parse(listing.json)
+        prefs.addRecentSearch(query)
+        addFound(videos)
+        return videos.map(\.id)
+    }
+
     /// Loads a channel's latest uploads and past streams from YouTube; they join `items` like
     /// search results. Skipped when loaded in the last half hour.
     public func loadChannelPage(_ channelId: String) async throws {
@@ -845,6 +869,13 @@ public final class Repository {
     public func prefetchStreams(_ videos: [Video]) {
         guard !isDemo, !videos.isEmpty else { return }
         streams.prefetch(videos)
+    }
+
+    /// Looks up the stream of the video that plays next, while one plays (see
+    /// `StreamCache.lookAhead`); nil drops it. Not in demo mode, like `prefetchStreams`.
+    public func lookAheadStream(_ video: Video?) {
+        guard !isDemo else { return }
+        streams.lookAhead(video)
     }
 
     private func lookUpStream(_ video: Video) async throws -> StreamInfo {
@@ -974,7 +1005,9 @@ public final class Repository {
 
     /// Remembers where you are in a video, downloaded or streamed, to pick up from there next time.
     public func savePosition(_ id: String, positionMs: Int, durationMs: Int) {
-        guard local[id] != nil else { return positions.save(id, positionMs: positionMs, durationMs: durationMs) }
+        guard local[id] != nil else {
+            return positions.save(id, positionMs: positionMs, durationMs: durationMs, video: items[id]?.video)
+        }
         local.update(id) { existing in
             existing.map { video in
                 var video = video
@@ -1026,6 +1059,60 @@ public final class Repository {
     }
 
     public func storageUsedBytes() -> Int64 { local.storageUsedBytes() }
+
+    /// The same, added up off the main thread (walking a big downloads folder takes a while).
+    public func storageUsed() async -> Int64 {
+        let folder = local.downloadsDirectory
+        return await Task.detached(priority: .utility) { LocalStore.storageUsedBytes(in: folder) }.value
+    }
+
+    // Continue watching
+
+    /// Home's shelf: videos you stopped partway through, the latest first.
+    public var continueWatching: [VideoItem] { ContinueWatching.shelf(orderedItems) }
+
+    /// "Remove from Continue watching": forgets where you were, so it starts from the beginning.
+    public func removeFromContinueWatching(_ id: String) {
+        guard local[id] != nil else { return positions.remove(id) }
+        local.update(id) { $0.map { var video = $0; video.positionMs = 0; return video } }
+    }
+
+    // Automatic downloads
+
+    public func isAutoDownloading(_ channelId: String) -> Bool { prefs.autoDownloadChannels[channelId] != nil }
+
+    /// "Download new videos automatically" for a channel: videos it uploads from now on.
+    public func setAutoDownload(_ channelId: String, _ on: Bool) {
+        prefs.setAutoDownload(channelId, on)
+    }
+
+    /// New videos from channels set to download automatically, as the checks bring them in (the
+    /// Mac's polls, or the phone's own checks): queued like a tap on Download, so Wi-Fi only and
+    /// the quality apply.
+    func autoDownloadNew() {
+        guard started, !prefs.autoDownloadChannels.isEmpty, mode != .choosing else { return }
+        if mode == .mac, !isPaired { return }
+        let videos = channels.flatMap { $0.recent.map(\.video) } + youtubeFeeds.subscriptions
+        let picked = AutoDownload.newVideos(videos, channels: prefs.autoDownloadChannels, known: Set(local.videos.keys))
+        for video in picked {
+            // Not listed (a Short the lists leave out): not downloaded either.
+            guard let item = items[video.id] else { continue }
+            log.info("Downloading \(video.id, privacy: .public) automatically")
+            download(item)
+        }
+    }
+
+    /// Settings › "Delete watched downloads after": deletes the watched downloads past it, keeping
+    /// them in your lists, except `keeping` (the one playing). Returns how many went.
+    @discardableResult
+    public func cleanUpWatchedDownloads(keeping: Set<String> = [], now: Date = .now) -> Int {
+        let expired = AutoDownload.expiredWatched(downloadItems, after: prefs.deleteWatchedAfter, now: now)
+            .filter { !keeping.contains($0.id) }
+        guard !expired.isEmpty else { return 0 }
+        log.info("Deleting \(expired.count) watched downloads")
+        expired.forEach { deleteDownload($0.id) }
+        return expired.count
+    }
 
     // Channel groups
 

@@ -21,6 +21,8 @@ data class StreamInfo(
     val defaultAudio: String?,
     val headers: Map<String, String>,
     val expiresAt: Long,
+    /** The description, chapters, storyboards and counts from the same answer (see [VideoDetails]). */
+    val details: VideoDetails? = null,
 ) {
     /** The qualities a fixed choice can have, highest first (one per height). */
     val heights: List<Int> get() = videos.map { it.height }.distinct().sortedDescending()
@@ -36,6 +38,12 @@ data class StreamInfo(
         if (pick != null && audioUrl != null) return StreamChoice(pick.url, audioUrl, pick.height)
         return StreamChoice(defaultVideo, defaultAudio, null)
     }
+
+    /**
+     * Listen only: just the audio (the same file the video plays with), a small part of the
+     * data. Null when the video has no separate audio (one file with both), so it can't.
+     */
+    fun listenChoice(): StreamChoice? = audioUrl?.let { StreamChoice(it, null, null) }
 
     fun isFresh(now: Long = System.currentTimeMillis()) = now < expiresAt - EXPIRY_MARGIN_MS
 
@@ -64,7 +72,7 @@ data class StreamInfo(
             } else Triple(json.getString("url"), null, headers(json))
             val all = listOf(defaultVideo) + videos.map { it.url }
             return StreamInfo(videos, audio?.getString("url") ?: defaultAudio, defaultVideo, defaultAudio,
-                              defaultHeaders, expiry(all, now))
+                              defaultHeaders, expiry(all, now), runCatching { VideoDetails.parse(json) }.getOrNull())
         }
 
         /**

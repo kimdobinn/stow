@@ -143,8 +143,15 @@ struct MiniPlayer: View {
             VideoSurface(controller: controller, fill: true)
                 .frame(width: 96, height: 54)
                 .overlay {
+                    // A stream's thumbnail until its picture comes, and all along while listening only.
+                    if controller.isStreaming, !controller.hasFirstFrame, let item {
+                        RemoteImage(item.video.thumbnailURL).id(item.id).transition(.opacity)
+                    }
+                }
+                .overlay {
                     if controller.isResolving { ProgressView().controlSize(.small).tint(.white) }
                 }
+                .animation(Motion.fade, value: controller.hasFirstFrame)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .padding(.leading, 6)
             VStack(alignment: .leading, spacing: 2) {

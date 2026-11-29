@@ -80,12 +80,18 @@ final class AppServices {
         repository.setActive(phase == .active)
         if phase == .active {
             backgroundDownloads.appBecameActive()
+            cleanUpWatchedDownloads()
             Task { await checkForUpdatesIfDue() }
         }
         if phase == .background {
             BackgroundWork.scheduleRefresh()
             if !repository.downloads.queuedIds.isEmpty { BackgroundWork.scheduleDownloads() }
         }
+    }
+
+    /// Settings › "Delete watched downloads after", leaving alone the video playing.
+    func cleanUpWatchedDownloads() {
+        repository.cleanUpWatchedDownloads(keeping: Set([player.currentId].compactMap { $0 }))
     }
 
     /// stow://pair?… from the Camera app or a link. While Stow runs on its own, it asks first.

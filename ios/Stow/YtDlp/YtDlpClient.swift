@@ -188,12 +188,14 @@ nonisolated final class YtDlp: YtDlpService {
             videoURL: video,
             videoHeight: object["video_height"] as? Int,
             audioURL: url("audio"),
+            bestAudioURL: url("best_audio"),
             progressiveURL: progressive,
             progressiveHeight: object["progressive_height"] as? Int,
             headers: object["headers"] as? [String: String] ?? [:],
             duration: (object["duration"] as? NSNumber)?.doubleValue,
             isLive: object["is_live"] as? Bool ?? false,
-            expiresAt: [hls, video, progressive].compactMap { $0.flatMap(expiry(of:)) }.min())
+            expiresAt: [hls, video, progressive].compactMap { $0.flatMap(expiry(of:)) }.min(),
+            details: (object["details"] as? [String: Any]).map(VideoDetails.parse))
     }
 
     /// googlevideo URLs carry their expiry as `expire=<unix time>`, HLS manifests as `/expire/<unix time>/`.

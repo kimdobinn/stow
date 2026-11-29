@@ -88,18 +88,25 @@ public struct StreamInfo: Hashable, Sendable {
     /// The picture's height when the stream is one fixed file (no HLS); nil for HLS, which
     /// offers several, or when yt-dlp didn't say.
     public var height: Int?
+    /// The watch page's description, counts, chapters and storyboard, which the same lookup finds.
+    public var details: VideoDetails?
+    /// The best sound on its own (AAC), for "Listen only": much less data than any picture.
+    public var listenURL: URL?
 
-    public init(url: URL, headers: [String: String] = [:], audioURL: URL? = nil, expiresAt: Date? = nil, height: Int? = nil) {
+    public init(url: URL, headers: [String: String] = [:], audioURL: URL? = nil, expiresAt: Date? = nil, height: Int? = nil,
+                details: VideoDetails? = nil, listenURL: URL? = nil) {
         self.url = url
         self.headers = headers
         self.audioURL = audioURL
         self.expiresAt = expiresAt
         self.height = height
+        self.details = details
+        self.listenURL = listenURL
     }
 
     /// `expiresAt`, else what the URLs themselves say.
     public var urlsExpireAt: Date? {
-        expiresAt ?? [url, audioURL].compactMap { $0.flatMap(Self.expiry(of:)) }.min()
+        expiresAt ?? [url, audioURL, listenURL].compactMap { $0.flatMap(Self.expiry(of:)) }.min()
     }
 
     /// googlevideo URLs carry their expiry as `expire=<unix time>`, HLS manifests as `/expire/<unix time>/`.

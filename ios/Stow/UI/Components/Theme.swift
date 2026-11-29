@@ -136,9 +136,8 @@ enum WindowStyle {
         case .dark: .dark
         }
         // UIKit's own controls (alert buttons, menus, the tab bar) take the window's tint.
-        let tint = UIColor { traits in
-            UIColor(StowColors.of(theme, systemDark: traits.userInterfaceStyle == .dark).accent)
-        }
+        let tint = dynamic(light: UIColor(StowColors.of(theme, systemDark: false).accent),
+                           dark: UIColor(StowColors.of(theme, systemDark: true).accent))
         for scene in UIApplication.shared.connectedScenes {
             guard let scene = scene as? UIWindowScene else { continue }
             for window in scene.windows {
@@ -146,6 +145,12 @@ enum WindowStyle {
                 window.tintColor = tint
             }
         }
+    }
+
+    /// The tint for light and dark, resolved on any thread: the share sheet reads the window's
+    /// tint off the main thread, where a main-actor color provider crashes the app.
+    nonisolated static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+        UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light }
     }
 
     /// Fades from how the app looks now to how it looks after this change, in one go: SwiftUI's

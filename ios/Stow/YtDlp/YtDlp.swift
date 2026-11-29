@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import StowKit
 
 /// What the app needs from yt-dlp (the iPhone's counterpart of Android's sync/YtDlp.kt).
 ///
@@ -101,6 +102,8 @@ nonisolated struct YtDlpStream: Sendable, Equatable {
     var videoURL: URL?
     var videoHeight: Int?
     var audioURL: URL?
+    /// The best AAC sound on its own, for "Listen only" (any of the above may carry it too).
+    var bestAudioURL: URL?
     /// One file with both (usually 360p), the last resort.
     var progressiveURL: URL?
     var progressiveHeight: Int?
@@ -110,6 +113,8 @@ nonisolated struct YtDlpStream: Sendable, Equatable {
     var isLive: Bool
     /// When YouTube stops accepting these URLs (about 6 hours after they were made).
     var expiresAt: Date?
+    /// The watch page's description, counts, chapters and storyboard, from the same lookup.
+    var details: VideoDetails?
 
     /// Streams are capped like downloads: YouTube's HLS also lists 1440p and 4K (VP9). Square, so
     /// upright 1080p videos aren't held lower (the player uses `StreamQuality.maximumResolution`).

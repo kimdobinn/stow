@@ -26,6 +26,12 @@ struct VideoActions {
     var isFollowing: (String) -> Bool = { _ in false }
     /// Standalone: any video can be marked (un)watched, not only ones the Mac sent.
     var marksAnyWatched = false
+    /// "Play next" and "Add to queue": after the video playing (or it starts in the mini player
+    /// when nothing is). See `Shell.queue`.
+    var playNext: ((VideoItem) -> Void)?
+    var addToQueue: ((VideoItem) -> Void)?
+    /// Shown on Up next's queued videos.
+    var removeFromQueue: ((VideoItem) -> Void)?
 
     /// Does nothing (previews).
     static let none = VideoActions(play: { _ in }, download: { _ in }, delete: { _ in }, setWatched: { _, _ in },

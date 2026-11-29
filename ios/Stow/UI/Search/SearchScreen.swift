@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Search, as in the YouTube app: as you type it suggests your recent searches and matching videos
 /// you already have; Search on the keyboard looks through all of YouTube (with yt-dlp, on the phone).
+/// The results have YouTube's filters as chips (upload date, length, sort); a new search clears them.
 struct SearchScreen: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
@@ -64,6 +65,8 @@ struct SearchScreen: View {
     // MARK: - Results
 
     @ViewBuilder private func results(for submitted: String) -> some View {
+        SearchFilterChips(filters: search.filters) { search.filter($0, repository: repository) }
+            .plainListRow()
         if search.loading {
             ForEach(0..<3, id: \.self) { index in
                 PlaceholderVideo(card: true, label: index == 0 ? "Loading" : nil).plainListRow()
@@ -74,7 +77,8 @@ struct SearchScreen: View {
         } else {
             let results = search.resultIds.compactMap(repository.item)
             if results.isEmpty {
-                EmptyState("No videos found for “\(submitted)”.").plainListRow()
+                EmptyState(search.filters.isDefault ? "No videos found for “\(submitted)”."
+                                                    : "No videos found for “\(submitted)” with these filters.").plainListRow()
             } else {
                 let actions = shell.actions.playing { shell.play(results, start: $0) }
                 ForEach(results) { VideoCard(item: $0, actions: actions).plainListRow() }
@@ -168,17 +172,21 @@ final class SearchModel {
     private(set) var resultIds: [String] = []
     private(set) var loading = false
     private(set) var error: String?
+    /// The filter chips' choices, for this search only.
+    private(set) var filters = SearchFilters()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    func run(_ query: String, repository: Repository) {
+    /// A new search, without filters.
+    func run(_ query: String, filters: SearchFilters = SearchFilters(), repository: Repository) {
         task?.cancel()
         submitted = query
+        self.filters = filters
         resultIds = []
         error = nil
         loading = true
         task = Task { [weak self] in
             do {
-                let ids = try await repository.searchYouTube(query)
+                let ids = try await repository.searchYouTube(query, filters: filters)
                 guard !Task.isCancelled else { return }
                 self?.resultIds = ids
             } catch {
@@ -188,6 +196,80 @@ final class SearchModel {
             }
             self?.loading = false
         }
+    }
+
+    /// A chip changed: the same search again, with the new filters.
+    func filter(_ filters: SearchFilters, repository: Repository) {
+        guard let submitted, filters != self.filters else { return }
+        run(submitted, filters: filters, repository: repository)
+    }
+}
+
+/// YouTube's search filters as a row of chips, each opening its choices; a chip with a choice
+/// other than the default is filled and says what's picked.
+private struct SearchFilterChips: View {
+    let filters: SearchFilters
+    let onChange: (SearchFilters) -> Void
+
+    var body: some View {
+        ChipRow {
+            FilterMenuChip(title: "Upload date", options: SearchFilters.UploadDate.allCases, selection: filters.uploadDate,
+                           defaultValue: .any, label: \.label) { pick in
+                var changed = filters
+                changed.uploadDate = pick
+                onChange(changed)
+            }
+            FilterMenuChip(title: "Length", options: SearchFilters.Length.listed, selection: filters.length,
+                           defaultValue: .any, label: \.label) { pick in
+                var changed = filters
+                changed.length = pick
+                onChange(changed)
+            }
+            FilterMenuChip(title: "Sort by", options: SearchFilters.Sort.allCases, selection: filters.sort,
+                           defaultValue: .relevance, label: \.label, chosenLabel: { "Sort: \($0.label)" }) { pick in
+                var changed = filters
+                changed.sort = pick
+                onChange(changed)
+            }
+        }
+        .padding(.top, 4)
+    }
+}
+
+/// A chip that opens a menu of choices (the one picked is checked).
+private struct FilterMenuChip<Value: Hashable>: View {
+    let title: String
+    let options: [Value]
+    let selection: Value
+    let defaultValue: Value
+    let label: (Value) -> String
+    var chosenLabel: ((Value) -> String)?
+    let onPick: (Value) -> Void
+    @Environment(\.stowColors) private var colors
+
+    var body: some View {
+        let chosen = selection != defaultValue
+        Menu {
+            Picker(title, selection: Binding(get: { selection }, set: { onPick($0) })) {
+                ForEach(options, id: \.self) { Text(label($0)).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(chosen ? (chosenLabel ?? label)(selection) : title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.bold))
+            }
+            .foregroundStyle(chosen ? colors.chipSelectedText : colors.text)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .background(chosen ? colors.chipSelected : colors.chip, in: Capsule())
+            .animation(Motion.quick, value: chosen)
+            .contentShape(Capsule())
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(label(selection))
     }
 }
 

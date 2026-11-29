@@ -28,7 +28,10 @@ class StowApplication : Application(), SingletonImageLoader.Factory {
     lateinit var repository: Repository
         private set
     /** Created on first use (it binds to the playback service). */
-    val player: PlayerConnection by lazy { PlayerConnection(this, repository) }
+    private val playerConnection = lazy { PlayerConnection(this, repository) }
+    val player: PlayerConnection by playerConnection
+    /** The video loaded in the player, without starting the player for it (background work asks). */
+    val playing: String? get() = if (playerConnection.isInitialized()) player.current.value else null
     /** The Mac's alarm remote, shared by the remote screen and the alarm notification. */
     val remoteClient: RemoteClient by lazy { RemoteClient(this, repository.prefs) }
     /** Checks GitHub for a newer version of the app and installs it. */
@@ -43,24 +46,32 @@ class StowApplication : Application(), SingletonImageLoader.Factory {
         dev.stow.android.account.AccountNotification.createChannel(this)
         repository = Repository(this)
         repository.start()
+        // Thumbnails' loader is built here, off the main thread: building it on Home's first
+        // thumbnail (okio's and Coil's set-up) was part of the main thread's long first frame.
+        scope.launch { SingletonImageLoader.get(this@StowApplication) }
         // Also carries the daily update check; it reads nothing from Firebase unless paired.
         SyncWorker.schedule(this)
-        if (repository.isPaired) SyncWorker.runNow(this)
-        if (repository.isStandalone) {
-            scope.launch { repository.standalone.checkIfDue(Trigger.LAUNCH) }
-        } else {
-            CheckWorker.cancel(this)
-        }
-        // Back on screen: standalone checks the channels if it's been 15 minutes.
-        ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START && repository.isStandalone) {
-                scope.launch { repository.standalone.checkIfDue(Trigger.FOREGROUND) }
-            }
-        })
+        if (!repository.isStandalone) CheckWorker.cancel(this)
+        // What keeps the CPU busy waits for Home to draw (see Startup): the sync with the Mac (an
+        // expedited job, whose onStartJob would land on the busy main thread), the launch check,
+        // and yt-dlp's unpacking and daily update.
         scope.launch {
+            Startup.settled()
+            if (repository.isPaired) SyncWorker.runNow(this@StowApplication)
+            if (repository.isStandalone) launch { repository.standalone.checkIfDue(Trigger.LAUNCH) }
+            runCatching { repository.cleanUpWatchedDownloads(playing) }
             runCatching { YtDlp.ensureReady(this@StowApplication) }
             YtDlp.updateIfDue(this@StowApplication, repository.prefs)
         }
+        // Back on screen: standalone checks the channels if it's been 15 minutes (not before the launch's own wait is over).
+        ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START && repository.isStandalone) {
+                scope.launch {
+                    Startup.settled()
+                    repository.standalone.checkIfDue(Trigger.FOREGROUND)
+                }
+            }
+        })
     }
 
     /**

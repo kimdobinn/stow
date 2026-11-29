@@ -9,9 +9,11 @@ import UIKit
 ///
 /// Plays a queue of video ids: a downloaded video from its file, any other streamed from YouTube
 /// (yt-dlp finds the stream, which takes a few seconds unless it was looked up already; see
-/// `StreamCache`). Like Android it saves where you are in each video, marks it watched at 90%,
-/// counts the time watched per channel for "Your week", and stops at the end of each video unless
-/// autoplay is on.
+/// `StreamCache`). "Play next" and "Add to queue" put videos after the one playing (`PlayQueue`);
+/// while one plays, the next streamed one is looked up, so it starts at once. Like Android it
+/// saves where you are in each video, marks it watched at 90%, counts the time watched per
+/// channel for "Your week", and stops at the end of each video unless autoplay is on (or you
+/// queued what comes next).
 @MainActor
 @Observable
 final class PlaybackController {
@@ -27,8 +29,10 @@ final class PlaybackController {
     @ObservationIgnored private(set) lazy var pictureInPicture = PictureInPicture(controller: self)
     @ObservationIgnored private lazy var nowPlaying = NowPlaying(controller: self)
 
+    /// The play order: the list you started from, with the videos you queued after the one playing.
+    private(set) var order = PlayQueue()
     /// Video ids in play order.
-    private(set) var queue: [String] = []
+    var queue: [String] { order.ids }
     /// The video loaded (playing or paused); nil when the player is closed.
     private(set) var currentId: String?
     /// Playing, or waiting to (buffering) because you pressed play.
@@ -54,17 +58,39 @@ final class PlaybackController {
     /// The most the stream playing may show: Settings' streaming quality, until picked in the
     /// player (for this video only, as on YouTube).
     private(set) var quality: StreamQuality = .auto
+    /// Playing just the stream's sound ("Listen only"), for this video only, like quality.
+    private(set) var isListening = false
+    /// The stream has its sound on its own, so "Listen only" can be picked.
+    private(set) var canListen = false
+    /// The video's real length while listening: AVFoundation reads YouTube's AAC files as twice
+    /// as long as they are (it plays on in silence to that), so this length and its end count.
+    @ObservationIgnored private var listenLength: Double?
     /// The stream adapts (YouTube's HLS), so any quality can be picked. Otherwise it's one fixed file.
     private(set) var isAdaptive = false
     /// The fixed file's height, when yt-dlp said (streams without HLS).
     private(set) var fixedHeight: Int?
     /// What's on screen now, e.g. 720 (from the item's presentation size); nil until it plays.
     private(set) var playingHeight: Int?
+    /// The video's first picture is on screen; until then a stream shows its thumbnail.
+    private(set) var hasFirstFrame = false
+    /// The description, counts, chapters and storyboard of the video loaded, once known (with
+    /// a stream's lookup, else looked up beside playback; never waited for).
+    private(set) var details: VideoDetails?
+    /// The seek bar's previews of a stream (from its storyboard) and the chapters' pictures.
+    @ObservationIgnored let storyboardFrames = StoryboardFrames()
+    @ObservationIgnored let detailsStore: VideoDetailsStore
 
     /// Asks the app to show the watch page (Picture in Picture's "back to the app" button).
     @ObservationIgnored var onExpand: (() -> Void)?
 
     @ObservationIgnored private var loadTask: Task<Void, Never>?
+    /// The list the player was last asked to play within: asked again, it's no change.
+    @ObservationIgnored private var context: [String] = []
+    /// What the stream playing was looked up as (to swap in its sound alone, or back).
+    @ObservationIgnored private var streamInfo: StreamInfo?
+    @ObservationIgnored private var detailsTask: Task<Void, Never>?
+    /// Old saved details go once a run, after the first lookup (when the downloads are known).
+    @ObservationIgnored private var prunedDetails = false
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
@@ -79,8 +105,14 @@ final class PlaybackController {
     @ObservationIgnored private var recoveredStream: String?
     @ObservationIgnored private let log = Logger(subsystem: "dev.stow.ios", category: "player")
 
-    init(repository: Repository) {
+    /// - Parameter detailsDirectory: where the watch page's details are kept (tests pass their own).
+    init(repository: Repository, detailsDirectory: URL = PlaybackController.detailsDirectory) {
         self.repository = repository
+        detailsStore = VideoDetailsStore(directory: detailsDirectory) { [repository] video in
+            let cookies = video.isMembersOnly ? await repository.cookiesFile() : nil
+            defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
+            return try await repository.youtube.info(videoId: video.id, cookies: cookies)
+        }
         player.defaultRate = Float(repository.prefs.playbackSpeed)
         // A video keeps playing (as sound) with the app in the background or the phone locked.
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
@@ -99,6 +131,12 @@ final class PlaybackController {
         guard let index else { return [] }
         return queue.dropFirst(index + 1).compactMap(repository.item)
     }
+    /// The videos you queued, playing next (Up next shows them first).
+    var queuedUpNext: [VideoItem] { order.queuedAfter(currentId).compactMap(repository.item) }
+    /// The rest of Up next: the list you started from.
+    var laterUpNext: [VideoItem] {
+        order.after(currentId).dropFirst(order.queuedAfter(currentId).count).compactMap(repository.item)
+    }
     var speed: Double { repository.prefs.playbackSpeed }
     /// 0…1 of the way through.
     var fraction: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }
@@ -108,18 +146,23 @@ final class PlaybackController {
     /// Plays `request.startId` within `request.queue`, resuming where you left off. The same video
     /// in the same queue just carries on.
     func play(_ request: PlaybackRequest) {
-        if currentId == request.startId, queue == request.queue, error == nil, player.currentItem != nil || isResolving {
+        if currentId == request.startId, context == request.queue, error == nil, player.currentItem != nil || isResolving {
             if !isPlaying, !ended { resume() }
             return
         }
-        queue = request.queue
+        // A new list replaces the old, but what you queued and haven't watched yet stays next.
+        order = order.startWith(current: currentId, context: request.queue, start: request.startId)
+        context = request.queue
         log.info("Playing \(request.startId, privacy: .public) in a queue of \(request.queue.count)")
         start(request.startId)
     }
 
     /// Plays another video of the queue (Up next), or one on its own.
     func jump(to id: String) {
-        if !queue.contains(id) { queue = [id] }
+        if !queue.contains(id) {
+            order = order.startWith(current: currentId, context: [id], start: id)
+            context = [id]
+        }
         start(id)
     }
 
@@ -131,6 +174,35 @@ final class PlaybackController {
     func previous() {
         guard let index, index > 0 else { return }
         start(queue[index - 1])
+    }
+
+    // MARK: - The queue
+
+    /// "Play next": straight after the video playing, before what you queued already.
+    func playNext(_ id: String) {
+        changeOrder(order.playNext(current: currentId, id))
+    }
+
+    /// "Add to queue": after what you queued already, before the rest of the list.
+    func addToQueue(_ id: String) {
+        changeOrder(order.addToQueue(current: currentId, id))
+    }
+
+    func removeFromQueue(_ id: String) {
+        guard id != currentId else { return }
+        changeOrder(order.removing(id))
+    }
+
+    /// Takes out what you queued and haven't watched yet.
+    func clearQueue() {
+        changeOrder(order.clearingQueue(current: currentId))
+    }
+
+    private func changeOrder(_ new: PlayQueue) {
+        guard new != order else { return }
+        order = new
+        lookAheadNext()
+        nowPlaying.updateTime()
     }
 
     /// Tries the video again after an error (with a new stream lookup).
@@ -168,7 +240,13 @@ final class PlaybackController {
         player.pause()
         clearItem()
         currentId = nil
-        queue = []
+        order = PlayQueue()
+        context = []
+        streamInfo = nil
+        isListening = false
+        listenLength = nil
+        canListen = false
+        repository.lookAheadStream(nil)
         error = nil
         isResolving = false
         ended = false
@@ -176,6 +254,9 @@ final class PlaybackController {
         duration = 0
         buffered = 0
         fileURL = nil
+        hasFirstFrame = false
+        detailsTask?.cancel()
+        setDetails(nil)
         nowPlaying.clear()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -207,6 +288,39 @@ final class PlaybackController {
         self.quality = quality
         player.currentItem?.preferredMaximumResolution = quality.maximumResolution
         log.info("Streaming quality \(quality.label, privacy: .public)")
+    }
+
+    /// "Listen only": swaps the stream for its sound alone (or back), carrying on from the same
+    /// place, playing or paused as it was. The thumbnail shows meanwhile; the sound carries on
+    /// in the background and on the lock screen like any video's.
+    func setListening(_ on: Bool) {
+        guard isStreaming, !isResolving, on != isListening, let info = streamInfo, let id = currentId, !on || info.listenURL != nil else { return }
+        if isHolding { endHold() }
+        let at = position
+        // The player's own state: `isPlaying` follows it a moment later.
+        let playing = player.timeControlStatus != .paused
+        savePosition()
+        loadTask?.cancel()
+        isListening = on
+        listenLength = on ? knownLength(id) : nil
+        hasFirstFrame = false
+        playingHeight = nil
+        log.info("\(on ? "Listening only" : "Watching again", privacy: .public) at \(at, format: .fixed(precision: 1)) s")
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let item = try await makeItem(info)
+                guard !Task.isCancelled, currentId == id, isListening == on else { return }
+                load(item, from: at, playing: playing)
+                nowPlaying.updateTime()
+            } catch {
+                guard !Task.isCancelled, currentId == id, !(error is CancellationError) else { return }
+                // The old item is still there: it carries on as it was.
+                isListening = !on
+                listenLength = isListening ? knownLength(id) : nil
+                log.warning("Couldn't switch \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     func setSpeed(_ speed: Double) {
@@ -246,9 +360,16 @@ final class PlaybackController {
         buffered = 0
         pendingSeek = nil
         quality = repository.prefs.streamQuality
+        isListening = false
+        listenLength = nil
+        canListen = false
+        streamInfo = nil
         isAdaptive = false
         fixedHeight = nil
         playingHeight = nil
+        hasFirstFrame = false
+        detailsTask?.cancel()
+        setDetails(knownDetails(id))
         guard let item = repository.item(id) else {
             clearItem()
             error = "This video isn't on the phone any more."
@@ -260,6 +381,7 @@ final class PlaybackController {
             isResolving = false
             fileURL = file
             load(AVPlayerItem(asset: AVURLAsset(url: file)), from: resumePosition(item))
+            lookUpDetails(item.video)
         } else {
             stream(item, fresh: freshStream)
         }
@@ -278,17 +400,31 @@ final class PlaybackController {
         isStreaming = true
         isResolving = true
         fileURL = nil
+        hasFirstFrame = false
         clearItem()
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let info = try await repository.stream(item.video, fresh: fresh)
-                let playerItem = try await StreamItem.make(info)
+                guard !Task.isCancelled, currentId == id else { return }
+                streamInfo = info
+                canListen = info.listenURL != nil
+                if !canListen {
+                    isListening = false
+                    listenLength = nil
+                }
+                let playerItem = try await makeItem(info)
                 guard !Task.isCancelled, currentId == id else { return }
                 isResolving = false
                 isAdaptive = StreamItem.isAdaptive(info)
                 fixedHeight = isAdaptive ? nil : info.height
                 load(playerItem, from: start ?? resumePosition(item))
+                if let found = info.details, !found.isEmpty {
+                    detailsStore.remember(found, for: id)
+                    setDetails(found)
+                } else {
+                    lookUpDetails(item.video)
+                }
             } catch {
                 guard !Task.isCancelled, currentId == id, !(error is CancellationError) else { return }
                 isResolving = false
@@ -299,7 +435,13 @@ final class PlaybackController {
         }
     }
 
-    private func load(_ item: AVPlayerItem, from start: Double) {
+    /// The sound alone while listening, else picture and sound.
+    private func makeItem(_ info: StreamInfo) async throws -> AVPlayerItem {
+        if isListening, let sound = StreamItem.listenOnly(info) { return sound }
+        return try await StreamItem.make(info)
+    }
+
+    private func load(_ item: AVPlayerItem, from start: Double, playing: Bool = true) {
         // Auto still stops at 1080p: YouTube's HLS also lists 1440p and 4K (VP9), capped like downloads.
         if isStreaming { item.preferredMaximumResolution = quality.maximumResolution }
         item.audioTimePitchAlgorithm = .timeDomain
@@ -309,6 +451,7 @@ final class PlaybackController {
         // Made now, so leaving the app can float the video (Picture in Picture starts on its own).
         _ = pictureInPicture
         player.replaceCurrentItem(with: item)
+        guard playing else { return }
         activateAudio()
         player.play()
     }
@@ -328,10 +471,58 @@ final class PlaybackController {
         }
     }
 
+    // MARK: - Details
+
+    /// Re-fetchable, so in Caches (a downloaded video's copy is kept there for reading offline).
+    static var detailsDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "video-details", directoryHint: .isDirectory)
+    }
+
+    /// Saved before, or found with a stream lookup kept from before.
+    private func knownDetails(_ id: String) -> VideoDetails? {
+        if let saved = detailsStore.cached(id) { return saved }
+        guard let found = repository.streams.cached(id)?.details, !found.isEmpty else { return nil }
+        detailsStore.remember(found, for: id)
+        return found
+    }
+
+    private func setDetails(_ new: VideoDetails?) {
+        if details != new { details = new }
+        storyboardFrames.use(new?.storyboard)
+    }
+
+    /// Looks the details up beside playback when they aren't known (a downloaded video, or a
+    /// stream whose lookup didn't bring them). A failure just leaves them out.
+    private func lookUpDetails(_ video: Video) {
+        guard details == nil else { return }
+        detailsTask?.cancel()
+        let id = video.id
+        detailsTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let found = try await detailsStore.details(video)
+                guard !Task.isCancelled, currentId == id else { return }
+                setDetails(found)
+            } catch {
+                if !(error is CancellationError) {
+                    log.info("No details for \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
+            }
+            if !prunedDetails {
+                prunedDetails = true
+                detailsStore.prune(keeping: Set(repository.downloadIds()))
+            }
+        }
+    }
+
     // MARK: - Watching the player
 
     private func observe() {
         // KVO calls these on whatever thread changed the value: they hop to the main actor.
+        observations.append(videoView.playerLayer.observe(\.isReadyForDisplay, options: [.new]) { @Sendable [weak self] layer, _ in
+            let ready = layer.isReadyForDisplay
+            Task { @MainActor in self?.readyForDisplayChanged(ready) }
+        })
         observations.append(player.observe(\.timeControlStatus, options: [.initial, .new]) { @Sendable [weak self] player, _ in
             let status = player.timeControlStatus
             let waiting = player.reasonForWaitingToPlay
@@ -389,12 +580,27 @@ final class PlaybackController {
 
     private func becameReady(_ item: AVPlayerItem) {
         let seconds = item.duration.seconds
-        if seconds.isFinite, seconds > 0 { duration = seconds }
+        if seconds.isFinite, seconds > 0 { duration = listenLength ?? seconds }
         if let pendingSeek {
             self.pendingSeek = nil
             seek(to: pendingSeek)
         }
         nowPlaying.updateTime()
+        // This one's found and loading: now the next one may be looked up.
+        lookAheadNext()
+    }
+
+    /// Looks up the next streamed video in the order while this one plays, so autoplay and Next
+    /// start at once (through the stream cache, with its limits). Not while this one is still
+    /// being looked up: that waits for `becameReady`.
+    private func lookAheadNext() {
+        guard currentId != nil, !isResolving else { return }
+        let streams = repository.streams
+        let next = order.nextToLookUp(current: currentId,
+                                      downloaded: { [repository] in repository.item($0)?.isPlayable ?? true },
+                                      lookedUp: { streams.cached($0) != nil || streams.isLookingUp($0) })
+        let video = next.flatMap(repository.item).map(\.video).flatMap { $0.isLiveOrUpcoming ? nil : $0 }
+        repository.lookAheadStream(video)
     }
 
     private func timeControlChanged(_ status: AVPlayer.TimeControlStatus, waiting: AVPlayer.WaitingReason?) {
@@ -407,25 +613,49 @@ final class PlaybackController {
         }
     }
 
+    /// The first picture of the item is drawn. It stays so until another item loads (`start`,
+    /// `stream`), so the video moving to the mini player and back doesn't bring the thumbnail back.
+    private func readyForDisplayChanged(_ ready: Bool) {
+        // Listening there's no picture: the thumbnail stays.
+        if ready, !hasFirstFrame, !isListening, player.currentItem != nil { hasFirstFrame = true }
+    }
+
     private func timeChanged(_ time: CMTime) {
+        // Should the layer's change go unseen, the picture playing still counts.
+        if !hasFirstFrame, !isListening, isPlaying, !isBuffering, player.currentItem != nil, videoView.playerLayer.isReadyForDisplay {
+            hasFirstFrame = true
+        }
         guard currentId != nil, pendingSeek == nil else { return }
         let seconds = time.seconds
         if seconds.isFinite { position = max(seconds, 0) }
         if let item = player.currentItem {
             let itemDuration = item.duration.seconds
-            if itemDuration.isFinite, itemDuration > 0 { duration = itemDuration }
+            if itemDuration.isFinite, itemDuration > 0 { duration = listenLength ?? itemDuration }
             if let range = item.loadedTimeRanges.last?.timeRangeValue {
                 buffered = (range.start + range.duration).seconds
             }
         }
+        // Listening, the sound's file runs on past the video's end in silence: the end is here.
+        if let listenLength, !ended, isPlaying, position >= listenLength - 0.25 {
+            player.pause()
+            reachedEnd()
+        }
+    }
+
+    /// The video's length as known before listening: the player's, else the listing's.
+    private func knownLength(_ id: String) -> Double? {
+        if duration > 0 { return duration }
+        let listed = Double(repository.item(id)?.durationMs ?? 0) / 1000
+        return listed > 0 ? listed : nil
     }
 
     private func reachedEnd() {
         guard let currentId else { return }
         position = duration
         markWatched(currentId)
-        if repository.prefs.autoplay, hasNext {
-            next()
+        // What you queued plays on; the rest of the list only with autoplay.
+        if let next = order.nextAtEnd(current: currentId, autoplay: repository.prefs.autoplay) {
+            start(next)
         } else {
             ended = true
             savePosition()

@@ -56,5 +56,8 @@ class CommentsTest {
         assertEquals("34K", Format.shortCount(34_900))
         assertEquals("1.5M", Format.shortCount(1_560_000))
         assertEquals("23M", Format.shortCount(23_000_000))
+        assertEquals("999M", Format.shortCount(999_999_999))
+        assertEquals("9.1B", Format.shortCount(9_188_000_000))
+        assertEquals("12B", Format.shortCount(12_400_000_000))
     }
 }

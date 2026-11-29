@@ -84,6 +84,31 @@ struct SettingsScreen: View {
                 } label: {
                     SettingLabel("Storage used", "Downloads on this phone", icon: "internaldrive.fill", color: .gray)
                 }
+                // A menu whose choice sits on the right, like Quality's (a menu Picker puts it
+                // on a line of its own under a label this long).
+                Menu {
+                    Picker("Delete watched downloads after", selection: $prefs.deleteWatchedAfter) {
+                        ForEach(WatchedCleanup.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        SettingLabel("Delete watched downloads after", prefs.deleteWatchedAfter == .never ? "Watched videos stay until you delete them"
+                                                                                                       : "Frees space by itself; videos stay in your lists",
+                                     icon: "clock.arrow.circlepath", color: .orange)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        HStack(spacing: 4) {
+                            Text(prefs.deleteWatchedAfter.label)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(colors.secondaryText)
+                        .fixedSize()
+                    }
+                    .contentShape(Rectangle())
+                }
+                // The line under it starts at the text, as under the other rows (icon 30 + gap 14).
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
+                .accessibilityValue(prefs.deleteWatchedAfter.label)
                 Button { confirmDeleteWatched = true } label: {
                     SettingLabel("Delete watched downloads", "Frees space; videos stay in your lists", icon: "trash.fill", color: .orange)
                 }
@@ -96,8 +121,11 @@ struct SettingsScreen: View {
             } header: {
                 Text("Downloads")
             } footer: {
-                Text(repository.mode == .standalone ? "Videos download only when you tap the download button."
-                     : "Videos download only when you tap the download button, here or with Send to Phone on the Mac.")
+                Text((repository.mode == .standalone ? "Videos download when you tap the download button"
+                      : "Videos download when you tap the download button, here or with Send to Phone on the Mac,")
+                     + " and from channels set to download new videos automatically (on the channel's page)."
+                     + (prefs.deleteWatchedAfter == .never ? ""
+                        : " Watched downloads go \(prefs.deleteWatchedAfter.label) after you last watched them, checked when Stow opens and in the background."))
             }
             .listRowBackground(colors.raised)
 
@@ -141,7 +169,7 @@ struct SettingsScreen: View {
         .background(colors.groupedBackground)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: repository.downloadIds().count) { storage = repository.storageUsedBytes() }
+        .task(id: repository.downloadIds().count) { storage = await repository.storageUsed() }
         .task { ytDlpVersion = (try? await YtDlp.shared.version())?.ytDlp ?? "unknown" }
         .alert("Unpair this phone?", isPresented: $confirmUnpair) {
             Button("Cancel", role: .cancel) {}
@@ -176,7 +204,7 @@ struct SettingsScreen: View {
                 let count = repository.downloadIds().count
                 shell.closePlayer()
                 repository.deleteAllDownloads()
-                storage = repository.storageUsedBytes()
+                Task { storage = await repository.storageUsed() }
                 shell.notify(count == 1 ? "Deleted 1 video" : "Deleted \(count) videos")
             }
         } message: {
@@ -275,7 +303,7 @@ struct SettingsScreen: View {
     private func delete(_ items: [VideoItem]) {
         if items.contains(where: { $0.id == shell.player?.currentId }) { shell.closePlayer() }
         items.forEach { repository.deleteDownload($0.id) }
-        storage = repository.storageUsedBytes()
+        Task { storage = await repository.storageUsed() }
         shell.notify(items.count == 1 ? "Deleted 1 video" : "Deleted \(items.count) videos")
     }
 }

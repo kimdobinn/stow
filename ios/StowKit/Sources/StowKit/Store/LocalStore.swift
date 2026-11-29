@@ -84,8 +84,11 @@ public final class LocalStore {
 
     public static let partsFolder = ".parts"
 
-    public func storageUsedBytes() -> Int64 {
-        guard let enumerator = FileManager.default.enumerator(at: downloadsDirectory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return 0 }
+    public func storageUsedBytes() -> Int64 { Self.storageUsedBytes(in: downloadsDirectory) }
+
+    /// What the files in `folder` take, on any thread.
+    nonisolated static func storageUsedBytes(in folder: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return 0 }
         var total: Int64 = 0
         for case let url as URL in enumerator {
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])

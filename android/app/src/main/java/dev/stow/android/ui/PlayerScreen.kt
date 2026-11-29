@@ -57,6 +57,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
@@ -68,6 +70,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.HighQuality
@@ -242,9 +245,14 @@ fun PlayerScreen(
     val streamInfo by connection.streamInfo.collectAsStateCompat()
     val streamHeight by connection.streamHeight.collectAsStateCompat()
     val playingQuality by connection.playingHeight.collectAsStateCompat()
+    val listenOnly by connection.listenOnly.collectAsStateCompat()
+    val queued by connection.queued.collectAsStateCompat()
     var confirmDelete by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
     val expanded = sheet.isExpanded
+    val comments = rememberComments(current?.video, loadComments)
+    // Comments are put away with the watch page.
+    LaunchedEffect(expanded) { if (!expanded) comments.open = false }
     val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE && expanded
 
     // Full screen: sideways, without the status and navigation bars.
@@ -292,12 +300,24 @@ fun PlayerScreen(
     val fullscreenDrag = remember { Animatable(0f) }
     LaunchedEffect(fullscreen) { fullscreenDrag.snapTo(0f) }
     var fraction by remember { mutableFloatStateOf(0f) }
+    // Where the video is, for the watch page's chapters.
+    var positionMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(controller) {
         while (true) {
-            controller?.let { fraction = if (it.duration > 0) it.currentPosition.toFloat() / it.duration else 0f }
+            controller?.let {
+                fraction = if (it.duration > 0) it.currentPosition.toFloat() / it.duration else 0f
+                positionMs = it.currentPosition
+            }
             delay(500)
         }
     }
+    val firstFrame by connection.firstFrame.collectAsStateCompat()
+    val details = rememberDetails(connection, current, streamInfo, resolving)
+    val chapters = details?.chapters.orEmpty()
+    // The storyboard's sheets, fetched as they're needed and kept while this video is on.
+    val sheets = remember(details?.storyboard) { details?.storyboard?.let { dev.stow.android.player.StoryboardSheets(it, uiScope) } }
+    var chaptersOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(current?.id) { chaptersOpen = false }
 
     // A finger is dragging the player up or down.
     var dragging by remember { mutableStateOf(false) }
@@ -412,11 +432,14 @@ fun PlayerScreen(
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
                 Text(current.video.title, style = StowType.title3, color = Stow.colors.text)
                 Spacer(Modifier.height(4.dp))
-                Text(listOf(Format.ago(current.video.publishedAt),
+                // Views, likes and when, once the details are here (until then, what the list knew).
+                Text(if (details != null) WatchText.meta(current.video, details)
+                     else listOf(Format.whenText(current),
                             current.durationMs.takeIf { it > 0 }?.let(Format::duration) ?: "",
                             if (current.video.isMembersOnly) "Members only" else "")
                          .filter { it.isNotEmpty() }.joinToString(" · "),
-                     style = StowType.footnote, color = Stow.colors.secondaryText)
+                     style = StowType.footnote, color = Stow.colors.secondaryText,
+                     modifier = Modifier.animateContentSize(tween(Motion.SHORT)))
             }
             Row(Modifier.fillMaxWidth().clickable { actions.openChannel(current.video.channelId) }
                     .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -439,18 +462,46 @@ fun PlayerScreen(
                     else -> PillButton("Download", Icons.Outlined.Download, onClick = { actions.download(current) }, filled = true)
                 }
                 PillButton("Save", Icons.AutoMirrored.Outlined.PlaylistAdd, onClick = { actions.saveToPlaylist(current) })
-                if (streamInfo != null) PillButton(qualityLabel(streamHeight, playingQuality), Icons.Outlined.HighQuality,
+                SharePill(current.video) { connection.positionOf(current.id) }
+                if (streamInfo != null) PillButton(if (listenOnly) "Listening" else qualityLabel(streamHeight, playingQuality),
+                                                   if (listenOnly) Icons.Outlined.Headphones else Icons.Outlined.HighQuality,
                                                    onClick = { qualityDialog = true })
                 PillButton("Speed", Icons.Outlined.Speed, onClick = { speedDialog = true })
                 if (current.isPlayable) PillButton("Delete", Icons.Outlined.Delete, onClick = { confirmDelete = true })
             }
-            CommentsCard(current.video, loadComments)
-        }
-                    if (upNext.isNotEmpty()) {
-                        item(key = "up-next") { SectionHeader("Up next", itemMotion()) }
-                        items(upNext, key = { "n-" + it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
+            // The description and chapters come in when they're here, easing what's below down.
+            Appear(details != null, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
+                rememberLast(details)?.let { shown ->
+                    Column {
+                        DescriptionCard(shown, onSeek = connection::seekTo)
+                        if (shown.chapters.isNotEmpty()) ChaptersRow(shown.chapters, { positionMs }, sheets, onSeek = connection::seekTo)
                     }
                 }
+            }
+            CommentsCard(comments)
+        }
+                    // Your queue first (in play order, each can be taken out), then the rest of the list.
+                    val queuedNext = upNext.takeWhile { it.id in queued }
+                    val rest = upNext.drop(queuedNext.size)
+                    if (queuedNext.isNotEmpty()) {
+                        item(key = "queue") {
+                            SectionHeader("Queue", itemMotion()) {
+                                Text(Format.count(queuedNext.size, "video"), style = StowType.footnote, color = Stow.colors.secondaryText,
+                                     modifier = Modifier.padding(end = 8.dp))
+                            }
+                        }
+                        val queueActions = actions.copy(removeFromQueue = { connection.removeFromQueue(it.id) })
+                        items(queuedNext, key = { "n-" + it.id }) { VideoRow(it, queueActions, modifier = itemMotion()) }
+                    }
+                    if (rest.isNotEmpty()) {
+                        item(key = "up-next") { SectionHeader("Up next", itemMotion()) }
+                        items(rest, key = { "n-" + it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
+                    }
+                }
+                // All the comments slide up over the page under the video, which stays in view.
+                CommentsPanel(comments, Modifier.offset { IntOffset(0, (videoTop + videoHeight).roundToInt()) }
+                        .width(width.px()).height((height - videoTop - videoHeight).coerceAtLeast(0f).px())
+                        .graphicsLayer { alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f) })
             }
         }
 
@@ -512,9 +563,36 @@ fun PlayerScreen(
                         setShutterBackgroundColor(android.graphics.Color.BLACK)
                     }
                 },
-                update = { it.player = player },
+                // Listening: the screen may sleep (it's like music).
+                update = { it.player = player; it.keepScreenOn = !listenOnly },
                 modifier = Modifier.fillMaxSize(),
             )
+            // A streamed video's thumbnail, dimmed, while it's looked up and loads: the empty
+            // player would be black. It fades out as the first frame comes (and is back at once
+            // for the next video).
+            // Listen only: the thumbnail, bright, in the picture's place.
+            val listening = listenOnly && resolving == null && current != null && !current.isPlayable
+            val standIn = current != null && !current.isPlayable && (firstFrame != current.id || listening)
+            val standInAlpha by animateFloatAsState(if (standIn) 1f else 0f,
+                                                    if (standIn) androidx.compose.animation.core.snap() else Motion.fade(Motion.MEDIUM),
+                                                    label = "stand-in")
+            val brightness by animateFloatAsState(if (listening) 1f else 0.55f, Motion.fade(Motion.MEDIUM), label = "listening")
+            val thumbnail = rememberLast(current?.video?.thumbnailUrl)
+            if (standInAlpha > 0f && thumbnail != null) {
+                AsyncImage(model = thumbnail, contentDescription = null,
+                           // Full screen is wider than the picture: it fits, and its edges are the black around it.
+                           contentScale = if (fullscreen) ContentScale.Fit else ContentScale.Crop,
+                           modifier = Modifier.fillMaxSize().graphicsLayer { alpha = standInAlpha * brightness })
+            }
+            Appear(listening && p > 0.99f, Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 24.dp else 16.dp),
+                   enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT))) {
+                Row(Modifier.background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Headphones, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Listening", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
             if (p < 0.99f) {
                 // Shrunk: a tap brings the watch page back.
                 Box(Modifier.fillMaxSize().clickable(enabled = p < 0.01f) { sheet.expand() })
@@ -532,11 +610,16 @@ fun PlayerScreen(
                         hasPrevious = index > 0,
                         hasNext = index in 0 until queue.lastIndex,
                         nextTitle = upNext.firstOrNull()?.video?.title,
+                        onNext = connection::next,
+                        onPrevious = connection::previous,
                         onDone = { connection.stop() },
                         onFullscreen = { setFullscreen(!fullscreen) },
                         onCollapse = { if (fullscreen) setFullscreen(false) else sheet.collapse() },
                         onSettings = { if (streamInfo != null) settingsDialog = true else speedDialog = true },
                         filePath = current?.local?.filePath,
+                        chapters = chapters,
+                        storyboard = sheets,
+                        onChapters = { chaptersOpen = true },
                     )
                 }
                 // Fetching, failed or playing: each crossfades into the next instead of cutting.
@@ -548,7 +631,7 @@ fun PlayerScreen(
                         StreamState.FAILED -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(shownError.orEmpty(), color = Color.White, fontSize = 13.sp, maxLines = 4, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(12.dp))
-                            if (current != null) PillButton("Try again", null, onClick = { connection.play(listOf(current), current) })
+                            if (current != null) PillButton("Try again", null, onClick = { connection.retry() })
                         }
                         StreamState.FETCHING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
@@ -567,6 +650,9 @@ fun PlayerScreen(
         }
     }
 
+    if (chaptersOpen && chapters.isNotEmpty()) {
+        ChaptersSheet(chapters, player?.currentPosition ?: positionMs, sheets, onSeek = connection::seekTo, onDismiss = { chaptersOpen = false })
+    }
     if (settingsDialog) {
         val currentSpeed = player?.playbackParameters?.speed ?: 1f
         AlertDialog(
@@ -574,11 +660,23 @@ fun PlayerScreen(
             title = { Text("Settings") },
             text = {
                 Column {
-                    SettingsChoice(Icons.Outlined.HighQuality, "Quality", qualityLabel(streamHeight, playingQuality)) {
+                    SettingsChoice(Icons.Outlined.HighQuality, "Quality", if (listenOnly) "Listening" else qualityLabel(streamHeight, playingQuality)) {
                         settingsDialog = false; qualityDialog = true
                     }
                     SettingsChoice(Icons.Outlined.Speed, "Playback speed", speedLabel(currentSpeed)) {
                         settingsDialog = false; speedDialog = true
+                    }
+                    if (streamInfo?.listenChoice() != null) {
+                        // Just the sound (from the same place), for this video; on the lock screen too.
+                        Row(Modifier.fillMaxWidth().clickable { connection.setListenOnly(!listenOnly) }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Headphones, contentDescription = null, modifier = Modifier.padding(end = 16.dp))
+                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text("Listen only", fontSize = 15.sp)
+                                Text("Just the sound, no picture. Uses much less data.", fontSize = 12.sp, color = Stow.colors.secondaryText)
+                            }
+                            StowSwitch(listenOnly, connection::setListenOnly)
+                        }
                     }
                 }
             },
@@ -596,7 +694,7 @@ fun PlayerScreen(
                     options.forEach { height ->
                         Row(Modifier.fillMaxWidth().clickable { connection.setQuality(height); qualityDialog = false }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(28.dp)) { if (height == streamHeight) Icon(Icons.Filled.Check, contentDescription = null) }
+                            Box(Modifier.width(28.dp)) { if (height == streamHeight && !listenOnly) Icon(Icons.Filled.Check, contentDescription = null) }
                             Column {
                                 Text(if (height == null) "Auto" else "${height}p", fontSize = 15.sp)
                                 if (height == null) Text("By your connection", fontSize = 12.sp, color = Stow.colors.secondaryText)
@@ -643,6 +741,30 @@ fun PlayerScreen(
     }
 }
 
+/**
+ * The watch page's details for `current` (see [dev.stow.android.player.VideoDetailsStore]): a
+ * streamed video's come with its lookup; otherwise (a download, or a stream that failed) they're
+ * looked up a moment after it starts, never in the way of playing. Null until known.
+ */
+@Composable
+private fun rememberDetails(connection: PlayerConnection, current: VideoItem?, streamInfo: dev.stow.android.sync.StreamInfo?,
+                            resolving: String?): dev.stow.android.sync.VideoDetails? {
+    val id = current?.id
+    val details by androidx.compose.runtime.produceState(id?.let(connection.details::cached), id, streamInfo, resolving) {
+        if (current == null) { value = null; return@produceState }
+        connection.details.cached(current.id)?.let { value = it; return@produceState }
+        streamInfo?.details?.takeIf { it.id == current.id }?.let { value = it; return@produceState }
+        // Its stream is being looked up: that lookup brings them.
+        if (resolving == current.id) return@produceState
+        delay(DETAILS_DELAY_MS)
+        connection.details.get(current)?.let { value = it }
+    }
+    return details?.takeIf { it.id == id }
+}
+
+/** A download's details wait this long, so skipping through videos doesn't look each one up. */
+private const val DETAILS_DELAY_MS = 800L
+
 /** Tap to show/hide; double-tap left/right to skip 5 s (more taps add up); drag the red bar to seek. */
 @Composable
 private fun PlayerControls(
@@ -651,12 +773,20 @@ private fun PlayerControls(
     hasPrevious: Boolean,
     hasNext: Boolean,
     nextTitle: String?,
+    /** Next and Previous go through the play order (a streamed video may need its lookup first). */
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
     onDone: () -> Unit,
     onFullscreen: () -> Unit,
     onCollapse: () -> Unit,
     onSettings: () -> Unit,
     /** The downloaded file, for the frames shown while scrubbing (none while streaming). */
     filePath: String? = null,
+    /** Marked on the bar, the playing one named by the time. */
+    chapters: List<dev.stow.android.sync.Chapter> = emptyList(),
+    /** YouTube's preview frames, shown while scrubbing a streamed video. */
+    storyboard: dev.stow.android.player.StoryboardSheets? = null,
+    onChapters: () -> Unit = {},
 ) {
     var visible by remember { mutableStateOf(true) }
     var position by remember { mutableLongStateOf(0L) }
@@ -771,7 +901,7 @@ private fun PlayerControls(
                        enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(100))) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                        RoundControl(Icons.Filled.SkipPrevious, "Previous", 44.dp, enabled = hasPrevious) { player.seekToPreviousMediaItem(); lastTouch = System.currentTimeMillis() }
+                        RoundControl(Icons.Filled.SkipPrevious, "Previous", 44.dp, enabled = hasPrevious) { onPrevious(); lastTouch = System.currentTimeMillis() }
                         RoundControl(when { ended -> Icons.Filled.Replay; playing -> Icons.Filled.Pause; else -> Icons.Filled.PlayArrow },
                                      when { ended -> "Replay"; playing -> "Pause"; else -> "Play" }, 60.dp) {
                             if (player.isPlaying) player.pause() else {
@@ -780,7 +910,7 @@ private fun PlayerControls(
                             }
                             lastTouch = System.currentTimeMillis()
                         }
-                        RoundControl(Icons.Filled.SkipNext, "Next", 44.dp, enabled = hasNext) { player.seekToNextMediaItem(); lastTouch = System.currentTimeMillis() }
+                        RoundControl(Icons.Filled.SkipNext, "Next", 44.dp, enabled = hasNext) { onNext(); lastTouch = System.currentTimeMillis() }
                     }
                 }
                 Appear(scrubbing == null, Modifier.align(Alignment.BottomStart).fillMaxWidth(),
@@ -789,6 +919,22 @@ private fun PlayerControls(
                         verticalAlignment = Alignment.CenterVertically) {
                         val shown = scrubbing?.let { (it * duration).toLong() } ?: position
                         Text("${Format.duration(shown)} / ${Format.duration(duration)}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        // The playing chapter's name, like YouTube's: tap it for the list.
+                        val chapter = dev.stow.android.sync.Chapters.at(chapters, shown)
+                        if (chapter != null) {
+                            Row(Modifier.weight(1f, fill = false).clip(CircleShape).clickable { onChapters(); lastTouch = System.currentTimeMillis() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("·", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                                Spacer(Modifier.width(6.dp))
+                                AnimatedContent(chapter.title, transitionSpec = { fadeIn(tween(Motion.SHORT)) togetherWith fadeOut(tween(100)) },
+                                                modifier = Modifier.weight(1f, fill = false), label = "chapter") { title ->
+                                    Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                                         overflow = TextOverflow.Ellipsis)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Chapters", tint = Color.White,
+                                     modifier = Modifier.size(16.dp))
+                            }
+                        }
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = onFullscreen) {
                             Icon(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, contentDescription = "Full screen", tint = Color.White)
@@ -802,7 +948,7 @@ private fun PlayerControls(
         Appear(done, Modifier.fillMaxSize(), enter = fadeIn(Motion.enter(Motion.MEDIUM)), exit = fadeOut(tween(Motion.SHORT))) {
             DoneOverlay(nextTitle = nextTitle.takeIf { hasNext },
                 onReplay = { player.seekTo(0); player.play() },
-                onNext = { player.seekToNextMediaItem(); player.play() },
+                onNext = onNext,
                 onClose = onDone)
         }
         if (done) return@BoxWithConstraints
@@ -815,7 +961,10 @@ private fun PlayerControls(
                    .padding(bottom = if (fullscreen) 52.dp else 20.dp),
                enter = fadeIn(tween(100)) + scaleIn(tween(Motion.SHORT), initialScale = 0.9f, transformOrigin = TransformOrigin(0.5f, 1f)),
                exit = fadeOut(tween(100))) {
-            shownScrub?.let { at -> ScrubPreview(filePath, (at * duration).toLong(), fullscreen) }
+            shownScrub?.let { at ->
+                val ms = (at * duration).toLong()
+                ScrubPreview(filePath, storyboard, ms, fullscreen, dev.stow.android.sync.Chapters.at(chapters, ms)?.title)
+            }
         }
         val bufferedFraction = if (duration > 0) buffered.toFloat() / duration else 0f
         Box(
@@ -850,9 +999,26 @@ private fun PlayerControls(
             val barHeight by animateDpAsState(if (visible || scrubbing != null) 3.dp else 2.dp, tween(Motion.SHORT), label = "bar")
             val dotScale by animateFloatAsState(when { scrubbing != null -> 16f / 12f; visible -> 1f; else -> 0f },
                                                 tween(Motion.SHORT, easing = Motion.Standard), label = "dot")
-            Box(Modifier.fillMaxWidth().height(barHeight).align(Alignment.CenterStart).background(Color.White.copy(alpha = 0.3f)))
-            Box(Modifier.fillMaxWidth(bufferedFraction.coerceIn(0f, 1f)).height(barHeight).align(Alignment.CenterStart).background(Color.White.copy(alpha = 0.5f)))
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(barHeight).align(Alignment.CenterStart).background(Stow.colors.accent))
+            // In pieces with small gaps between chapters, like YouTube's; one piece without chapters.
+            val segments = remember(chapters, duration) { dev.stow.android.sync.Chapters.segments(chapters, duration) }
+            val accent = Stow.colors.accent
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(barHeight).align(Alignment.CenterStart)) {
+                val gap = if (segments.size > 1) 2.dp.toPx() else 0f
+                val played = fraction.coerceIn(0f, 1f) * size.width
+                val loaded = bufferedFraction.coerceIn(0f, 1f) * size.width
+                segments.forEachIndexed { i, (start, end) ->
+                    val x0 = start * size.width + if (i > 0) gap / 2 else 0f
+                    val x1 = end * size.width - if (i < segments.lastIndex) gap / 2 else 0f
+                    if (x1 <= x0) return@forEachIndexed
+                    fun piece(color: Color, until: Float) {
+                        val right = minOf(x1, until)
+                        if (right > x0) drawRect(color, Offset(x0, 0f), androidx.compose.ui.geometry.Size(right - x0, size.height))
+                    }
+                    piece(Color.White.copy(alpha = 0.3f), x1)
+                    piece(Color.White.copy(alpha = 0.5f), loaded)
+                    piece(accent, played)
+                }
+            }
             Box(Modifier.align(Alignment.CenterStart)
                     .offset { IntOffset((fraction.coerceIn(0f, 1f) * width - 6.dp.toPx()).roundToInt(), 0) }
                     .size(12.dp)
@@ -918,20 +1084,32 @@ private fun scrubPreviewX(maxWidth: Dp, fraction: Float, fullscreen: Boolean): D
     return (maxWidth * fraction - boxWidth / 2).coerceIn(8.dp, (maxWidth - boxWidth - 8.dp).coerceAtLeast(8.dp))
 }
 
-/** While scrubbing: the frame at that point (from the downloaded file) and its time, above the bar. */
+/**
+ * While scrubbing: the frame at that point (from the downloaded file, else YouTube's storyboard),
+ * the chapter it's in and its time, above the bar.
+ */
 @Composable
-private fun ScrubPreview(filePath: String?, timeMs: Long, fullscreen: Boolean) {
+private fun ScrubPreview(filePath: String?, storyboard: dev.stow.android.player.StoryboardSheets?, timeMs: Long, fullscreen: Boolean,
+                         chapter: String?) {
     val frame = rememberScrubFrame(filePath, timeMs)
     val boxWidth = scrubPreviewWidth(fullscreen)
+    val textStyle = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.7f), blurRadius = 6f))
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (filePath != null) {
+        if (filePath != null || storyboard != null) {
             Box(Modifier.width(boxWidth).aspectRatio(16f / 9f).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                     .background(Color.Black).border(1.5.dp, Color.White, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))) {
-                frame?.let {
-                    androidx.compose.foundation.Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                when {
+                    filePath != null -> frame?.let {
+                        androidx.compose.foundation.Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                    storyboard != null -> StoryboardFrame(storyboard, timeMs, Modifier.fillMaxSize())
                 }
             }
             Spacer(Modifier.height(4.dp))
+        }
+        if (chapter != null) {
+            Text(chapter, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.width(boxWidth), textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = textStyle)
         }
         Text(Format.duration(timeMs), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
              modifier = Modifier.width(boxWidth), textAlign = androidx.compose.ui.text.style.TextAlign.Center,

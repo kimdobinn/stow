@@ -255,6 +255,9 @@ import Testing
         #expect(Format.shortCount(34_900) == "34K")
         #expect(Format.shortCount(1_560_000) == "1.5M")
         #expect(Format.shortCount(23_000_000) == "23M")
+        #expect(Format.shortCount(999_999_999) == "999M")
+        #expect(Format.shortCount(9_188_000_000) == "9.1B")
+        #expect(Format.shortCount(12_400_000_000) == "12B")
     }
 
     @Test func lengthsAndSizes() {
