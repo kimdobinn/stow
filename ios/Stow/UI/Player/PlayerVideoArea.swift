@@ -401,6 +401,9 @@ struct PlayerVideoArea: View {
             .frame(width: width, height: barHeight, alignment: .leading)
             // Chapters: small breaks in the bar where each starts.
             .mask { ChapterBreaks(segments: segments, gap: Self.chapterGap) }
+            // Full screen, like YouTube: no line over the picture while the controls are hidden (a tap
+            // brings both back). In the page, the thin line stays under the video.
+            .opacity(fullScreen && !showDot ? 0 : 1)
             if showDot {
                 Circle().fill(colors.accent).frame(width: dot, height: dot)
                     .offset(x: width * fraction - dot / 2)

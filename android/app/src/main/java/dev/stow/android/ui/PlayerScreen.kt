@@ -997,12 +997,17 @@ private fun PlayerControls(
             // The bar thickens and the red dot grows in with the controls (and more while it's held),
             // and both go back as the controls fade, instead of snapping.
             val barHeight by animateDpAsState(if (visible || scrubbing != null) 3.dp else 2.dp, tween(Motion.SHORT), label = "bar")
+            // Full screen, like YouTube: no line over the picture while the controls are hidden (a
+            // tap brings both back). In the page, the thin line stays under the video.
+            val barAlpha by animateFloatAsState(if (fullscreen && !visible && scrubbing == null) 0f else 1f,
+                                                tween(Motion.SHORT), label = "barAlpha")
             val dotScale by animateFloatAsState(when { scrubbing != null -> 16f / 12f; visible -> 1f; else -> 0f },
                                                 tween(Motion.SHORT, easing = Motion.Standard), label = "dot")
             // In pieces with small gaps between chapters, like YouTube's; one piece without chapters.
             val segments = remember(chapters, duration) { dev.stow.android.sync.Chapters.segments(chapters, duration) }
             val accent = Stow.colors.accent
-            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(barHeight).align(Alignment.CenterStart)) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(barHeight).align(Alignment.CenterStart)
+                                                   .graphicsLayer { alpha = barAlpha }) {
                 val gap = if (segments.size > 1) 2.dp.toPx() else 0f
                 val played = fraction.coerceIn(0f, 1f) * size.width
                 val loaded = bufferedFraction.coerceIn(0f, 1f) * size.width
