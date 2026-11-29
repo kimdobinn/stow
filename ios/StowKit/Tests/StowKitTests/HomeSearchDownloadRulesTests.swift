@@ -171,6 +171,37 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(repository.item(rick.id)?.resumeSeconds == 0)
     }
 
+    @Test func historyListsWhatYouWatchedWithItsPlaceAndDownload() throws {
+        let directory = temporaryDirectory()
+        let repository = makeDemo(directory: directory)
+        repository.start()
+        let rick = try #require(repository.item("dQw4w9WgXcQ"))
+        let other = try #require(repository.everything.first { $0.id != rick.id && $0.local == nil })
+        repository.recordHistory(rick.video)
+        repository.recordHistory(other.video)
+        repository.savePosition(other.id, positionMs: 60_000, durationMs: 600_000)
+        #expect(repository.history.map(\.id) == [other.id, rick.id])
+        // Its place shows (the progress bar), as in the other lists.
+        #expect(repository.history.first?.saved?.positionMs == 60_000)
+        repository.recordHistory(rick.video)
+        #expect(repository.history.map(\.id) == [rick.id, other.id])
+        repository.removeFromHistory(other.id)
+        #expect(repository.history.map(\.id) == [rick.id])
+        // Kept on the phone, and the Video with it.
+        #expect(WatchHistory(directory: directory).entries.map(\.video.id) == [rick.id])
+        repository.clearHistory()
+        #expect(repository.history.isEmpty)
+    }
+
+    @Test func aVideoOnlyInHistoryStaysListed() {
+        let watched = video("found000001")
+        let merged = Repository.mergeItems(sent: [], channels: [], local: [:], watchedHere: [], feeds: YouTubeFeeds(), searched: [],
+                                           history: [watched])
+        #expect(merged.order == ["found000001"])
+        // Kept out of Home and the other lists, like a search result.
+        #expect(merged.items["found000001"]?.fromSearch == true)
+    }
+
     @Test func filteredSearchesListYouTubesResultsPage() async throws {
         let youtube = FakeYouTube()
         let filters = SearchFilters(uploadDate: .thisWeek, sort: .uploadDate)

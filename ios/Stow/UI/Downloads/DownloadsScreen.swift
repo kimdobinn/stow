@@ -198,17 +198,7 @@ struct DownloadsScreen: View {
     private func playlistsRow(playable: [VideoItem]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 12) {
-                Button { namingPlaylist = true } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(colors.chip)
-                            .aspectRatio(16 / 9, contentMode: .fit)
-                            .overlay { Image(systemName: "plus").font(.system(size: 28, weight: .medium)).foregroundStyle(colors.text) }
-                        Text("New playlist").font(.footnote.weight(.medium)).foregroundStyle(colors.text)
-                    }
-                    .frame(width: 150)
-                }
-                .buttonStyle(.plain)
+                NewPlaylistCard { namingPlaylist = true }
                 ForEach(repository.playlists) { playlist in
                     PlaylistCard(playlist: playlist, cover: playlist.videoIds.lazy.compactMap(repository.item).first) {
                         shell.open(.playlist(playlist.id))
@@ -277,8 +267,28 @@ struct DownloadsScreen: View {
     }
 }
 
-/// A playlist on Downloads: its first video's thumbnail and how many it holds.
-private struct PlaylistCard: View {
+/// "New playlist", first in a row of playlists (Downloads, You).
+struct NewPlaylistCard: View {
+    let action: () -> Void
+    @Environment(\.stowColors) private var colors
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(colors.chip)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay { Image(systemName: "plus").font(.system(size: 28, weight: .medium)).foregroundStyle(colors.text) }
+                Text("New playlist").font(.footnote.weight(.medium)).foregroundStyle(colors.text)
+            }
+            .frame(width: 150)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A playlist on Downloads and You: its first video's thumbnail and how many it holds.
+struct PlaylistCard: View {
     let playlist: Playlist
     let cover: VideoItem?
     let action: () -> Void

@@ -68,6 +68,27 @@ import Testing
         #expect(controller.player.currentItem == nil)
     }
 
+    @Test func aNewVideoGoesInHistoryButAPauseDoesNot() async throws {
+        try await download(first)
+        try await download(second)
+        controller.play(PlaybackRequest(queue: [first, second], startId: first))
+        #expect(repository.history.map(\.id) == [first])
+        let watchedAt = repository.watchHistory.entries.first?.watchedAt
+        #expect(await eventually { controller.isPlaying })
+        controller.pause()
+        controller.resume()
+        // The same video again (in the same list) carries on: no new entry, the same time.
+        controller.play(PlaybackRequest(queue: [first, second], startId: first))
+        controller.retry()
+        #expect(repository.history.map(\.id) == [first])
+        #expect(repository.watchHistory.entries.first?.watchedAt == watchedAt)
+        controller.next()
+        #expect(repository.history.map(\.id) == [second, first])
+        controller.previous()
+        #expect(repository.history.map(\.id) == [first, second])
+        controller.stop()
+    }
+
     @Test func autoplayMovesOnThroughTheQueue() async throws {
         try await download(first, seconds: 1)
         try await download(second, seconds: 1)

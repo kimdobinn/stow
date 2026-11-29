@@ -253,7 +253,7 @@ private fun SelectionBar(count: Int, allPicked: Boolean, onAll: (Boolean) -> Uni
 }
 
 @Composable
-private fun NewPlaylistCard(onClick: () -> Unit) {
+internal fun NewPlaylistCard(onClick: () -> Unit) {
     Column(Modifier.width(150.dp).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Stow.colors.chip),
             contentAlignment = Alignment.Center) {
@@ -265,7 +265,7 @@ private fun NewPlaylistCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun PlaylistCard(playlist: Playlist, cover: VideoItem?, onClick: () -> Unit) {
+internal fun PlaylistCard(playlist: Playlist, cover: VideoItem?, onClick: () -> Unit) {
     Column(Modifier.width(150.dp).clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Stow.colors.chip)) {
             AsyncImage(model = cover?.video?.thumbnailUrl, contentDescription = null, contentScale = ContentScale.Crop,

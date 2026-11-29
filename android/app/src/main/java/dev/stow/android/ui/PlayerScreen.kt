@@ -621,6 +621,8 @@ fun PlayerScreen(
                         chapters = chapters,
                         storyboard = sheets,
                         onChapters = { chaptersOpen = true },
+                        title = current?.video?.title,
+                        channel = current?.video?.channelTitle,
                     )
                 }
                 // Fetching, failed or playing: each crossfades into the next instead of cutting.
@@ -788,6 +790,9 @@ private fun PlayerControls(
     /** YouTube's preview frames, shown while scrubbing a streamed video. */
     storyboard: dev.stow.android.player.StoryboardSheets? = null,
     onChapters: () -> Unit = {},
+    /** In full screen, along the top with the controls, as on YouTube (the page shows them otherwise). */
+    title: String? = null,
+    channel: String? = null,
 ) {
     var visible by remember { mutableStateOf(true) }
     var position by remember { mutableLongStateOf(0L) }
@@ -898,9 +903,17 @@ private fun PlayerControls(
         AnimatedVisibility(visible, enter = fadeIn(tween(Motion.SHORT, easing = LinearOutSlowInEasing)),
                            exit = fadeOut(tween(220, easing = FastOutLinearInEasing)), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
-                Row(Modifier.fillMaxWidth().padding(4.dp).align(Alignment.TopStart)) {
+                Row(Modifier.fillMaxWidth().padding(4.dp).align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onCollapse) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White) }
-                    Spacer(Modifier.weight(1f))
+                    if (fullscreen && !title.isNullOrEmpty()) {
+                        Column(Modifier.weight(1f).padding(start = 4.dp, end = 12.dp)) {
+                            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!channel.isNullOrEmpty()) {
+                                Text(channel, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    } else Spacer(Modifier.weight(1f))
                     IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Color.White) }
                 }
                 // Scrubbing: the middle buttons and the time fade away for the frame preview, and come back after.

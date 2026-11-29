@@ -68,6 +68,14 @@ struct MainView: View {
             .toastHost()
             .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
             .tag(AppTab.downloads)
+
+            NavigationStack(path: $shell.youPath) {
+                YouScreen().stowRoutes()
+            }
+            .miniPlayerInset()
+            .toastHost()
+            .tabItem { Label("You", systemImage: "person.crop.circle") }
+            .tag(AppTab.you)
         }
         .sheet(item: $shell.grouping) { channel in
             GroupPickerSheet(channel: channel).sheetTheme(repository)
@@ -114,6 +122,7 @@ struct RouteView: View {
         switch route {
         case .channel(let id): ChannelScreen(channelId: id)
         case .channels: ChannelsScreen()
+        case .history: HistoryScreen()
         case .groups: GroupsScreen()
         case .group(let id): GroupScreen(groupId: id)
         case .playlist(let id): PlaylistScreen(playlistId: id)

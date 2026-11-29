@@ -77,6 +77,23 @@ class Updater(private val context: Context, private val prefs: Prefs) {
     private val _install = MutableStateFlow<Install>(Install.Idle)
     val install: StateFlow<Install> = _install.asStateFlow()
 
+    /** Stow is on screen (MainActivity started): it shows Android's install screen itself. */
+    private val inFront = MutableStateFlow(false)
+    fun setInFront(front: Boolean) { inFront.value = front }
+
+    init {
+        // The update in the notification shade, so a download needn't be watched (see UpdateNotification).
+        scope.launch {
+            var shown: String? = null
+            kotlinx.coroutines.flow.combine(_install, inFront, ::Pair).collect { (state, front) ->
+                val key = "${state::class.simpleName} ${(state as? Install.Downloading)?.let(UpdateNotification::percent)} $front"
+                if (key == shown) return@collect
+                shown = key
+                UpdateNotification.show(context, state, front)
+            }
+        }
+    }
+
     /** The newer release the last successful check found. */
     val available: Release? get() = Release.fromJson(prefs.availableUpdate)?.takeIf { Versions.isNewer(it.version, currentVersion) }
 
@@ -173,6 +190,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
             return
         }
         _install.value = Install.Downloading(release, 0)
+        UpdateService.start(context)
         job = scope.launch {
             try {
                 val apk = download(release)

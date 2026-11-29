@@ -303,6 +303,8 @@ data class VideoActions(
     val positionOf: (String) -> Long? = { null },
     /** Home's Continue watching shelf: forgets where you left off, so it leaves the shelf. */
     val removeFromContinueWatching: ((VideoItem) -> Unit)? = null,
+    /** The You page's history: takes a video out of it. */
+    val removeFromHistory: ((VideoItem) -> Unit)? = null,
     /** The player's queue: plays the video straight after the one playing (or now, with nothing playing). */
     val playNext: ((VideoItem) -> Unit)? = null,
     /** The player's queue: the video goes at the end of the videos you queued. */
@@ -367,6 +369,9 @@ fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismi
         }
         actions.removeFromContinueWatching?.let { remove ->
             DropdownMenuItem(text = { Text("Remove from Continue watching") }, onClick = act { remove(item) })
+        }
+        actions.removeFromHistory?.let { remove ->
+            DropdownMenuItem(text = { Text("Remove from history") }, onClick = act { remove(item) })
         }
         actions.removeFromPlaylist?.let { remove ->
             DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = act { remove(item) })

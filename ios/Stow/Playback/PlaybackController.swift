@@ -353,6 +353,8 @@ final class PlaybackController {
         loadTask?.cancel()
         loadTask = nil
         if isHolding { endHold() }
+        // A retry or a fresh stream of the same video isn't another watch.
+        let isNewVideo = currentId != id
         currentId = id
         error = nil
         ended = false
@@ -376,6 +378,7 @@ final class PlaybackController {
             return
         }
         duration = Double(item.durationMs) / 1000
+        if isNewVideo { repository.recordHistory(item.video) }
         if item.isPlayable, let file = repository.fileURL(for: id) {
             isStreaming = false
             isResolving = false

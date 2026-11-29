@@ -59,7 +59,7 @@ val Updater.Install.release: Release?
  * "allow from this source" step, the download's progress, then waiting on Android's confirm screen.
  */
 @Composable
-fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit) {
+fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHide: () -> Unit = onDismiss) {
     val install by updater.install.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val close = { updater.dismiss(); onDismiss() }
@@ -93,8 +93,8 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit) {
             dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
         )
         is Updater.Install.Downloading -> AlertDialog(
-            // Only Cancel stops it.
-            onDismissRequest = {},
+            // Closing it (Hide, back, a tap outside) leaves the download going; only Cancel stops it.
+            onDismissRequest = onHide,
             title = { Text("Downloading ${state.release.version}") },
             text = {
                 Column {
@@ -109,9 +109,13 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     Text("${Format.bytes(state.bytes)} of ${Format.bytes(state.release.apkSize)}",
                          style = StowType.footnote, color = Stow.colors.secondaryText)
+                    Spacer(Modifier.height(10.dp))
+                    Text("You can keep using Stow. It installs when the download is done.",
+                         style = StowType.footnote, color = Stow.colors.secondaryText)
                 }
             },
-            confirmButton = { TextButton(onClick = { updater.cancel() }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = onHide) { Text("Hide", fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { updater.cancel() }) { Text("Cancel") } },
         )
         is Updater.Install.Installing, is Updater.Install.Confirm -> AlertDialog(
             onDismissRequest = close,

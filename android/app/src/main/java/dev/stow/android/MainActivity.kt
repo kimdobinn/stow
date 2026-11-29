@@ -31,9 +31,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Subscriptions
@@ -147,7 +149,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.updater.setInFront(true)
         app.updater.checkIfDueInBackground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        app.updater.setInFront(false)
     }
 
     override fun onResume() {
@@ -290,6 +298,7 @@ class MainActivity : ComponentActivity() {
         val grayscale by repository.prefs.grayscale.collectAsStateWithLifecycle()
         val statsVersion by repository.stats.changes.collectAsStateWithLifecycle()
         val todaySeconds = remember(statsVersion) { repository.stats.day(java.time.LocalDate.now()).seconds }
+        val history by repository.history.collectAsStateWithLifecycle()
         var saving by remember { mutableStateOf<VideoItem?>(null) }
         var storage by remember { mutableStateOf("") }
         val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
@@ -436,6 +445,7 @@ class MainActivity : ComponentActivity() {
             Tab("home", "Home", Icons.Filled.Home, Icons.Outlined.Home),
             Tab("subscriptions", "Subscriptions", Icons.Filled.Subscriptions, Icons.Outlined.Subscriptions),
             Tab("downloads", "Downloads", Icons.Filled.Download, Icons.Outlined.Download),
+            Tab("you", "You", Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle),
         )
         val fullScreen = route == "remote" || route == "account-signin"
 
@@ -644,6 +654,45 @@ class MainActivity : ComponentActivity() {
                             onSignIn = { nav.navigate("account-signin") }, onBack = { nav.popBackStack() })
                     }
                     screen("remote") { RemoteScreen(remote, alarm?.macName, onBack = { nav.popBackStack() }) }
+                    screen("you") {
+                        val historyItems = remember(history) { history.map { it.first } }
+                        val saved = downloads.filter { it.isPlayable }
+                        val signedIn = account.state == dev.stow.android.standalone.AccountState.SIGNED_IN
+                        dev.stow.android.ui.YouScreen(
+                            account = when {
+                                !standaloneMode -> dev.stow.android.ui.YouAccount.MAC
+                                signedIn -> dev.stow.android.ui.YouAccount.SIGNED_IN
+                                else -> dev.stow.android.ui.YouAccount.SIGNED_OUT
+                            },
+                            history = historyItems, playlists = playlists, byId = itemsById,
+                            downloadsText = listOf(Format.count(saved.size, "video"), storage).filter { it.isNotEmpty() }.joinToString(" · "),
+                            channelsText = Format.count(subscribedChannels.size, "channel") + " followed",
+                            watchedToday = Format.minutes(todaySeconds) + " today",
+                            actions = actions.copy(play = { item -> play(historyItems, item) }),
+                            onSearch = { nav.navigate("search") }, onSettings = { nav.navigate("settings") },
+                            onSignIn = { nav.navigate("account-signin") }, onHistory = { nav.navigate("history") },
+                            onRemoveFromHistory = { item -> repository.removeFromHistory(item.id); notify("Removed from history") },
+                            onOpenPlaylist = { nav.navigate("playlist/$it") },
+                            onNewPlaylist = { repository.createPlaylist(it); notify("Created “$it”") },
+                            onDownloads = {
+                                nav.navigate("downloads") {
+                                    popUpTo("home") { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onChannels = { nav.navigate(if (standaloneMode) "channels-manage" else "channels") },
+                            onReport = { nav.navigate("report") },
+                        )
+                    }
+                    screen("history") {
+                        val historyItems = remember(history) { history.map { it.first } }
+                        dev.stow.android.ui.HistoryScreen(
+                            history, actions.copy(play = { item -> play(historyItems, item) }),
+                            onRemove = { item -> repository.removeFromHistory(item.id); notify("Removed from history") },
+                            onClear = { repository.clearHistory(); notify("History cleared") },
+                            onBack = { nav.popBackStack() })
+                    }
                     screen("report") {
                         val week = remember(statsVersion) { repository.stats.week() }
                         val lastWeek = remember(statsVersion) { repository.stats.week(java.time.LocalDate.now().minusDays(7)) }
@@ -691,8 +740,17 @@ class MainActivity : ComponentActivity() {
 
         // The update's notes, then its download and install (shown while one is under way, too).
         val updating = updateInstall.release
-        (updating ?: update?.takeIf { showUpdate })?.let { release ->
-            dev.stow.android.ui.UpdateDialog(updater, release, onDismiss = { showUpdate = false })
+        // Hidden while it downloads (it carries on, in the notification shade and Settings › About):
+        // it comes back if it fails, and Android's install screen comes up by itself when it's done.
+        var updateHidden by remember { mutableStateOf(false) }
+        val updateDownloading = updateInstall is dev.stow.android.update.Updater.Install.Downloading
+        LaunchedEffect(updateDownloading) { if (!updateDownloading) updateHidden = false }
+        (updating ?: update?.takeIf { showUpdate })?.takeUnless { updateHidden && updateDownloading }?.let { release ->
+            dev.stow.android.ui.UpdateDialog(updater, release, onDismiss = { showUpdate = false }, onHide = {
+                updateHidden = true
+                showUpdate = false
+                notify("Downloading the update. It installs when it's done.")
+            })
         }
         grouping?.let { channel ->
             dev.stow.android.ui.GroupPickerSheet(channel, groups, groupActions, notify = ::notify, onDismiss = { grouping = null })

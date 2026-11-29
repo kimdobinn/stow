@@ -76,6 +76,12 @@
             android:name=".update.InstallReceiver"
             android:exported="false" />
 
+        <!-- An update downloading while you're elsewhere (see UpdateService). -->
+        <service
+            android:name=".update.UpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- Downloads run as WorkManager foreground work of type dataSync. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

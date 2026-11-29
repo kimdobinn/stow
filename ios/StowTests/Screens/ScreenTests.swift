@@ -112,6 +112,35 @@ import UIKit
         #expect(resolved == .blue)
     }
 
+    @Test func historyIsGroupedByDay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.firstWeekday = 2 // weeks start on Monday
+        let locale = Locale(identifier: "en_US")
+        // Friday 27 November 2026, 15:00.
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 15)))
+        func day(_ offset: Int, hour: Int = 10) -> Date {
+            calendar.date(byAdding: .day, value: offset, to: calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now)!)!
+        }
+        #expect(HistoryDays.title(day(0), now: now, calendar: calendar, locale: locale) == "Today")
+        #expect(HistoryDays.title(day(-1), now: now, calendar: calendar, locale: locale) == "Yesterday")
+        #expect(HistoryDays.title(day(-3), now: now, calendar: calendar, locale: locale) == "Tuesday")
+        // Last week, and last year.
+        #expect(HistoryDays.title(day(-5), now: now, calendar: calendar, locale: locale) == "Nov 22")
+        #expect(HistoryDays.title(day(-365), now: now, calendar: calendar, locale: locale) == "Nov 27, 2025")
+
+        let videos = ["aaaaaaaaaa1", "aaaaaaaaaa2", "aaaaaaaaaa3", "aaaaaaaaaa4"].map {
+            Video(id: $0, channelId: "UCa", channelTitle: "A", title: $0, publishedAt: nil, thumbnailURL: nil, isMembersOnly: false)
+        }
+        let entries = [HistoryEntry(video: videos[0], watchedAt: day(0, hour: 12)), HistoryEntry(video: videos[1], watchedAt: day(0, hour: 9)),
+                       HistoryEntry(video: videos[2], watchedAt: day(-1)), HistoryEntry(video: videos[3], watchedAt: day(-8))]
+        // The last one isn't listed (a Short, say): it's left out.
+        let items = videos.dropLast().map { VideoItem(video: $0, sent: nil, local: nil, watchedOnMac: false) }
+        let days = HistoryDays.group(entries, items: items, now: now, calendar: calendar, locale: locale)
+        #expect(days.map(\.title) == ["Today", "Yesterday"])
+        #expect(days.map { $0.items.map(\.id) } == [["aaaaaaaaaa1", "aaaaaaaaaa2"], ["aaaaaaaaaa3"]])
+    }
+
     @Test func launchRoutesOpenScreens() throws {
         let playlist = repository.createPlaylist("Mix")
         LaunchRoutes.apply(to: shell, repository: repository,
@@ -119,6 +148,9 @@ import UIKit
         #expect(shell.tab == .downloads)
         #expect(shell.downloadsPath == [.settings, .report, .playlist(playlist.id)])
         #expect(shell.saving?.id == "dQw4w9WgXcQ")
+        LaunchRoutes.apply(to: shell, repository: repository, arguments: ["Stow", "-tab", "you", "-open", "history"])
+        #expect(shell.tab == .you)
+        #expect(shell.youPath == [.history])
     }
 }
 

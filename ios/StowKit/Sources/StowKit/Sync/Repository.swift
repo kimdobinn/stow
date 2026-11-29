@@ -20,6 +20,8 @@ public final class Repository {
     /// Where you left off in streamed videos.
     public let positions: PositionStore
     public let playlistStore: PlaylistStore
+    /// What you watched on this phone, for the You tab.
+    public let watchHistory: WatchHistory
     public let stats: WatchStats
     public let downloads: DownloadManager
     /// Only in Mac mode: nil in demo mode, while choosing, in standalone mode, or when the build
@@ -119,6 +121,7 @@ public final class Repository {
         positions = PositionStore(directory: directory)
         self.directory = directory
         playlistStore = PlaylistStore(directory: directory)
+        watchHistory = WatchHistory(directory: directory)
         stats = WatchStats(directory: directory)
         downloads = DownloadManager(local: local, prefs: prefs, network: network ?? PathMonitor(), tool: youtube, directory: directory)
         self.youtube = youtube
@@ -142,6 +145,7 @@ public final class Repository {
         downloads.host = self
         local.onChange = { [weak self] in self?.rebuildItems() }
         positions.onChange = { [weak self] in self?.rebuildItems() }
+        watchHistory.onChange = { [weak self] in self?.rebuildItems() }
         firebaseGuard.set(resolved)
         if !demo, mode == .mac { makeRemote() }
         if mode == .standalone { makeStandalone() }
@@ -704,7 +708,8 @@ public final class Repository {
     func rebuildItems() {
         sent = effectiveSent()
         let merged = Self.mergeItems(sent: sent, channels: channels, local: local.videos, watchedHere: prefs.watchedHere,
-                                     feeds: youtubeFeeds, searched: searchedOrder.compactMap { searched[$0] }, saved: positions.positions)
+                                     feeds: youtubeFeeds, searched: searchedOrder.compactMap { searched[$0] }, saved: positions.positions,
+                                     history: watchHistory.entries.map(\.video))
         if merged.items != items { items = merged.items }
         if merged.order != itemOrder { itemOrder = merged.order }
     }
@@ -713,7 +718,7 @@ public final class Repository {
     /// channels, then what was sent (each later source wins for a video they share).
     static func mergeItems(sent: [SentVideo], channels: [Channel], local: [String: LocalVideo], watchedHere: Set<String>,
                            feeds: YouTubeFeeds, searched: [Video],
-                           saved: [String: SavedPosition] = [:]) -> (order: [String], items: [String: VideoItem]) {
+                           saved: [String: SavedPosition] = [:], history: [Video] = []) -> (order: [String], items: [String: VideoItem]) {
         var result: [String: VideoItem] = [:]
         var order: [String] = []
         func put(_ item: VideoItem) {
@@ -758,6 +763,11 @@ public final class Repository {
         for (id, position) in partway.sorted(by: { $0.key < $1.key }) {
             guard let known = position.video else { continue }
             put(VideoItem(video: known, sent: nil, local: nil, watchedOnMac: watchedHere.contains(id),
+                          onlyInYouTubeFeeds: true, fromSearch: true))
+        }
+        // And what you watched, for History (a search it came from may be long gone).
+        for video in history where result[video.id] == nil {
+            put(VideoItem(video: video, sent: nil, local: local[video.id], watchedOnMac: watchedHere.contains(video.id),
                           onlyInYouTubeFeeds: true, fromSearch: true))
         }
         for (id, item) in result where item.video.isShort && item.local?.state != .downloaded {
@@ -1094,6 +1104,18 @@ public final class Repository {
         guard local[id] != nil else { return positions.remove(id) }
         local.update(id) { $0.map { var video = $0; video.positionMs = 0; return video } }
     }
+
+    // History
+
+    /// What you watched on this phone, the latest first, with each video's download and place.
+    public var history: [VideoItem] { watchHistory.entries.compactMap { items[$0.video.id] } }
+
+    /// Puts the video at the top of History (the player calls it as a new video starts).
+    public func recordHistory(_ video: Video) { watchHistory.record(video) }
+
+    public func removeFromHistory(_ id: String) { watchHistory.remove(id) }
+
+    public func clearHistory() { watchHistory.clear() }
 
     // Automatic downloads
 

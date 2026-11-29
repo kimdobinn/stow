@@ -58,11 +58,12 @@ struct VideoGestures: UIViewRepresentable {
             }
         }
 
-        /// Once the hold has begun, 2× lasts until the finger lifts, wherever it moves: nothing else
-        /// (this view's drag, the page's scrolling, the player's) may start and cancel it. Moving
-        /// before then is a drag, and the hold gives way.
+        /// Once the hold has begun, 2× lasts until the finger lifts, wherever it moves: no drag (this
+        /// view's, the page's scrolling, the player's) may start and cancel it. Moving before then is
+        /// a drag, and the hold gives way. Only drags wait: the buttons over the video must not (they
+        /// would wait for the hold to fail, which happens as the finger lifts, too late for a tap).
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            gesture === hold && !(other is UITapGestureRecognizer)
+            gesture === hold && other is UIPanGestureRecognizer
         }
 
         /// Only up and down: sideways belongs to the seek bar.

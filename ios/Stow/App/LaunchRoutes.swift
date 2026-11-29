@@ -2,7 +2,7 @@ import StowKit
 import SwiftUI
 
 /// For checking screens without tapping (simulator screenshots): `-tab downloads` picks a tab and
-/// `-open settings,report` pushes routes on it. Routes: search, settings, report, groups, channels,
+/// `-open settings,report` pushes routes on it. Routes: search, settings, report, groups, channels, history,
 /// ytdlp, account, channels-manage, import, add-channel, signin (standalone mode), channel:<id>,
 /// group:<id>, playlist:<id> (or playlist:first), save:<video id> (the
 /// save-to-playlist sheet), update (the update sheet, once a check finds one; with `-updates-url`). `-search <text>` runs a search when the search screen opens.
@@ -17,6 +17,7 @@ enum LaunchRoutes {
         switch value("-tab") {
         case "subscriptions": shell.select(.subscriptions)
         case "downloads": shell.select(.downloads)
+        case "you": shell.select(.you)
         default: break
         }
         for part in (value("-open") ?? "").split(separator: ",") {
@@ -28,6 +29,7 @@ enum LaunchRoutes {
             case "report": shell.open(.report)
             case "groups": shell.open(.groups)
             case "channels": shell.open(.channels)
+            case "history": shell.open(.history)
             case "ytdlp": shell.open(.ytdlp)
             // Standalone mode's screens.
             case "account": shell.open(.account)

@@ -78,6 +78,9 @@ class PlayerConnection(private val context: Context, private val repository: Rep
     val firstFrame: StateFlow<String?> = _firstFrame.asStateFlow()
 
     init {
+        // Each video that starts playing goes to the top of your history.
+        scope.launch { current.collect { id -> id?.let(::itemOf)?.let { repository.recordHistory(it.video) } } }
+
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({

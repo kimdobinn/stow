@@ -178,7 +178,12 @@ struct PlayerVideoArea: View {
                     VideoButton(fullScreen ? "chevron.down" : "chevron.down", label: "Minimize") {
                         if fullScreen { onFullScreen(false) } else { onCollapse() }
                     }
-                    Spacer()
+                    // In full screen the watch page's title is hidden, so it goes up here, as on YouTube.
+                    if fullScreen, let item = controller.current {
+                        fullScreenTitle(item.video).padding(.trailing, 8)
+                    } else {
+                        Spacer()
+                    }
                     // Listening there's no picture to float.
                     if controller.pictureInPicture.isSupported, !controller.isListening {
                         VideoButton("pip.enter", label: "Picture in Picture") { controller.pictureInPicture.toggle() }
@@ -229,6 +234,24 @@ struct PlayerVideoArea: View {
             }
         }
         .transition(.opacity)
+    }
+
+    /// The title and channel by the minimize button, in full screen.
+    private func fullScreenTitle(_ video: Video) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(video.title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+            if !video.channelTitle.isEmpty {
+                Text(video.channelTitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.75))
+            }
+        }
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// " · Intro ›" after the time, as on YouTube: opens the chapters.

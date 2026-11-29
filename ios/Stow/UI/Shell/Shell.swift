@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The app's tabs.
 enum AppTab: Hashable {
-    case home, subscriptions, downloads
+    case home, subscriptions, downloads, you
 }
 
 /// Screens pushed on a tab's navigation stack (Android MainActivity's routes).
@@ -13,6 +13,8 @@ enum Route: Hashable {
     case channel(String)
     /// Every channel you follow ("All" on Subscriptions).
     case channels
+    /// Everything you watched, by day (UI/You).
+    case history
     /// Settings › Channel groups.
     case groups
     /// One group, to rename, fill or delete.
@@ -59,6 +61,7 @@ final class Shell {
     var homePath: [Route] = []
     var subscriptionsPath: [Route] = []
     var downloadsPath: [Route] = []
+    var youPath: [Route] = []
 
     /// What the player was asked to play (it plays within the queue from there); nil when the
     /// player is closed. Setting it plays; setting nil closes the player.
@@ -100,6 +103,7 @@ final class Shell {
         case .home: homePath.append(route)
         case .subscriptions: subscriptionsPath.append(route)
         case .downloads: downloadsPath.append(route)
+        case .you: youPath.append(route)
         }
     }
 
@@ -108,6 +112,7 @@ final class Shell {
         case .home: _ = homePath.popLast()
         case .subscriptions: _ = subscriptionsPath.popLast()
         case .downloads: _ = downloadsPath.popLast()
+        case .you: _ = youPath.popLast()
         }
     }
 
@@ -118,6 +123,7 @@ final class Shell {
             case .home: homePath = []
             case .subscriptions: subscriptionsPath = []
             case .downloads: downloadsPath = []
+            case .you: youPath = []
             }
         }
         tab = newTab

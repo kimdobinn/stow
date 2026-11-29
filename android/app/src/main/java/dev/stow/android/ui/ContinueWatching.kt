@@ -51,17 +51,21 @@ fun ContinueWatchingShelf(videos: List<VideoItem>, actions: VideoActions, onRemo
     Column(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)) {
         Text("Continue watching", style = StowType.title3, fontWeight = FontWeight.Bold, color = Stow.colors.text,
              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(state = rememberShelfState(videos.firstOrNull()?.id), contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // A removed card fades out and the rest slide over, as in a list.
-            items(videos, key = { "cw-" + it.id }) { item -> ContinueCard(item, shelfActions, itemMotion()) }
+            items(videos, key = { "cw-" + it.id }) { item -> ShelfCard(item, shelfActions, left(item), CARD_WIDTH, itemMotion()) }
         }
     }
 }
 
-/** One video on the shelf: its thumbnail with the progress bar, the title, and how much is left. */
+/**
+ * One video on a sideways shelf (Continue watching, the You page's history): its thumbnail with
+ * the progress bar, the title, the channel and `detail` (how much is left), and its menu.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContinueCard(item: VideoItem, actions: VideoActions, modifier: Modifier = Modifier) {
+internal fun ShelfCard(item: VideoItem, actions: VideoActions, detail: String?, width: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     // On screen for a moment: its stream is looked up ahead, so the tap plays at once.
@@ -69,7 +73,7 @@ private fun ContinueCard(item: VideoItem, actions: VideoActions, modifier: Modif
         kotlinx.coroutines.delay(800)
         actions.prefetch(item)
     }
-    Column(modifier.width(CARD_WIDTH).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = { actions.open(item) }, onLongClick = {
+    Column(modifier.width(width).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = { actions.open(item) }, onLongClick = {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         menu = true
     })) {
@@ -86,7 +90,7 @@ private fun ContinueCard(item: VideoItem, actions: VideoActions, modifier: Modif
                 Text(item.video.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp,
                      maxLines = 2, overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
                 Spacer(Modifier.height(2.dp))
-                Text(listOfNotNull(item.video.channelTitle.takeIf { it.isNotEmpty() }, left(item)).joinToString(" · "),
+                Text(listOfNotNull(item.video.channelTitle.takeIf { it.isNotEmpty() }, detail).joinToString(" · "),
                      style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box {
@@ -97,6 +101,18 @@ private fun ContinueCard(item: VideoItem, actions: VideoActions, modifier: Modif
             }
         }
     }
+}
+
+/**
+ * A shelf's scroll position that goes back to the start when a video joins at the front (the one
+ * you just played), unless you've scrolled along: a list otherwise keeps the card that was first
+ * in place, leaving the new one cut off at the left edge.
+ */
+@Composable
+internal fun rememberShelfState(firstId: String?): androidx.compose.foundation.lazy.LazyListState {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(firstId) { if (state.firstVisibleItemIndex <= 1) state.animateScrollToItem(0) }
+    return state
 }
 
 /** "12 min left". */

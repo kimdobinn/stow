@@ -32,6 +32,8 @@ struct VideoActions {
     var addToQueue: ((VideoItem) -> Void)?
     /// Shown on Up next's queued videos.
     var removeFromQueue: ((VideoItem) -> Void)?
+    /// Shown on the You tab's History.
+    var removeFromHistory: ((VideoItem) -> Void)?
 
     /// Does nothing (previews).
     static let none = VideoActions(play: { _ in }, download: { _ in }, delete: { _ in }, setWatched: { _, _ in },

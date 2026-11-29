@@ -186,3 +186,58 @@ import Testing
         #expect(kept["v0"] == nil) // the oldest goes
     }
 }
+
+/// The You tab's History: what you watched, the latest first.
+@MainActor
+@Suite struct WatchHistoryTests {
+    private func video(_ id: String) -> Video {
+        Video(id: id, channelId: "UCa", channelTitle: "A", title: "Video \(id)", publishedAt: nil, thumbnailURL: nil, isMembersOnly: false)
+    }
+
+    private func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + seconds) }
+
+    @Test func watchingAgainMovesItToTheTop() {
+        let history = WatchHistory(directory: temporaryDirectory())
+        history.record(video("aaaaaaaaaa1"), at: at(1))
+        history.record(video("aaaaaaaaaa2"), at: at(2))
+        history.record(video("aaaaaaaaaa3"), at: at(3))
+        #expect(history.entries.map(\.video.id) == ["aaaaaaaaaa3", "aaaaaaaaaa2", "aaaaaaaaaa1"])
+        history.record(video("aaaaaaaaaa1"), at: at(4))
+        // Once each, with the new time.
+        #expect(history.entries.map(\.video.id) == ["aaaaaaaaaa1", "aaaaaaaaaa3", "aaaaaaaaaa2"])
+        #expect(history.entries.first?.watchedAt == at(4))
+    }
+
+    @Test func onlyTheLatestAreKept() {
+        let history = WatchHistory(directory: temporaryDirectory())
+        for n in 0...WatchHistory.limit { history.record(video("v\(n)"), at: at(Double(n))) }
+        #expect(history.entries.count == WatchHistory.limit)
+        #expect(history.entries.first?.video.id == "v\(WatchHistory.limit)")
+        #expect(!history.entries.contains { $0.video.id == "v0" }) // the oldest goes
+    }
+
+    @Test func removeAndClear() {
+        let history = WatchHistory(directory: temporaryDirectory())
+        history.record(video("aaaaaaaaaa1"))
+        history.record(video("aaaaaaaaaa2"))
+        history.remove("aaaaaaaaaa1")
+        #expect(history.entries.map(\.video.id) == ["aaaaaaaaaa2"])
+        history.remove("unknown0001") // nothing to remove
+        #expect(history.entries.count == 1)
+        history.clear()
+        #expect(history.entries.isEmpty)
+    }
+
+    @Test func historySurvivesTheAppClosing() {
+        let directory = temporaryDirectory()
+        let history = WatchHistory(directory: directory)
+        history.record(video("aaaaaaaaaa1"), at: at(1))
+        history.record(video("aaaaaaaaaa2"), at: at(2))
+        let reopened = WatchHistory(directory: directory)
+        #expect(reopened.entries.map(\.video.id) == ["aaaaaaaaaa2", "aaaaaaaaaa1"])
+        #expect(reopened.entries.first?.watchedAt == at(2))
+        #expect(reopened.entries.first?.video.title == "Video aaaaaaaaaa2")
+        reopened.clear()
+        #expect(WatchHistory(directory: directory).entries.isEmpty)
+    }
+}

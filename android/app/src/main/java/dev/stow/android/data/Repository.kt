@@ -60,6 +60,8 @@ class Repository(private val context: Context) {
     val stats = WatchStats(context)
     /** The videos of streamed positions, so Continue watching has them after a relaunch. */
     private val watching = WatchingVideos(File(context.filesDir, "watching.json"))
+    /** Every video played here, newest first (the You page's History). */
+    val watchHistory = WatchHistory(File(context.filesDir, "history.json"))
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var observing: Job? = null
@@ -141,9 +143,12 @@ class Repository(private val context: Context) {
 
     /** Videos found by searching YouTube on the phone, newest search last (this run of the app only). */
     private val searched = MutableStateFlow<Map<String, Video>>(emptyMap())
-    private val youtubeVideos = combine(_youtubeFeeds, searched, _mode, watching.videos) { feeds, searched, mode, watching ->
-        // Videos you're partway through that nothing else lists any more count as found by a search.
-        Triple(feeds, if (watching.isEmpty()) searched else watching + searched, mode)
+    private val youtubeVideos = combine(_youtubeFeeds, searched, _mode, watching.videos, watchHistory.entries) { feeds, searched, mode, watching, history ->
+        // Videos you're partway through, or played before, that nothing else lists any more count as
+        // found by a search (so the history can play them).
+        val earlier = LinkedHashMap<String, Video>()
+        for (entry in history.asReversed()) earlier[entry.video.id] = entry.video
+        Triple(feeds, earlier + watching + searched, mode)
     }
 
     /**
@@ -186,6 +191,22 @@ class Repository(private val context: Context) {
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     val isPaired: Boolean get() = _pairState.value == PairState.Paired && _mode.value == AppMode.MAC
+
+    /** The You page's History: what you played, newest first, as the items they are now (downloaded, how far). */
+    val history: StateFlow<List<Pair<VideoItem, Long>>> = combine(watchHistory.entries, items) { entries, items ->
+        entries.mapNotNull { entry -> items[entry.video.id]?.let { it to entry.watchedAt } }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** A video started playing: to the top of the history. */
+    fun recordHistory(video: Video) {
+        // Paused and played again, or the app coming back to it: still the same watch.
+        if (watchHistory.entries.value.firstOrNull()?.video?.id == video.id) return
+        watchHistory.record(video)
+    }
+
+    fun removeFromHistory(id: String) = watchHistory.remove(id)
+
+    fun clearHistory() = watchHistory.clear()
 
     /** Home's Continue watching shelf: videos you're partway through, the most recently played first. */
     val continueWatching: StateFlow<List<VideoItem>> =

@@ -447,8 +447,9 @@ private struct StreamQualityScreen: View {
     }
 }
 
-/// A setting: a white symbol on a colored rounded square, the title and a line under it.
-private struct SettingLabel: View {
+/// A setting: a white symbol on a colored rounded square, the title and a line under it (also
+/// the You tab's rows).
+struct SettingLabel: View {
     let title: String
     let subtitle: String
     let icon: String

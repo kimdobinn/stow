@@ -322,6 +322,9 @@ struct VideoMenuItems: View {
         if let remove = actions.removeFromPlaylist {
             Button("Remove from playlist", systemImage: "minus.circle") { remove(item) }
         }
+        if let remove = actions.removeFromHistory {
+            Button("Remove from history", systemImage: "xmark.circle") { remove(item) }
+        }
         if item.isPlayable || item.isDownloading {
             Button(item.isPlayable ? "Delete from downloads" : "Cancel download",
                    systemImage: item.isPlayable ? "trash" : "xmark.circle", role: .destructive) { actions.delete(item) }
