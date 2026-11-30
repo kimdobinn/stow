@@ -13,7 +13,8 @@ public enum YouTubeFailure: String, Sendable, Equatable {
 
     public static func classify(_ text: String) -> YouTubeFailure {
         let text = text.lowercased()
-        if authMarks.contains(where: text.contains) { return .auth }
+        if text.contains(signedOutMark)
+            || (text.contains(signInAskedMark) && !notTheCookiesMarks.contains(where: text.contains)) { return .auth }
         if unavailableMarks.contains(where: text.contains) { return .unavailable }
         if networkMarks.contains(where: text.contains) { return .network }
         return .other
@@ -41,7 +42,13 @@ public enum YouTubeFailure: String, Sendable, Equatable {
         classify(warnings) == .auth
     }
 
-    static let authMarks = ["cookies are no longer valid", "--cookies for the authentication"]
+    /// yt-dlp's warning when the cookies' session is gone: the one sure sign.
+    static let signedOutMark = "cookies are no longer valid"
+    /// yt-dlp's hint whenever YouTube wants a sign-in, for whatever reason.
+    static let signInAskedMark = "--cookies for the authentication"
+    /// YouTube asks a signed-in account to sign in too: to prove it's not a bot, to confirm an age,
+    /// for a private or members-only video. None of those means the sign-in is gone.
+    static let notTheCookiesMarks = ["not a bot", "confirm your age", "private video", "members", "join this channel"]
     static let unavailableMarks = ["does not exist", "http error 404", "video unavailable", "this video is private",
                                    "playlist type is unviewable", "this channel does not have"]
     static let networkMarks = ["unable to download", "urlopen error", "failed to resolve", "nodename nor servname",

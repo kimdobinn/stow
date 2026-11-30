@@ -38,4 +38,16 @@ class SignInRulesTest {
         assertTrue(sessions.take("m.youtube.com", loading = false, fingerprint = "b"))
         assertEquals("b", sessions.taken)
     }
+
+    @Test fun signedInGoesToAPageWithoutYouTubesScripts() {
+        assertEquals("https://www.youtube.com/robots.txt", SignInRules.quietPage("https://www.youtube.com/", hasSession = true))
+        assertEquals("https://m.youtube.com/robots.txt", SignInRules.quietPage("https://m.youtube.com/?app=m", hasSession = true))
+        // Google's steps that set the session load as they are.
+        assertEquals(null, SignInRules.quietPage("https://www.youtube.com/signin?action_handle_signin=true", hasSession = true))
+        assertEquals(null, SignInRules.quietPage("https://accounts.youtube.com/accounts/SetSID", hasSession = true))
+        assertEquals(null, SignInRules.quietPage("https://accounts.google.com/ServiceLogin", hasSession = true))
+        // No session yet, or already there.
+        assertEquals(null, SignInRules.quietPage("https://www.youtube.com/", hasSession = false))
+        assertEquals(null, SignInRules.quietPage("https://www.youtube.com/robots.txt", hasSession = true))
+    }
 }

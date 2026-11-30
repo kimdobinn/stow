@@ -16,6 +16,24 @@ object SignInRules {
     fun isBlocked(url: String?, title: String?): Boolean =
         url.orEmpty().substringBefore('?').contains("/signin/rejected") || title.orEmpty().contains("may not be secure", ignoreCase = true)
 
+    /**
+     * Where to go instead of a youtube.com page once the session is there: that host's robots.txt,
+     * a page without scripts. YouTube's pages rotate the session's cookies as they run, which turns
+     * the copy Stow keeps into a signed-out one (yt-dlp's advice: export from a page that never ran
+     * YouTube's scripts). null: let the page load (Google's /signin steps, or no session yet).
+     */
+    fun quietPage(url: String?, hasSession: Boolean): String? {
+        if (!hasSession || url == null) return null
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host != "www.youtube.com" && host != "m.youtube.com") return null
+        val path = uri.path.orEmpty()
+        if (path == ROBOTS || path.startsWith("/signin")) return null
+        return "https://$host$ROBOTS"
+    }
+
+    private const val ROBOTS = "/robots.txt"
+
     /** Signed in: on youtube.com, the page done loading, and a session that wasn't there when the screen opened. */
     fun isDone(host: String?, loading: Boolean, fingerprint: String?, initialFingerprint: String?): Boolean =
         host.orEmpty().lowercase().endsWith("youtube.com") && !loading && fingerprint != null && fingerprint != initialFingerprint

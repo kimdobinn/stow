@@ -206,6 +206,14 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                                 loading = true
                                 blocked = SignInRules.isBlocked(url, view.title)
+                                // Signed in: YouTube's own page would rotate the cookies Stow is about to keep.
+                                val now = System.currentTimeMillis()
+                                val hasSession = url?.contains("youtube.com") == true &&
+                                    NetscapeCookies.sessionFingerprint(SignInWeb.export(now), now) != null
+                                SignInRules.quietPage(url, hasSession)?.let { quiet ->
+                                    view.stopLoading()
+                                    view.post { if (!finished) view.loadUrl(quiet) }
+                                }
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {

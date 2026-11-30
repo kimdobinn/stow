@@ -316,6 +316,13 @@ import Testing
     @Test func classifiesFailures() {
         #expect(YouTubeFailure.classify("ERROR: The provided YouTube account cookies are no longer valid") == .auth)
         #expect(YouTubeFailure.classify("Sign in to confirm. Use --cookies-from-browser or --cookies for the authentication.") == .auth)
+        // YouTube asks a signed-in account to sign in too; none of these means the sign-in is gone.
+        let more = " Use --cookies-from-browser or --cookies for the authentication."
+        #expect(YouTubeFailure.classify("ERROR: [youtube] abc: Sign in to confirm you\u{2019}re not a bot.\(more)") == .other)
+        #expect(YouTubeFailure.classify("ERROR: [youtube] abc: Sign in to confirm your age.\(more)") == .other)
+        #expect(YouTubeFailure.classify("ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video.\(more)") == .other)
+        #expect(YouTubeFailure.classify("ERROR: [youtube] abc: Join this channel to get access to members-only content.\(more)") == .other)
+        #expect(YouTubeFailure.classify("WARNING: The provided YouTube account cookies are no longer valid.\nERROR: Sign in to confirm you're not a bot.\(more)") == .auth)
         #expect(YouTubeFailure.classify("ERROR: Unable to download webpage: HTTP Error 404: Not Found") == .unavailable)
         #expect(YouTubeFailure.classify("This channel does not have a streams tab") == .unavailable)
         #expect(YouTubeFailure.classify("ERROR: Unable to download webpage: <urlopen error timed out>") == .network)

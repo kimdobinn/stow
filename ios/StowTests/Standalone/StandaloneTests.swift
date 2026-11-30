@@ -64,6 +64,19 @@ import Testing
         #expect(SignInView.loginURL.absoluteString == "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/")
     }
 
+    @Test func signedInGoesToAPageWithoutYouTubesScripts() {
+        func quiet(_ url: String, _ session: Bool = true) -> String? { SignInView.quietPage(url: URL(string: url), hasSession: session)?.absoluteString }
+        #expect(quiet("https://www.youtube.com/") == "https://www.youtube.com/robots.txt")
+        #expect(quiet("https://m.youtube.com/?app=m") == "https://m.youtube.com/robots.txt")
+        // Google's steps that set the session load as they are.
+        #expect(quiet("https://www.youtube.com/signin?action_handle_signin=true") == nil)
+        #expect(quiet("https://accounts.youtube.com/accounts/SetSID") == nil)
+        #expect(quiet("https://accounts.google.com/ServiceLogin") == nil)
+        // No session yet, or already there.
+        #expect(quiet("https://www.youtube.com/", false) == nil)
+        #expect(quiet("https://www.youtube.com/robots.txt") == nil)
+    }
+
     @Test func doneOnlyForANewSession() {
         // The Mac's rule: youtube.com, loaded, with a session.
         #expect(SignInView.isSignedIn(host: "www.youtube.com", isLoading: false, fingerprint: "a", before: nil))

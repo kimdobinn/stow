@@ -54,7 +54,7 @@ class YtDlpTool(private val context: Context, private val prefs: dev.stow.androi
                         } catch (e: YoutubeDLException) {
                             val text = e.message.orEmpty()
                             if (YouTubeFailure.isSlowDown(text)) throw SlowDown(YtDlp.summary(text))
-                            throw ToolFailure(YtDlp.summary(text))
+                            throw ToolFailure(YtDlp.summary(text), text)
                         }
                     }
                 } finally {

@@ -22,6 +22,23 @@ class YouTubeFailureTest {
         assertEquals(Kind.OTHER, YouTubeFailure.classify(null))
     }
 
+    @Test fun signInChecksThatArentTheCookies() {
+        val more = " Use --cookies-from-browser or --cookies for the authentication. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ"
+        assertEquals(Kind.OTHER, YouTubeFailure.classify("ERROR: [youtube] abc: Sign in to confirm you’re not a bot.$more"))
+        assertEquals(Kind.OTHER, YouTubeFailure.classify("ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users.$more"))
+        assertEquals(Kind.OTHER, YouTubeFailure.classify("ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video.$more"))
+        assertEquals(Kind.OTHER, YouTubeFailure.classify("ERROR: [youtube] abc: Join this channel to get access to members-only content like this video.$more"))
+        // The session gone says so, whatever else YouTube asked.
+        assertEquals(Kind.AUTH, YouTubeFailure.classify("WARNING: [youtube] The provided YouTube account cookies are no longer valid.\nERROR: [youtube] abc: Sign in to confirm you're not a bot.$more"))
+    }
+
+    @Test fun aFailuresKindReadsItsWarningsToo() {
+        val failure = ToolFailure("ERROR: [youtube] abc: Sign in to confirm you're not a bot.",
+                                  "WARNING: [youtube] The provided YouTube account cookies are no longer valid.\nERROR: [youtube] abc: Sign in to confirm you're not a bot.")
+        assertEquals(Kind.AUTH, failure.kind)
+        assertEquals(Kind.OTHER, ToolFailure("ERROR: [youtube] abc: Sign in to confirm you're not a bot.").kind)
+    }
+
     @Test fun cookiesRejectedIsAnAuthWarning() {
         assertTrue(YouTubeFailure.cookiesRejected("WARNING: [youtube] The provided YouTube account cookies are no longer valid. They have likely been rotated"))
         assertFalse(YouTubeFailure.cookiesRejected("WARNING: [youtube] Falling back to generic n function search"))

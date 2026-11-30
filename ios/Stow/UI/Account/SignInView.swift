@@ -134,6 +134,18 @@ struct SignInView: UIViewRepresentable {
         return fingerprint != before
     }
 
+    /// Where to go instead of a youtube.com page once the session is there: that host's robots.txt,
+    /// a page without scripts. YouTube's pages rotate the session's cookies as they run, which turns
+    /// the copy Stow keeps into a signed-out one (yt-dlp's advice: export from a page that never ran
+    /// YouTube's scripts). nil: let it load (Google's /signin steps, or no session yet).
+    static func quietPage(url: URL?, hasSession: Bool) -> URL? {
+        guard hasSession, let url, let host = url.host()?.lowercased(),
+              host == "www.youtube.com" || host == "m.youtube.com" else { return nil }
+        let path = url.path()
+        if path == "/robots.txt" || path.hasPrefix("/signin") { return nil }
+        return URL(string: "https://\(host)/robots.txt")
+    }
+
     /// Google's "This browser or app may not be secure" page.
     static func isBlocked(url: URL?, title: String?) -> Bool {
         (url?.path.contains("/signin/rejected") ?? false) || (title?.localizedCaseInsensitiveContains("may not be secure") ?? false)
@@ -214,6 +226,20 @@ struct SignInView: UIViewRepresentable {
             }
             #endif
             Task { await finishIfSignedIn() }
+        }
+
+        /// Signed in: YouTube's own page would rotate the cookies Stow is about to keep, so it's
+        /// never shown; its robots.txt is.
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            guard response.isForMainFrame, SignInView.quietPage(url: response.response.url, hasSession: true) != nil else { return .allow }
+            let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies().map(NetscapeCookie.init)
+            guard let quiet = SignInView.quietPage(url: response.response.url, hasSession: NetscapeCookies.sessionFingerprint(cookies) != nil)
+            else { return .allow }
+            Task { @MainActor [weak webView] in
+                guard !self.closed else { return }
+                webView?.load(URLRequest(url: quiet))
+            }
+            return .cancel
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
