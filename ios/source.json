@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.8",
+          "buildVersion": "11",
+          "date": "2026-11-30",
+          "localizedDescription": "YouTube sign-in stays signed in: it no longer gets lost minutes after signing in, and YouTube's bot and age checks no longer count as being signed out. Sign in once more after updating.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.8/Stow-0.2.8.ipa",
+          "size": 16756572,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.7",
           "buildVersion": "10",
           "date": "2026-11-29",
