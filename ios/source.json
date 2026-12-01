@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.9",
+          "buildVersion": "12",
+          "date": "2026-12-01",
+          "localizedDescription": "Settings › Downloads › Download new videos automatically: pick the channels whose new uploads download by themselves. You › Your downloads opens the list, Search raises the keyboard only when it opens, and Up next from Downloads follows the list as shown.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.9/Stow-0.2.9.ipa",
+          "size": 16778395,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.8",
           "buildVersion": "11",
           "date": "2026-11-30",
