@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.10",
+          "buildVersion": "13",
+          "date": "2026-12-01",
+          "localizedDescription": "Searching in Downloads now just filters your downloads as you type (title and channel; Korean works mid-syllable). Videos start sooner: a faster YouTube lookup that skips the ad wait, comments load after the video starts, and more videos are looked up ahead.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.10/Stow-0.2.10.ipa",
+          "size": 16790285,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.9",
           "buildVersion": "12",
           "date": "2026-12-01",
