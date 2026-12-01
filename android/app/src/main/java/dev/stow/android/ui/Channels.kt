@@ -7,8 +7,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -289,6 +293,55 @@ fun ImportChannelsScreen(
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
                         Text(if (count == 1) "Add 1 channel" else "Add $count channels", style = StowType.headline, color = label)
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Settings › Download new videos automatically: the channels you follow, each with a switch. New
+ * uploads from the ones on download by themselves, as if you'd tapped Download. Turning one on
+ * counts from now, so its older videos don't all come down.
+ */
+@Composable
+fun AutoDownloadsScreen(
+    channels: List<Channel>, on: Set<String>, standalone: Boolean,
+    onToggle: (String, Boolean) -> Unit, onOpen: (String) -> Unit, onManageChannels: () -> Unit, onBack: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
+        BackTopBar("Download automatically", onBack)
+        if (channels.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(if (standalone) "Follow channels first, then pick the ones whose new videos download by themselves."
+                           else "Follow channels on the Mac first, then pick the ones whose new videos download by themselves.")
+                if (standalone) PillButton("Your channels", Icons.Filled.Add, onManageChannels, filled = true)
+            }
+            return
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+            item {
+                Text("New videos from the channels you turn on download by themselves, at your download quality " +
+                     "(on Wi-Fi only if that's on). Videos from before you turn one on don't.",
+                     style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
+            }
+            itemsIndexed(channels, key = { _, channel -> channel.id }) { index, channel ->
+                val checked = channel.id in on
+                Column(itemMotion().padding(horizontal = 16.dp)
+                           .clip(groupedRowShape(first = index == 0, last = index == channels.lastIndex, radius = 14.dp))
+                           .background(Stow.colors.raised)) {
+                    // The whole row is the switch, so TalkBack reads the channel's name with it.
+                    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch) { onToggle(channel.id, it) }
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.clip(CircleShape).clickable { onOpen(channel.id) }) { ChannelAvatar(channel.avatarUrl, 40.dp, name = channel.title) }
+                        Spacer(Modifier.width(12.dp))
+                        Text(channel.title, style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                             modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        StowSwitch(checked, null)
+                    }
+                    if (index < channels.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp), thickness = 0.5.dp, color = Stow.colors.divider)
                 }
             }
         }

@@ -138,6 +138,57 @@ import Testing
         #expect(shell.subscriptionsPath.isEmpty)
     }
 
+    @Test func yourDownloadsLandsOnTheDownloadsList() {
+        shell.select(.downloads)
+        shell.open(.playlist("p"))
+        shell.select(.you)
+        // Switching back keeps the screen you left; You › "Your downloads" goes to the list.
+        shell.select(.downloads)
+        #expect(shell.downloadsPath == [.playlist("p")])
+        shell.select(.you)
+        shell.open(.settings)
+        shell.selectRoot(.downloads)
+        #expect(shell.tab == .downloads)
+        #expect(shell.downloadsPath.isEmpty)
+        #expect(shell.youPath == [.settings])
+    }
+
+    @Test func leavingOrRetappingDownloadsEndsASelection() {
+        var resets = shell.downloadsReset
+        shell.select(.subscriptions)
+        shell.select(.home)
+        #expect(shell.downloadsReset == resets)
+        shell.select(.downloads)
+        #expect(shell.downloadsReset == resets)
+        shell.select(.downloads)
+        #expect(shell.downloadsReset > resets)
+        resets = shell.downloadsReset
+        shell.select(.you)
+        #expect(shell.downloadsReset > resets)
+    }
+
+    @Test func aNewModeStartsOnHomeWithEmptyStacks() {
+        shell.open(.search)
+        shell.select(.you)
+        shell.open(.channelsManage)
+        shell.resetNavigation()
+        #expect(shell.tab == .home)
+        #expect(shell.homePath.isEmpty && shell.subscriptionsPath.isEmpty && shell.downloadsPath.isEmpty && shell.youPath.isEmpty)
+    }
+
+    @Test func groupedDownloadsPlayChannelByChannel() {
+        func item(_ id: String, _ channelId: String, _ title: String) -> VideoItem {
+            VideoItem(video: Video(id: id, channelId: channelId, channelTitle: title, title: id, publishedAt: nil,
+                                   thumbnailURL: nil, isMembersOnly: false),
+                      sent: nil, local: nil, watchedOnMac: false)
+        }
+        let list = [item("v1", "cz", "Zed"), item("v2", "ca", "alpha"), item("v3", "cz", "Zed"), item("v4", "cb", "Beta")]
+        let groups = DownloadsScreen.byChannel(list)
+        #expect(groups.map(\.channelId) == ["ca", "cb", "cz"])
+        // Within a channel, the list's own order.
+        #expect(groups.flatMap(\.items).map(\.id) == ["v2", "v4", "v1", "v3"])
+    }
+
     @Test func openingAChannelShrinksThePlayer() throws {
         let item = try #require(repository.recommended.first)
         shell.play(item)

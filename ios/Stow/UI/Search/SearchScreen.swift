@@ -10,6 +10,8 @@ struct SearchScreen: View {
     @Environment(\.stowColors) private var colors
     @State private var text = ""
     @State private var searchFocused = false
+    /// The keyboard came up by itself once.
+    @State private var autoFocused = false
     @State private var search = SearchModel()
 
     var body: some View {
@@ -43,9 +45,13 @@ struct SearchScreen: View {
                 run(query)
                 return
             }
-            // Straight to typing, as on YouTube (once the push has finished).
-            guard search.submitted == nil else { return }
+            // Straight to typing, as on YouTube (once the push has finished). Only the first time:
+            // back from a video or channel opened from here, the keyboard stays down.
+            guard search.submitted == nil, !autoFocused else { return }
             try? await Task.sleep(for: .milliseconds(450))
+            // Left (or covered) before then.
+            guard !Task.isCancelled else { return }
+            autoFocused = true
             searchFocused = true
         }
     }

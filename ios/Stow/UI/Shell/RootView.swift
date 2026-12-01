@@ -6,6 +6,7 @@ import SwiftUI
 /// screen comes back with the reason. On its own (or in demo mode): the app.
 struct RootView: View {
     @Environment(Repository.self) private var repository
+    @Environment(Shell.self) private var shell
 
     enum Screen: Hashable { case welcome, pair, app }
 
@@ -27,6 +28,9 @@ struct RootView: View {
             }
         }
         .animation(Motion.screen, value: screen)
+        // Another mode, or unpaired: the app comes back on Home, not on screens of the old one.
+        .onChange(of: repository.mode) { shell.resetNavigation() }
+        .onChange(of: screen) { _, screen in if screen != .app { shell.resetNavigation() } }
         .stowTheme(repository.prefs, avatars: repository.avatars)
         .onChange(of: repository.prefs.theme, initial: true) { old, theme in
             // A change of theme cross-fades the whole screen at once (UIKit's bars included).
@@ -133,6 +137,7 @@ struct RouteView: View {
         case .account: AccountScreen()
         case .channelsManage: ManageChannelsScreen()
         case .importChannels: ImportChannelsScreen()
+        case .autoDownloads: AutoDownloadsScreen()
         }
     }
 }

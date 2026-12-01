@@ -234,7 +234,7 @@ private struct YouRows: View {
         let today = repository.stats.today().seconds
         VStack(spacing: 0) {
             row(SettingLabel("Your downloads", downloadsText(downloaded), icon: "arrow.down.circle.fill", color: .blue)) {
-                shell.select(.downloads)
+                shell.selectRoot(.downloads)
             }
             divider
             row(SettingLabel("Your channels", "\(channelCount) followed", icon: "person.2.fill", color: .orange)) {

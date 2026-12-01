@@ -122,6 +122,17 @@ class MainActivity : ComponentActivity() {
     /** A screen to open from an intent (the alarm notification), taken by the NavHost. */
     private var openRoute by mutableStateOf<String?>(null)
     private var shownRoute: String? = null
+    /**
+     * The entry a tab switch just showed (the tab's root, or what was left open over it): the
+     * switch is instant, as in YouTube, rather than sliding like a push or a back. Cleared by the
+     * next move.
+     */
+    private var tabSwitchEntry: String? = null
+
+    /** A tab switch, or back from another tab's root to Home: no slide. */
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabJump() =
+        targetState.id == tabSwitchEntry ||
+            (initialState.destination.route in Nav.TABS && targetState.destination.route in Nav.TABS)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -276,6 +287,14 @@ class MainActivity : ComponentActivity() {
         val current by player.current.collectAsStateWithLifecycle()
         val queue by player.queue.collectAsStateWithLifecycle()
         val route = nav.currentBackStackEntryAsState().value?.destination?.route
+        val backStack by nav.currentBackStack.collectAsStateWithLifecycle()
+        val ownerTab = Nav.owningTab(backStack.map { it.destination.route })
+        // Any other move (a push, back) makes the next transition a normal one again.
+        DisposableEffect(nav) {
+            val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, _, _ -> tabSwitchEntry = null }
+            nav.addOnDestinationChangedListener(listener)
+            onDispose { nav.removeOnDestinationChangedListener(listener) }
+        }
         val mode by repository.mode.collectAsStateWithLifecycle()
         val standaloneMode = mode == AppMode.STANDALONE
         // Cleared when Shell goes (e.g. the Mac unpaired this phone), so the volume keys work again.
@@ -422,7 +441,7 @@ class MainActivity : ComponentActivity() {
                 notify(if (watched) "Marked as watched" else "Marked as unwatched")
             },
             saveToPlaylist = { saving = it },
-            openChannel = { id -> if (id.isNotEmpty()) nav.navigate("channel/$id") },
+            openChannel = { id -> if (id.isNotEmpty()) nav.push("channel/$id") },
             notify = ::notify,
             addToGroup = { item -> grouping = dev.stow.android.data.GroupChannel(item.video.channelId, item.video.channelTitle) },
             follow = if (standaloneMode) ({ item -> repository.follow(item.video.channelId, item.video.channelTitle, avatars[item.video.channelId]) }) else null,
@@ -434,11 +453,11 @@ class MainActivity : ComponentActivity() {
             expiredBanner = account.state == dev.stow.android.standalone.AccountState.EXPIRED && !expiredDismissed,
             signInPrompt = signInPrompt,
             followsNone = followedIds.isEmpty(),
-            onSignIn = { repository.prefs.setSignInPrompt(false); nav.navigate("account-signin") },
+            onSignIn = { repository.prefs.setSignInPrompt(false); nav.push("account-signin") },
             onDismissExpired = { repository.prefs.setExpiredBannerDismissed(true) },
             onDismissPrompt = { repository.prefs.setSignInPrompt(false) },
             onAddChannel = { addingChannel = true },
-            onImport = { nav.navigate("import") },
+            onImport = { nav.push("import") },
         ) else null
 
         val tabs = listOf(
@@ -464,29 +483,29 @@ class MainActivity : ComponentActivity() {
                 // reverses it, following the back gesture on Android 14 and later.
                 NavHost(nav, startDestination = "home",
                         enterTransition = {
-                            if (isToTab()) EnterTransition.None
+                            if (isTabJump()) EnterTransition.None
                             else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, dev.stow.android.ui.Motion.enter(PUSH_MS))
                         },
                         exitTransition = {
-                            if (isToTab()) ExitTransition.None
+                            if (isTabJump()) ExitTransition.None
                             else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, dev.stow.android.ui.Motion.enter(PUSH_MS)) { it / 4 }
                         },
                         // Back uses an even curve, so a back gesture moves the screens as far as the finger has gone.
                         popEnterTransition = {
-                            if (isTabSwitch()) EnterTransition.None
+                            if (isTabJump()) EnterTransition.None
                             else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = dev.stow.android.ui.Motion.Standard)) { it / 4 }
                         },
                         popExitTransition = {
-                            if (isTabSwitch()) ExitTransition.None
+                            if (isTabJump()) ExitTransition.None
                             else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(PUSH_MS, easing = dev.stow.android.ui.Motion.Standard))
                         }) {
                     screen("home") {
                         HomeScreen(recommended, everything, groups, avatars, actions, todaySeconds = todaySeconds,
-                                   onReport = { nav.navigate("report") },
-                                   onSearch = { nav.navigate("search") }, onSettings = { nav.navigate("settings") },
+                                   onReport = { nav.push("report") },
+                                   onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                                    onRefresh = refresh, onNewGroup = { newGroup = true },
-                                   onEditGroup = { nav.navigate("group/$it") },
-                                   alarmMac = alarm?.takeIf { it.isRecent() && !standaloneMode }?.macName, onRemote = { nav.navigate("remote") },
+                                   onEditGroup = { nav.push("group/$it") },
+                                   alarmMac = alarm?.takeIf { it.isRecent() && !standaloneMode }?.macName, onRemote = { nav.push("remote") },
                                    update = update?.version?.takeIf { it != dismissedUpdate }, onUpdate = { showUpdate = true },
                                    onHideUpdate = { update?.let { repository.prefs.dismissUpdate(it.version) } },
                                    standalone = standaloneHome,
@@ -498,39 +517,40 @@ class MainActivity : ComponentActivity() {
                     }
                     screen("subscriptions") {
                         SubscriptionsScreen(subscriptionsFeed, subscribedChannels, actions,
-                                            onAllChannels = { nav.navigate(if (standaloneMode) "channels-manage" else "channels") },
-                                            onSearch = { nav.navigate("search") }, onSettings = { nav.navigate("settings") },
+                                            onAllChannels = { nav.push(if (standaloneMode) "channels-manage" else "channels") },
+                                            onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                                             onRefresh = refresh,
                                             emptyText = if (standaloneMode) {
                                                 if (followedIds.isEmpty()) "Follow channels to see their new videos here." else "No videos yet. Pull down to check your channels."
                                             } else "No videos yet. Pull down to ask the Mac for new ones.")
                     }
                     screen("groups") {
-                        dev.stow.android.ui.GroupsScreen(groups, groupActions, onOpen = { nav.navigate("group/$it") }, onBack = { nav.popBackStack() })
+                        dev.stow.android.ui.GroupsScreen(groups, groupActions, onOpen = { nav.push("group/$it") }, onBack = { nav.back() })
                     }
                     screen("group/{id}") { entry ->
                         val group = groups.firstOrNull { it.id == entry.arguments?.getString("id") }
                         dev.stow.android.ui.GroupScreen(group, knownChannels.map { dev.stow.android.data.GroupChannel(it.id, it.title) },
-                                                        avatars, groupActions, onBack = { nav.popBackStack() })
+                                                        avatars, groupActions, onBack = { nav.back() })
                     }
                     screen("downloads") {
                         DownloadsScreen(
                             all = downloads, channels = channels, playlists = playlists, byId = itemsById,
                             sort = sort, groupByChannel = group, storageText = storage, actions = actions,
                             onSort = repository.prefs::setDownloadSort, onGroup = repository.prefs::setGroupByChannel,
-                            onOpenPlaylist = { nav.navigate("playlist/$it") },
+                            onOpenPlaylist = { nav.push("playlist/$it") },
                             onNewPlaylist = { repository.createPlaylist(it); notify("Created “$it”") },
-                            onSearch = { nav.navigate("search") }, onSettings = { nav.navigate("settings") },
+                            onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                             onDeleteMany = { items ->
                                 if (items.any { it.id == current }) player.stop()
                                 items.forEach { repository.deleteDownload(it.id) }
                                 notify(if (items.size == 1) "Deleted from downloads" else "Deleted ${items.size} videos from downloads")
                             },
+                            backEnabled = !sheet.isExpanded,
                         )
                     }
                     screen("channels") {
                         val counts = everything.groupingBy { it.video.channelId }.eachCount()
-                        ChannelsScreen(subscribedChannels, counts, onOpen = { nav.navigate("channel/$it") }, onBack = { nav.popBackStack() })
+                        ChannelsScreen(subscribedChannels, counts, onOpen = { nav.push("channel/$it") }, onBack = { nav.back() })
                     }
                     screen("channel/{id}") { entry ->
                         val id = entry.arguments?.getString("id")
@@ -575,7 +595,7 @@ class MainActivity : ComponentActivity() {
                         ChannelScreen(channel, title, videos, actions.copy(play = { item -> play(videos, item) }),
                                       groupNames = groups.filter { g -> g.channels.any { it.id == id } }.map { it.name },
                                       onGroups = { if (id != null) grouping = dev.stow.android.data.GroupChannel(id, title) },
-                                      onBack = { nav.popBackStack() },
+                                      onBack = { nav.back() },
                                       page = page, loading = loading, loadError = loadError, onRetry = { attempt++ },
                                       avatarUrl = avatar,
                                       follow = if (standaloneMode && id != null) dev.stow.android.ui.FollowState(
@@ -612,7 +632,7 @@ class MainActivity : ComponentActivity() {
                                 playlist?.let { repository.playlistStore.delete(it.id); notify("Deleted “${it.name}”") }
                                 nav.popBackStack()
                             },
-                            onBack = { nav.popBackStack() },
+                            onBack = { nav.back() },
                         )
                     }
                     screen("search") {
@@ -621,27 +641,28 @@ class MainActivity : ComponentActivity() {
                                      onSearch = { query, filters -> withContext(Dispatchers.IO) { repository.searchYouTube(query, filters) } },
                                      onRemoveRecent = repository.prefs::removeRecentSearch,
                                      onPlay = { list, item -> play(list, item) },
-                                     onBack = { nav.popBackStack() })
+                                     onBack = { nav.back() })
                     }
                     screen("settings") {
-                        SettingsScreen(repository, updater, wifiOnly, onReport = { nav.navigate("report") },
-                                       onRemote = { nav.navigate("remote") }, onGroups = { nav.navigate("groups") },
-                                       onUpdate = { showUpdate = true }, onBack = { nav.popBackStack() },
-                                       onSignIn = { nav.navigate("account-signin") }, onManageChannels = { nav.navigate("channels-manage") },
-                                       onImport = { nav.navigate("import") }, notify = ::notify)
+                        SettingsScreen(repository, updater, wifiOnly, onReport = { nav.push("report") },
+                                       onRemote = { nav.push("remote") }, onGroups = { nav.push("groups") },
+                                       onUpdate = { showUpdate = true }, onBack = { nav.back() },
+                                       onSignIn = { nav.push("account-signin") }, onManageChannels = { nav.push("channels-manage") },
+                                       onImport = { nav.push("import") }, notify = ::notify,
+                                       onAutoDownloads = { nav.push("auto-downloads") })
                     }
                     screen("account-signin") {
                         dev.stow.android.ui.SignInScreen(engine, onImportFile = { cookiesImport?.start?.invoke() },
                                                          onDone = { message -> notify(message); nav.popBackStack() },
-                                                         onCancel = { nav.popBackStack() })
+                                                         onCancel = { nav.back() })
                     }
                     screen("channels-manage") {
                         val errors = checkStatus.channelErrors
                         dev.stow.android.ui.ManageChannelsScreen(
                             channels, errors, signedIn = account.state == dev.stow.android.standalone.AccountState.SIGNED_IN,
-                            onOpen = { nav.navigate("channel/$it") }, onMove = engine::moveChannel, onRemove = repository::unfollow,
-                            onGroups = { grouping = it }, onAdd = { addingChannel = true }, onImport = { nav.navigate("import") },
-                            onBack = { nav.popBackStack() })
+                            onOpen = { nav.push("channel/$it") }, onMove = engine::moveChannel, onRemove = repository::unfollow,
+                            onGroups = { grouping = it }, onAdd = { addingChannel = true }, onImport = { nav.push("import") },
+                            onBack = { nav.back() })
                     }
                     screen("import") {
                         dev.stow.android.ui.ImportChannelsScreen(
@@ -651,9 +672,15 @@ class MainActivity : ComponentActivity() {
                                 notify(if (added == 1) "Added 1 channel" else "Added $added channels")
                                 nav.popBackStack()
                             },
-                            onSignIn = { nav.navigate("account-signin") }, onBack = { nav.popBackStack() })
+                            onSignIn = { nav.push("account-signin") }, onBack = { nav.back() })
                     }
-                    screen("remote") { RemoteScreen(remote, alarm?.macName, onBack = { nav.popBackStack() }) }
+                    screen("auto-downloads") {
+                        dev.stow.android.ui.AutoDownloadsScreen(
+                            channels = channels, on = autoDownloadChannels.keys, standalone = standaloneMode,
+                            onToggle = repository::setAutoDownload, onOpen = { nav.push("channel/$it") },
+                            onManageChannels = { nav.push("channels-manage") }, onBack = { nav.back() })
+                    }
+                    screen("remote") { RemoteScreen(remote, alarm?.macName, onBack = { nav.back() }) }
                     screen("you") {
                         val historyItems = remember(history) { history.map { it.first } }
                         val saved = downloads.filter { it.isPlayable }
@@ -666,23 +693,21 @@ class MainActivity : ComponentActivity() {
                             },
                             history = historyItems, playlists = playlists, byId = itemsById,
                             downloadsText = listOf(Format.count(saved.size, "video"), storage).filter { it.isNotEmpty() }.joinToString(" · "),
-                            channelsText = Format.count(subscribedChannels.size, "channel") + " followed",
+                            // With the Mac, the list also holds YouTube subscriptions the Mac doesn't follow.
+                            channelsText = if (standaloneMode) Format.count(channels.size, "channel") + " followed"
+                                           else Format.count(subscribedChannels.size, "channel"),
                             watchedToday = Format.minutes(todaySeconds) + " today",
                             actions = actions.copy(play = { item -> play(historyItems, item) }),
-                            onSearch = { nav.navigate("search") }, onSettings = { nav.navigate("settings") },
-                            onSignIn = { nav.navigate("account-signin") }, onHistory = { nav.navigate("history") },
+                            onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
+                            onSignIn = { nav.push("account-signin") }, onHistory = { nav.push("history") },
                             onRemoveFromHistory = { item -> repository.removeFromHistory(item.id); notify("Removed from history") },
-                            onOpenPlaylist = { nav.navigate("playlist/$it") },
+                            onOpenPlaylist = { nav.push("playlist/$it") },
                             onNewPlaylist = { repository.createPlaylist(it); notify("Created “$it”") },
                             onDownloads = {
-                                nav.navigate("downloads") {
-                                    popUpTo("home") { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                                tabSwitchEntry = nav.selectTab("downloads", toRoot = true)?.id
                             },
-                            onChannels = { nav.navigate(if (standaloneMode) "channels-manage" else "channels") },
-                            onReport = { nav.navigate("report") },
+                            onChannels = { nav.push(if (standaloneMode) "channels-manage" else "channels") },
+                            onReport = { nav.push("report") },
                         )
                     }
                     screen("history") {
@@ -691,12 +716,12 @@ class MainActivity : ComponentActivity() {
                             history, actions.copy(play = { item -> play(historyItems, item) }),
                             onRemove = { item -> repository.removeFromHistory(item.id); notify("Removed from history") },
                             onClear = { repository.clearHistory(); notify("History cleared") },
-                            onBack = { nav.popBackStack() })
+                            onBack = { nav.back() })
                     }
                     screen("report") {
                         val week = remember(statsVersion) { repository.stats.week() }
                         val lastWeek = remember(statsVersion) { repository.stats.week(java.time.LocalDate.now().minusDays(7)) }
-                        ReportScreen(week, lastWeek, channels, onBack = { nav.popBackStack() })
+                        ReportScreen(week, lastWeek, channels, onBack = { nav.back() })
                     }
                 }
             }
@@ -714,7 +739,9 @@ class MainActivity : ComponentActivity() {
                     // The tabs sink out of view as the watch page grows over them, and rise as it shrinks.
                     // A layer translation, so the measured height (where the mini player sits) stays put.
                     Box(Modifier.onSizeChanged { bottomBarHeight = with(density) { it.height.toDp() } }
-                            .graphicsLayer { translationY = sheet.progress.value * size.height }) { BottomBar(tabs, route, nav) }
+                            .graphicsLayer { translationY = sheet.progress.value * size.height }) {
+                        BottomBar(tabs, route, ownerTab) { tab -> tabSwitchEntry = nav.selectTab(tab)?.id }
+                    }
                 }
             }
         }
@@ -729,7 +756,7 @@ class MainActivity : ComponentActivity() {
                     // Up next: jump within the same queue.
                     play = { next -> player.play(queue.mapNotNull { itemsById[it] }, next) },
                     // Opening a channel from the watch page shrinks the player, like YouTube.
-                    openChannel = { id -> if (id.isNotEmpty()) { sheet.collapse(); nav.navigate("channel/$id") } },
+                    openChannel = { id -> if (id.isNotEmpty()) { sheet.collapse(); nav.push("channel/$id") } },
                 ),
                 sheet = sheet, bottomInset = bottomBarHeight,
                 loadComments = { video, fresh -> repository.comments(video, fresh) },
@@ -766,7 +793,7 @@ class MainActivity : ComponentActivity() {
             dev.stow.android.ui.NameDialog("New group", "", onDismiss = { newGroup = false }) { name ->
                 newGroup = false
                 val group = repository.createGroup(name)
-                nav.navigate("group/${group.id}")
+                nav.push("group/${group.id}")
             }
         }
         sizing?.let { item ->
@@ -838,18 +865,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** How long a pushed screen takes to slide in. */
         private const val PUSH_MS = dev.stow.android.ui.Motion.LONG
-        private val TAB_ROUTES = setOf("home", "subscriptions", "downloads")
-
-        /** Between two tabs (not into or out of a pushed screen): YouTube switches those at once. */
-        private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch() =
-            initialState.destination.route in TAB_ROUTES && targetState.destination.route in TAB_ROUTES
-
-        /**
-         * Going forward to a tab only happens from the tab bar, and that's instant even from a pushed
-         * screen (Settings, a channel), as in YouTube; going back to a tab still slides.
-         */
-        private fun AnimatedContentTransitionScope<NavBackStackEntry>.isToTab() =
-            targetState.destination.route in TAB_ROUTES
 
         /**
          * A screen in the app's navigation, on its own background: pushed screens slide over the
@@ -876,7 +891,7 @@ class MainActivity : ComponentActivity() {
     private data class Tab(val route: String, val label: String, val selected: ImageVector, val unselected: ImageVector)
 
     @Composable
-    private fun BottomBar(tabs: List<Tab>, route: String?, nav: NavHostController) {
+    private fun BottomBar(tabs: List<Tab>, route: String?, ownerTab: String, onSelect: (String) -> Unit) {
         // A floating capsule, as in iOS: filled symbols, the selected tab in the accent on a soft highlight.
         // Follows the screen sliding in, rather than switching colour the moment it starts.
         val behind by animateColorAsState(if (route in setOf("settings", "groups", "group/{id}")) Stow.colors.groupedBackground else Stow.colors.background,
@@ -889,7 +904,8 @@ class MainActivity : ComponentActivity() {
                     .border(0.5.dp, Stow.colors.divider.copy(alpha = 0.6f), RoundedCornerShape(31.dp))
                     .padding(4.dp)) {
                 tabs.forEach { tab ->
-                    val selected = route == tab.route
+                    // The tab whose stack is showing stays lit on the screens pushed over it.
+                    val selected = ownerTab == tab.route
                     // The highlight and colour move to the new tab quickly; the screen itself switches at once.
                     val tint by animateColorAsState(if (selected) Stow.colors.accent else Stow.colors.text,
                                                     tween(dev.stow.android.ui.Motion.SHORT), label = "tab")
@@ -898,13 +914,7 @@ class MainActivity : ComponentActivity() {
                     Column(
                         Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(27.dp))
                             .drawBehind { drawRect(highlight) }
-                            .selectable(selected, role = androidx.compose.ui.semantics.Role.Tab) {
-                                nav.navigate(tab.route) {
-                                    popUpTo("home") { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            .selectable(selected, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(tab.route) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {

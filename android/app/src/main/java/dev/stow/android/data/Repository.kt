@@ -455,6 +455,8 @@ class Repository(private val context: Context) {
 
     fun unfollow(id: String) {
         standalone.unfollow(id)?.let { _messages.tryEmit("Removed $it") }
+        // Following it again later starts afresh, rather than downloading what came out meanwhile.
+        prefs.setAutoDownload(id, false)
     }
 
     fun item(id: String): VideoItem? = items.value[id]

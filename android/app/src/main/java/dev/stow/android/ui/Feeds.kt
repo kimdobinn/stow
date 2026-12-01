@@ -689,10 +689,12 @@ fun SearchScreen(
         }
     }
 
+    // The keyboard comes up when Search opens, not each time it shows again (another tab, a screen over it).
+    var focusedOnce by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val last = submitted
         when {
-            last == null -> focus.requestFocus()
+            last == null -> if (!focusedOnce) { focusedOnce = true; focus.requestFocus() }
             // Back after the app was closed: the results are gone, so search again (with the same chips).
             resultIds.none { it in itemsById } && !loading -> search(last, filters)
         }

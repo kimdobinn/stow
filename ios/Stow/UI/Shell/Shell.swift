@@ -34,6 +34,8 @@ enum Route: Hashable {
     case channelsManage
     /// Standalone: pick channels from the account's YouTube subscriptions.
     case importChannels
+    /// Settings › Downloads › "Download new videos automatically": a switch per followed channel.
+    case autoDownloads
 }
 
 /// What to play: a video and the list it plays within (the rest is up next).
@@ -62,6 +64,10 @@ final class Shell {
     var subscriptionsPath: [Route] = []
     var downloadsPath: [Route] = []
     var youPath: [Route] = []
+    /// Counts the times the Downloads list should drop a selection under way: its tab tapped again,
+    /// left for another tab, or reset. A counter rather than a flag, so the screen sees each one
+    /// (with `onChange`) even if it was off screen when it happened.
+    private(set) var downloadsReset = 0
 
     /// What the player was asked to play (it plays within the queue from there); nil when the
     /// player is closed. Setting it plays; setting nil closes the player.
@@ -119,14 +125,37 @@ final class Shell {
     /// Tapping the tab you're on goes back to its first screen.
     func select(_ newTab: AppTab) {
         if newTab == tab {
-            switch tab {
-            case .home: homePath = []
-            case .subscriptions: subscriptionsPath = []
-            case .downloads: downloadsPath = []
-            case .you: youPath = []
-            }
+            popToRoot(newTab)
+        } else if tab == .downloads {
+            downloadsReset += 1
         }
         tab = newTab
+    }
+
+    /// Goes to a tab's first screen from elsewhere (You › "Your downloads"), whatever was left
+    /// pushed on it.
+    func selectRoot(_ newTab: AppTab) {
+        popToRoot(newTab)
+        select(newTab)
+    }
+
+    /// Back to Home with every tab at its first screen: after the mode changes or the phone is
+    /// unpaired, screens left on the stacks (a channel of the old Mac, standalone's channel list)
+    /// no longer belong.
+    func resetNavigation() {
+        for each in [AppTab.home, .subscriptions, .downloads, .you] { popToRoot(each) }
+        tab = .home
+    }
+
+    private func popToRoot(_ tab: AppTab) {
+        switch tab {
+        case .home: homePath = []
+        case .subscriptions: subscriptionsPath = []
+        case .downloads:
+            downloadsPath = []
+            downloadsReset += 1
+        case .you: youPath = []
+        }
     }
 
     /// Opens a channel's page; from the watch page, it shrinks into the mini player first, like YouTube.
@@ -217,11 +246,11 @@ final class Shell {
         }
     }
 
-    /// Standalone: unfollows (downloads stay).
+    /// Standalone: unfollows (downloads stay; its automatic downloads stop).
     func unfollow(_ channelId: String) {
         guard let standalone = repository.standalone else { return }
         let title = standalone.channels.first { $0.id == channelId }?.title ?? repository.channelTitle(channelId)
-        standalone.unfollow(channelId)
+        repository.unfollow(channelId)
         notify("Removed \(title)")
     }
 

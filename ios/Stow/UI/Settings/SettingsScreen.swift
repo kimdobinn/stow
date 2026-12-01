@@ -79,6 +79,21 @@ struct SettingsScreen: View {
                     }
                 }
                 .id("downloads")
+                let autoCount = repository.autoDownloadingChannels.count
+                NavigationLink(value: Route.autoDownloads) {
+                    // The value kept beside the title (LabeledContent puts it on a line of its own
+                    // under a title this long), as on "Delete watched downloads after".
+                    HStack(spacing: 8) {
+                        SettingLabel("Download new videos automatically", "From the channels you pick",
+                                     icon: "arrow.down.circle.fill", color: .teal)
+                        Spacer(minLength: 0)
+                        Text(autoCount == 0 ? "Off" : "\(autoCount)")
+                            .foregroundStyle(colors.secondaryText)
+                            .fixedSize()
+                    }
+                }
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
+                .accessibilityValue(autoCount == 0 ? "Off" : Format.count(autoCount, "channel"))
                 LabeledContent {
                     Text(storage.map(Format.bytes) ?? "…")
                 } label: {
@@ -123,7 +138,7 @@ struct SettingsScreen: View {
             } footer: {
                 Text((repository.mode == .standalone ? "Videos download when you tap the download button"
                       : "Videos download when you tap the download button, here or with Send to Phone on the Mac,")
-                     + " and from channels set to download new videos automatically (on the channel's page)."
+                     + " and by themselves from the channels picked under Download new videos automatically."
                      + (prefs.deleteWatchedAfter == .never ? ""
                         : " Watched downloads go \(prefs.deleteWatchedAfter.label) after you last watched them, checked when Stow opens and in the background."))
             }

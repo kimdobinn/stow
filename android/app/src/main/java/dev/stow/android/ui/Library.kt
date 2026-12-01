@@ -91,6 +91,8 @@ fun DownloadsScreen(
     actions: VideoActions, onSort: (DownloadSort) -> Unit, onGroup: (Boolean) -> Unit,
     onOpenPlaylist: (String) -> Unit, onNewPlaylist: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit,
     onDeleteMany: (List<VideoItem>) -> Unit,
+    /** False while the watch page is open over the list. */
+    backEnabled: Boolean = true,
 ) {
     var filter by rememberSaveable { mutableStateOf(WatchFilter.ALL) }
     // Picking downloads to delete: a long press on one starts it.
@@ -116,7 +118,8 @@ fun DownloadsScreen(
     }
     fun selection(item: VideoItem) = RowSelection(selecting, item.id in picked) { toggle(listOf(item.id), item.id !in picked) }
     fun stopSelecting() { selecting = false; picked = emptyList() }
-    androidx.activity.compose.BackHandler(enabled = selecting) { stopSelecting() }
+    // Not while the watch page is open over the list: back closes that first.
+    androidx.activity.compose.BackHandler(enabled = selecting && backEnabled) { stopSelecting() }
 
     Column(Modifier.fillMaxSize()) {
         // Starting to pick crossfades the title into the selection bar (and back).

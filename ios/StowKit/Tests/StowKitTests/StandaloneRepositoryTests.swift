@@ -303,6 +303,26 @@ import Testing
         #expect(setup.server.firebaseRequests.isEmpty)
     }
 
+    @Test func unfollowingStopsTheChannelsAutomaticDownloads() async throws {
+        let setup = try Self.make()
+        let repository = setup.repository
+        repository.chooseStandalone()
+        let engine = try #require(repository.standalone)
+        engine.follow(ChannelInfo(id: Self.channelId, title: "Test", handle: "@t", avatarURL: "https://a"))
+        #expect(repository.autoDownloadingChannels.isEmpty)
+        repository.setAutoDownload(Self.channelId, true)
+        #expect(repository.autoDownloadingChannels.map(\.id) == [Self.channelId])
+        // A setting for a channel not followed isn't counted.
+        repository.setAutoDownload("UCnotfollowed000000000001", true)
+        #expect(repository.autoDownloadingChannels.map(\.id) == [Self.channelId])
+        repository.unfollow(Self.channelId)
+        #expect(repository.followedIds.isEmpty)
+        #expect(!repository.isAutoDownloading(Self.channelId))
+        #expect(repository.autoDownloadingChannels.isEmpty)
+        #expect(repository.isAutoDownloading("UCnotfollowed000000000001"))
+        #expect(setup.server.firebaseRequests.isEmpty)
+    }
+
     @Test func downloadsNeverAskTheMac() async throws {
         let setup = try Self.make()
         let repository = setup.repository

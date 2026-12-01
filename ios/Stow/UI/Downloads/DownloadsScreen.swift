@@ -23,6 +23,10 @@ struct DownloadsScreen: View {
             .sorted { ($0.local?.updatedAt ?? .distantPast) > ($1.local?.updatedAt ?? .distantPast) }
         let playable = all.filter(\.isPlayable)
         let downloaded = Feeds.sorted(Feeds.filtered(playable, by: filter), by: repository.prefs.downloadSort)
+        let groups = repository.prefs.groupByChannel ? Self.byChannel(downloaded) : nil
+        // Up next is the list as it shows: this filter, this order, channel by channel when grouped.
+        let shown = groups?.flatMap(\.items) ?? downloaded
+        let actions = shell.actions.playing { shell.play(shown, start: $0) }
         List {
             if !selecting {
                 if let banner = DownloadText.banner(hold, waiting: downloading.filter(\.isDownloading).count) {
@@ -53,13 +57,13 @@ struct DownloadsScreen: View {
             if downloaded.isEmpty {
                 EmptyState(playable.isEmpty ? "No downloads yet. Tap the arrow on any video to download it."
                                             : "Nothing matches this filter.").plainRow()
-            } else if repository.prefs.groupByChannel {
-                ForEach(byChannel(downloaded), id: \.channelId) { group in
+            } else if let groups {
+                ForEach(groups, id: \.channelId) { group in
                     channelHeader(group.channelId, group.items).plainRow()
-                    ForEach(group.items) { item in row(item, showChannel: false) }
+                    ForEach(group.items) { item in row(item, showChannel: false, actions: actions) }
                 }
             } else {
-                ForEach(downloaded) { item in row(item, showChannel: true) }
+                ForEach(downloaded) { item in row(item, showChannel: true, actions: actions) }
             }
             footer.plainRow()
         }
@@ -73,7 +77,8 @@ struct DownloadsScreen: View {
         .background(colors.background)
         .environment(\.defaultMinListRowHeight, 0)
         .navigationTitle(selecting ? (picked.isEmpty ? "Select videos" : "\(picked.count) selected") : "Downloads")
-        .navigationBarTitleDisplayMode(selecting ? .inline : .automatic)
+        // One display mode either way: switching it made the bar jump as Select came and went.
+        .navigationBarTitleDisplayMode(.automatic)
         .toolbar {
             if selecting {
                 selectionToolbar(downloaded)
@@ -86,13 +91,15 @@ struct DownloadsScreen: View {
                 }
             }
         }
-        .task(id: "\(playable.count)/\(downloading.count)/\(downloading.first?.local?.progress ?? 0 / 10)") {
+        .task(id: "\(playable.count)/\(downloading.count)/\((downloading.first?.local?.progress ?? 0) / 10)") {
             storage = await repository.storageUsed()
         }
         .onChange(of: playable.map(\.id)) { _, ids in
             picked.formIntersection(ids)
             if ids.isEmpty { selecting = false }
         }
+        // Tapping Downloads again, or going to another tab, ends a selection under way.
+        .onChange(of: shell.downloadsReset) { if selecting { stopSelecting() } }
         .confirmationDialog(deleteTitle(playable), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deletePicked(playable) }
         } message: {
@@ -106,8 +113,8 @@ struct DownloadsScreen: View {
 
     // MARK: - Rows
 
-    private func row(_ item: VideoItem, showChannel: Bool) -> some View {
-        VideoRow(item: item, actions: shell.actions, showChannel: showChannel,
+    private func row(_ item: VideoItem, showChannel: Bool, actions: VideoActions) -> some View {
+        VideoRow(item: item, actions: actions, showChannel: showChannel,
                  selection: RowSelection(active: selecting, selected: picked.contains(item.id)) { toggle([item.id]) })
             .plainRow()
             .swipeActions(edge: .trailing) {
@@ -260,7 +267,8 @@ struct DownloadsScreen: View {
         stopSelecting()
     }
 
-    private func byChannel(_ items: [VideoItem]) -> [(channelId: String, items: [VideoItem])] {
+    /// Channels A to Z, each with its downloads in the list's order.
+    static func byChannel(_ items: [VideoItem]) -> [(channelId: String, items: [VideoItem])] {
         Dictionary(grouping: items, by: \.video.channelId)
             .map { (channelId: $0.key, items: $0.value) }
             .sorted { $0.items[0].video.channelTitle.localizedCaseInsensitiveCompare($1.items[0].video.channelTitle) == .orderedAscending }

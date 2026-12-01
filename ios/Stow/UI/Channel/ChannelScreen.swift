@@ -139,7 +139,11 @@ struct ChannelScreen: View {
                                systemImage: groupNames.isEmpty ? "plus" : "checkmark") {
                         shell.grouping = GroupChannel(id: channelId, title: title)
                     }
-                    autoDownloadButton(title: title)
+                    // Followed channels only, as in Settings: their checks are what bring new uploads
+                    // in. One left on from before still shows, to turn it off.
+                    if channel != nil || repository.isAutoDownloading(channelId) {
+                        autoDownloadButton(title: title)
+                    }
                 }
                 .padding(.top, 6)
             }

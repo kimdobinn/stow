@@ -568,7 +568,7 @@ fun ChipRow(content: @Composable () -> Unit) {
 
 /** An iOS-style switch: green when on. */
 @Composable
-fun StowSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+fun StowSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
     androidx.compose.material3.Switch(
         checked = checked, onCheckedChange = onChange,
         colors = androidx.compose.material3.SwitchDefaults.colors(

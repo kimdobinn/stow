@@ -1126,6 +1126,20 @@ public final class Repository {
         prefs.setAutoDownload(channelId, on)
     }
 
+    /// The followed channels (the Mac's, or the phone's own) set to download new videos
+    /// automatically, in their order: what Settings counts. A channel no longer followed isn't
+    /// among them even while its setting lingers (one the Mac stopped following).
+    public var autoDownloadingChannels: [Channel] { channels.filter { isAutoDownloading($0.id) } }
+
+    /// Standalone: stops following a channel; its downloads stay. Its automatic downloads stop
+    /// too: Settings lists only followed channels, so one left on would keep downloading out of
+    /// sight, and following it again later starts afresh rather than from the old date.
+    public func unfollow(_ channelId: String) {
+        guard mode == .standalone, let standalone else { return }
+        standalone.unfollow(channelId)
+        setAutoDownload(channelId, false)
+    }
+
     /// New videos from channels set to download automatically, as the checks bring them in (the
     /// Mac's polls, or the phone's own checks): queued like a tap on Download, so Wi-Fi only and
     /// the quality apply.

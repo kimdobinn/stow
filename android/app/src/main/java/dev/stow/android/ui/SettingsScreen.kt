@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -95,7 +96,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, onReport: () -> Unit, onRemote: () -> Unit, onGroups: () -> Unit,
                    onUpdate: () -> Unit, onBack: () -> Unit,
-                   onSignIn: () -> Unit = {}, onManageChannels: () -> Unit = {}, onImport: () -> Unit = {}, notify: (String) -> Unit = {}) {
+                   onSignIn: () -> Unit = {}, onManageChannels: () -> Unit = {}, onImport: () -> Unit = {}, notify: (String) -> Unit = {},
+                   onAutoDownloads: () -> Unit = {}) {
     val mode by repository.mode.collectAsStateWithLifecycle()
     val standaloneMode = mode == AppMode.STANDALONE
     var confirmStandalone by remember { mutableStateOf(false) }
@@ -111,6 +113,9 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     val cleanup by repository.prefs.watchedCleanup.collectAsStateWithLifecycle()
     var pickCleanup by remember { mutableStateOf(false) }
     val autoChannels by repository.prefs.autoDownloadChannels.collectAsStateWithLifecycle()
+    val followedChannels by repository.channels.collectAsStateWithLifecycle()
+    // Only channels still followed count (a Mac's channel list can change under the phone).
+    val autoCount = followedChannels.count { it.id in autoChannels }
     val streamQuality by repository.prefs.streamQuality.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,7 +161,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                     StowSwitch(grayscale, repository.prefs::setGrayscale)
                 }
             }
-            Section("Downloads", footer = downloadsFooter(standaloneMode, autoChannels.size)) {
+            Section("Downloads", footer = downloadsFooter(standaloneMode, autoCount)) {
                 SettingRow(Icons.Rounded.Wifi, Blue, "Download on Wi-Fi only", if (wifiOnly) "Waits for Wi-Fi" else "Also uses mobile data",
                            onClick = { repository.setWifiOnly(!wifiOnly) }) {
                     StowSwitch(wifiOnly, repository::setWifiOnly)
@@ -164,6 +169,9 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                 SettingRow(Icons.Rounded.HighQuality, Purple, "Quality",
                            if (quality == DownloadQuality.BEST) "Best available" else "Up to ${quality.label}",
                            onClick = { pickQuality = true }, chevron = true)
+                SettingRow(Icons.Rounded.DownloadForOffline, Green, "Download new videos automatically",
+                           if (autoCount == 0) "Off: pick channels whose new videos download by themselves" else "From ${Format.count(autoCount, "channel")}",
+                           onClick = onAutoDownloads, chevron = true)
                 SettingRow(Icons.Rounded.SdStorage, Gray, "Storage used", storage?.let(Format::bytes) ?: "…")
                 SettingRow(Icons.Rounded.AutoDelete, Orange, "Delete watched downloads after",
                            if (cleanup == WatchedCleanup.NEVER) "Never: they stay until you delete them" else "${cleanup.label} · videos stay in your lists",
@@ -389,8 +397,8 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
 /** What starts a download: your taps, the Mac's Send to Phone, and channels set to download by themselves. */
 private fun downloadsFooter(standalone: Boolean, autoChannels: Int): String {
     val taps = if (standalone) "Videos download when you tap the download button" else "Videos download when you tap the download button, here or with Send to Phone on the Mac"
-    return if (autoChannels == 0) "$taps, or by themselves from channels you set to (on the channel's page, ⋮)."
-    else "$taps. New videos from ${Format.count(autoChannels, "channel")} download by themselves (on the channel's page, ⋮)."
+    return if (autoChannels == 0) "$taps, or by themselves from channels you pick in Download new videos automatically."
+    else "$taps. New videos from ${Format.count(autoChannels, "channel")} download by themselves."
 }
 
 private val Purple = Color(0xFFAF52DE)
