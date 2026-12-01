@@ -251,7 +251,8 @@ fun PlayerScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     val uiScope = rememberCoroutineScope()
     val expanded = sheet.isExpanded
-    val comments = rememberComments(current?.video, loadComments)
+    val startedFrame by connection.firstFrame.collectAsStateCompat()
+    val comments = rememberComments(current?.video, ready = current != null && (current.isPlayable || startedFrame == current.id), loadComments)
     // Comments are put away with the watch page.
     LaunchedEffect(expanded) { if (!expanded) comments.open = false }
     val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE && expanded

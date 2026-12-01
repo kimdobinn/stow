@@ -194,11 +194,13 @@ private struct ToastHost: ViewModifier {
 /// The toolbar of a tab's first screen: search and settings, as on Android.
 struct TabToolbar: ToolbarContent {
     let shell: Shell
+    /// What Search does instead of searching YouTube (Downloads searches itself).
+    var search: (() -> Void)? = nil
     @Environment(\.stowColors) private var colors
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("Search", systemImage: "magnifyingglass") { shell.open(.search) }
+            Button("Search", systemImage: "magnifyingglass") { if let search { search() } else { shell.open(.search) } }
                 .tint(colors.text)
             Button("Settings", systemImage: "gearshape") { shell.open(.settings) }
                 .tint(colors.text)

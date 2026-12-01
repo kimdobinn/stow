@@ -145,19 +145,20 @@ final class TestClock {
 
     @Test func aFewPrefetchesAMinuteAtMost() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let limit = StreamCache.prefetchesPerMinute
         #expect(StreamCache.prefetchWait(starts: [], now: now) == 0)
-        let five = (1...5).map { now.addingTimeInterval(-Double($0)) }
-        #expect(StreamCache.prefetchWait(starts: five, now: now) == 0)
-        let six = five + [now.addingTimeInterval(-50)]
-        #expect(StreamCache.prefetchWait(starts: six, now: now) == 10)
+        let under = (1..<limit).map { now.addingTimeInterval(-Double($0)) }
+        #expect(StreamCache.prefetchWait(starts: under, now: now) == 0)
+        let full = under + [now.addingTimeInterval(-50)]
+        #expect(StreamCache.prefetchWait(starts: full, now: now) == 10)
         // Older than a minute: forgotten.
-        let old = five + [now.addingTimeInterval(-61)]
+        let old = under + [now.addingTimeInterval(-61)]
         #expect(StreamCache.prefetchWait(starts: old, now: now) == 0)
     }
 
     // MARK: What to prefetch
 
-    @Test func picksTheFirstTwoWhollyOnScreenThatWouldStream() {
+    @Test func picksTheFirstFewWhollyOnScreenThatWouldStream() {
         func item(_ id: String, live: String? = nil, downloaded: Bool = false) -> VideoItem {
             VideoItem(video: video(id, live: live),
                       sent: nil,
@@ -179,7 +180,7 @@ final class TestClock {
             "cut": CGRect(x: 0, y: 750, width: 400, height: 100),     // partly below
         ]
         let picked = StreamPrefetch.pick(places: places, viewport: viewport) { items[$0] }
-        #expect(picked.map(\.id) == ["first", "second"])
+        #expect(picked.map(\.id) == ["first", "second", "third"])
         #expect(StreamPrefetch.pick(places: places, viewport: .zero) { items[$0] }.isEmpty)
     }
 

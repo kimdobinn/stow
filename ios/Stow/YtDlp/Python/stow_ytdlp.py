@@ -419,9 +419,23 @@ def _op_mark_watched(call, request):
     return {'marked': True}
 
 
+# yt-dlp's ios_producer client (2026.11.23 and later): H.264 and AAC up to 1080p60, with HLS, no
+# JavaScript challenge to solve (JavaScriptCore runs without JIT here) and no wait. YouTube's usual
+# clients need the player's JavaScript run, and their links refuse to load for about 5 s on videos
+# with ads (kids' videos fall back to one of those). It takes no cookies, so members-only videos
+# use the usual clients.
+FAST_CLIENT = {'player_client': ['ios_producer'], 'skip': ['hls']}
+
+
+def _fast(request):
+    """Whether a call can use the fast client: no cookies, and no client asked for."""
+    return not request.get('cookies') and not request.get('player_client')
+
+
 def _op_comments(call, request):
     limits = request.get('limits') or COMMENT_LIMITS
     with _session(call, dict(request, youtube_args={
+        **({key: list(value) for key, value in FAST_CLIENT.items()} if _fast(request) else {}),
         **(request.get('youtube_args') or {}),
         'max_comments': [str(limit) for limit in limits],
         'comment_sort': ['top'],
@@ -434,22 +448,44 @@ def _op_comments(call, request):
 
 
 def _op_stream(call, request):
-    """Where AVPlayer can play the video from: the HLS master manifest, with progressive fallbacks."""
+    """Where AVPlayer can play the video from: the HLS master manifest, with progressive fallbacks.
+    The fast client first (see FAST_CLIENT), YouTube's usual clients if it finds nothing."""
+    if _fast(request):
+        errors = len(call.errors)
+        try:
+            # The manifest too: HLS is what AVPlayer starts from.
+            result = _stream(call, dict(request, player_client=FAST_CLIENT['player_client']))
+            if result['hls'] or result['video']:
+                return result
+        except Exception:
+            if call.is_cancelled():
+                raise
+        # The usual clients' errors are the ones that count.
+        del call.errors[errors:]
+    return _stream(call, request)
+
+
+def _stream(call, request):
     with _session(call, request) as ydl:
         raw = ydl.extract_info(_watch_url(request), download=False, process=False)
         formats = raw.get('formats') or []
-        hls = next((f['manifest_url'] for f in formats
-                    if str(f.get('protocol', '')).startswith('m3u8') and f.get('manifest_url')), None)
+        hls_format = next((f for f in formats
+                           if str(f.get('protocol', '')).startswith('m3u8') and f.get('manifest_url')), None)
+        hls = hls_format and hls_format['manifest_url']
         ydl.params['format_sort'] = [f'res:{MAX_HEIGHT}', 'fps', 'vcodec:h264', 'acodec:m4a']
-        _, pair = _select(ydl, raw, 'bv*[vcodec^=avc1][protocol^=http]+ba[ext=m4a][protocol^=http]')
-        _, single = _select(ydl, raw, 'b[vcodec^=avc1][acodec!=none][ext=mp4][protocol^=http]')
+        # With the manifest, AVPlayer never needs the file fallbacks: skip choosing them (each
+        # choice copies every format).
+        pair = single = None
+        if not hls:
+            _, pair = _select(ydl, raw, 'bv*[vcodec^=avc1][protocol^=http]+ba[ext=m4a][protocol^=http]')
+            _, single = _select(ydl, raw, 'b[vcodec^=avc1][acodec!=none][ext=mp4][protocol^=http]')
         # The best sound on its own, for "Listen only" (AAC: AVPlayer can't play Opus in WebM).
         _, sound = _select(ydl, raw, 'ba[ext=m4a][protocol^=http]/ba[acodec^=mp4a][protocol^=http]')
         video = audio = None
         if pair and len(pair) == 2:
             video, audio = pair
         progressive = single[0] if single else None
-        headers = (video or progressive or {}).get('http_headers') or {}
+        headers = (video or progressive or hls_format or {}).get('http_headers') or {}
         return {
             'id': raw.get('id'),
             'hls': hls,

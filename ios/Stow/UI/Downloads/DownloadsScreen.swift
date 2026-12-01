@@ -16,13 +16,18 @@ struct DownloadsScreen: View {
     @State private var confirmDelete = false
     @State private var namingPlaylist = false
     @State private var storage: Int64?
+    /// Searching the downloads: the list narrows as you type (never a YouTube search).
+    @State private var query = ""
+    @State private var searching = false
 
     var body: some View {
         let all = repository.downloadItems
-        let downloading = all.filter { $0.isDownloading || $0.state == .failed }
+        let matching = query.trimmingCharacters(in: .whitespaces).isEmpty ? all : all.filter { DownloadSearch.matches($0, query) }
+        let downloading = matching.filter { $0.isDownloading || $0.state == .failed }
             .sorted { ($0.local?.updatedAt ?? .distantPast) > ($1.local?.updatedAt ?? .distantPast) }
         let playable = all.filter(\.isPlayable)
-        let downloaded = Feeds.sorted(Feeds.filtered(playable, by: filter), by: repository.prefs.downloadSort)
+        let found = matching.filter(\.isPlayable)
+        let downloaded = Feeds.sorted(Feeds.filtered(found, by: filter), by: repository.prefs.downloadSort)
         let groups = repository.prefs.groupByChannel ? Self.byChannel(downloaded) : nil
         // Up next is the list as it shows: this filter, this order, channel by channel when grouped.
         let shown = groups?.flatMap(\.items) ?? downloaded
@@ -32,8 +37,10 @@ struct DownloadsScreen: View {
                 if let banner = DownloadText.banner(hold, waiting: downloading.filter(\.isDownloading).count) {
                     bannerRow(banner)
                 }
-                SectionHeader("Playlists").plainRow()
-                playlistsRow(playable: playable).plainRow()
+                if !searching {
+                    SectionHeader("Playlists").plainRow()
+                    playlistsRow(playable: playable).plainRow()
+                }
                 if !downloading.isEmpty {
                     SectionHeader("Downloading · \(downloading.count)").plainRow()
                     ForEach(downloading) { item in
@@ -47,7 +54,7 @@ struct DownloadsScreen: View {
                     }
                 }
             }
-            SectionHeader(text: "Downloaded · \(playable.count)") { sortMenu }.plainRow()
+            SectionHeader(text: "Downloaded · \(found.count)") { sortMenu }.plainRow()
             ChipRow {
                 ForEach(WatchFilter.allCases, id: \.self) { option in
                     Chip(label: option.label, selected: filter == option) { withoutAnimation { filter = option } }
@@ -56,7 +63,8 @@ struct DownloadsScreen: View {
             .plainRow()
             if downloaded.isEmpty {
                 EmptyState(playable.isEmpty ? "No downloads yet. Tap the arrow on any video to download it."
-                                            : "Nothing matches this filter.").plainRow()
+                           : found.isEmpty ? "No downloads match “\(query.trimmingCharacters(in: .whitespaces))”."
+                           : "Nothing matches this filter.").plainRow()
             } else if let groups {
                 ForEach(groups, id: \.channelId) { group in
                     channelHeader(group.channelId, group.items).plainRow()
@@ -79,11 +87,13 @@ struct DownloadsScreen: View {
         .navigationTitle(selecting ? (picked.isEmpty ? "Select videos" : "\(picked.count) selected") : "Downloads")
         // One display mode either way: switching it made the bar jump as Select came and went.
         .navigationBarTitleDisplayMode(.automatic)
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic),
+                    prompt: "Search downloads")
         .toolbar {
             if selecting {
                 selectionToolbar(downloaded)
             } else {
-                TabToolbar(shell: shell)
+                TabToolbar(shell: shell) { searching = true }
                 if !playable.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Select") { withAnimation(Motion.standard) { selecting = true } }.tint(colors.text)

@@ -1,5 +1,9 @@
 package dev.stow.android.ui
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -89,12 +93,16 @@ fun DownloadsScreen(
     all: List<VideoItem>, channels: List<Channel>, playlists: List<Playlist>, byId: Map<String, VideoItem>,
     sort: DownloadSort, groupByChannel: Boolean, storageText: String,
     actions: VideoActions, onSort: (DownloadSort) -> Unit, onGroup: (Boolean) -> Unit,
-    onOpenPlaylist: (String) -> Unit, onNewPlaylist: (String) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit,
+    onOpenPlaylist: (String) -> Unit, onNewPlaylist: (String) -> Unit, onSettings: () -> Unit,
     onDeleteMany: (List<VideoItem>) -> Unit,
     /** False while the watch page is open over the list. */
     backEnabled: Boolean = true,
 ) {
     var filter by rememberSaveable { mutableStateOf(WatchFilter.ALL) }
+    // Searching the downloads (null: not searching); the list narrows as you type.
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    val searching = query != null
+    fun shown(item: VideoItem) = query.let { it.isNullOrBlank() || dev.stow.android.data.DownloadSearch.matches(item, it) }
     // Picking downloads to delete: a long press on one starts it.
     var selecting by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -102,9 +110,9 @@ fun DownloadsScreen(
     var sortMenu by remember { mutableStateOf(false) }
     var newPlaylist by remember { mutableStateOf(false) }
     val avatars = LocalChannelAvatars.current
-    val downloading = all.filter { it.isDownloading || it.state == dev.stow.android.data.DownloadState.FAILED }
+    val downloading = all.filter { (it.isDownloading || it.state == dev.stow.android.data.DownloadState.FAILED) && shown(it) }
         .sortedByDescending { it.local?.updatedAt ?: 0 }
-    val downloaded = all.filter { it.isPlayable }.filter {
+    val downloaded = all.filter { it.isPlayable && shown(it) }.filter {
         when (filter) {
             WatchFilter.ALL -> true
             WatchFilter.UNWATCHED -> !it.watched
@@ -118,15 +126,18 @@ fun DownloadsScreen(
     }
     fun selection(item: VideoItem) = RowSelection(selecting, item.id in picked) { toggle(listOf(item.id), item.id !in picked) }
     fun stopSelecting() { selecting = false; picked = emptyList() }
-    // Not while the watch page is open over the list: back closes that first.
+    // Not while the watch page is open over the list: back closes that first. A selection made
+    // while searching ends before the search does.
+    androidx.activity.compose.BackHandler(enabled = searching && backEnabled) { query = null }
     androidx.activity.compose.BackHandler(enabled = selecting && backEnabled) { stopSelecting() }
 
     Column(Modifier.fillMaxSize()) {
         // Starting to pick crossfades the title into the selection bar (and back).
-        AnimatedContent(selecting, transitionSpec = {
+        val bar = when { selecting -> TitleBar.SELECTING; searching -> TitleBar.SEARCHING; else -> TitleBar.TITLE }
+        AnimatedContent(bar, transitionSpec = {
             fadeIn(tween(Motion.SHORT)) togetherWith fadeOut(tween(100)) using SizeTransform(clip = false)
-        }, label = "title") { picking ->
-            if (picking) {
+        }, label = "title") { shownBar ->
+            if (shownBar == TitleBar.SELECTING) {
                 SelectionBar(
                     count = pickedItems.size,
                     allPicked = downloaded.isNotEmpty() && downloaded.all { it.id in picked },
@@ -134,15 +145,17 @@ fun DownloadsScreen(
                     onDelete = { confirmDelete = true },
                     onClose = ::stopSelecting,
                 )
+            } else if (shownBar == TitleBar.SEARCHING) {
+                DownloadsSearchBar(query.orEmpty(), onQuery = { query = it }, onClose = { query = null })
             } else {
-                LargeTitleBar("Downloads", onSearch, onSettings)
+                LargeTitleBar("Downloads", onSearch = { query = "" }, onSettings = onSettings)
             }
         }
         // Every row has a key and moves: picking folds the playlists and downloading sections away,
         // a finished download slides from Downloading to Downloaded, deleted ones collapse.
         LazyColumn(Modifier.fillMaxSize()) {
-            if (!selecting) item(key = "playlists-header") { SectionHeader("Playlists", itemMotion()) }
-            if (!selecting) item(key = "playlists") {
+            if (!selecting && !searching) item(key = "playlists-header") { SectionHeader("Playlists", itemMotion()) }
+            if (!selecting && !searching) item(key = "playlists") {
                 LazyRow(itemMotion(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { NewPlaylistCard { newPlaylist = true } }
                     items(playlists, key = { it.id }) { playlist ->
@@ -155,7 +168,7 @@ fun DownloadsScreen(
                 items(downloading, key = { "d-" + it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
             }
             item(key = "downloaded-header") {
-                SectionHeader("Downloaded · ${all.count { it.isPlayable }}", itemMotion()) {
+                SectionHeader("Downloaded · ${if (query.isNullOrBlank()) all.count { it.isPlayable } else downloaded.size}", itemMotion()) {
                     Box {
                         TextButton(onClick = { sortMenu = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = Stow.colors.text, modifier = Modifier.size(18.dp))
@@ -184,7 +197,11 @@ fun DownloadsScreen(
                 Box(itemMotion()) { ChipRow { WatchFilter.entries.forEach { f -> Chip(f.label, filter == f, onClick = { filter = f }) } } }
             }
             if (downloaded.isEmpty()) {
-                item(key = "empty") { Box(itemMotion()) { EmptyState(if (all.any { it.isPlayable }) "Nothing matches this filter." else "No downloads yet. Tap any video to download it.") } }
+                item(key = "empty") { Box(itemMotion()) { EmptyState(when {
+                    !query.isNullOrBlank() -> "No downloads match “${query!!.trim()}”."
+                    all.any { it.isPlayable } -> "Nothing matches this filter."
+                    else -> "No downloads yet. Tap any video to download it."
+                }) } }
             } else if (groupByChannel) {
                 downloaded.groupBy { it.video.channelId }.entries
                     .sortedBy { (_, list) -> list.first().video.channelTitle.lowercase() }
@@ -391,3 +408,38 @@ fun SaveToPlaylistSheet(
     if (creating) NameDialog("New playlist", "", onDismiss = { creating = false }) { onCreate(it); creating = false }
 }
 
+
+private enum class TitleBar { TITLE, SEARCHING, SELECTING }
+
+/** Replaces the title while searching the downloads: back, the field (focused when it opens), clear. */
+@Composable
+private fun DownloadsSearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // Only when the search opens, not each time the tab shows again.
+    var focusedOnce by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (!focusedOnce) { focusedOnce = true; focus.requestFocus() } }
+    Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search", tint = Stow.colors.text) }
+        Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Stow.colors.chip).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.text.BasicTextField(
+                value = query, onValueChange = onQuery, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = Stow.colors.text),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Stow.colors.text),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
+                modifier = Modifier.weight(1f).focusRequester(focus).padding(vertical = 10.dp),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) Text("Search downloads", color = Stow.colors.secondaryText, fontSize = 16.sp)
+                    inner()
+                },
+            )
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQuery(""); focus.requestFocus(); keyboard?.show() }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
+                }
+            } else Spacer(Modifier.height(36.dp))
+        }
+    }
+}

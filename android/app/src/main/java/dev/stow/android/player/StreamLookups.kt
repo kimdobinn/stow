@@ -102,8 +102,9 @@ class StreamLookups(private val context: Context, private val repository: Reposi
     }
 
     companion object {
-        private const val MAX_PENDING = 2
-        private const val MAX_PER_MINUTE = 6
+        // The fast client makes a lookup cheap enough to look a little further ahead.
+        private const val MAX_PENDING = 3
+        private const val MAX_PER_MINUTE = 10
         private val NOT_PREFETCHED = setOf("is_live", "is_upcoming", "post_live", "live", "upcoming")
     }
 }

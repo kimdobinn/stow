@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import kotlinx.coroutines.flow.first
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -110,12 +111,22 @@ class CommentsHolder internal constructor() {
     internal fun refresh() { attempt++ }
 }
 
-/** The comments for `video` (null while nothing plays), loaded when it opens (saved comments at once). */
+/**
+ * The comments for `video` (null while nothing plays), loaded once `ready` (the video is playing:
+ * the lookup and the first seconds of the stream go first), after a few seconds anyway, or at once
+ * when the panel opens. Saved comments show at once.
+ */
 @Composable
-fun rememberComments(video: Video?, load: suspend (Video, Boolean) -> CommentsPage): CommentsHolder {
+fun rememberComments(video: Video?, ready: Boolean, load: suspend (Video, Boolean) -> CommentsPage): CommentsHolder {
     val holder = remember(video?.id) { CommentsHolder() }
+    val isReady by androidx.compose.runtime.rememberUpdatedState(ready)
     LaunchedEffect(holder, holder.attempt) {
         if (video == null) return@LaunchedEffect
+        if (holder.attempt == 0) {
+            kotlinx.coroutines.withTimeoutOrNull(COMMENTS_WAIT_MS) {
+                androidx.compose.runtime.snapshotFlow { isReady || holder.open }.first { it }
+            }
+        }
         val had = holder.state is CommentsState.Loaded
         if (had) holder.refreshing = true else holder.state = CommentsState.Loading
         val result = runCatching { load(video, holder.attempt > 0) }
@@ -358,3 +369,6 @@ private fun CommentRow(comment: Comment, avatar: Int, onOpenChannel: (String) ->
 }
 
 private fun Modifier.clip12() = clip(RoundedCornerShape(12.dp))
+
+/** How long the comments wait for the video to start before loading anyway. */
+private const val COMMENTS_WAIT_MS = 5_000L

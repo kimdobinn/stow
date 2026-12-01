@@ -7,8 +7,12 @@ struct CommentsCard: View {
     let video: Video
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
+    @Environment(PlaybackController.self) private var playback
     @Environment(\.stowColors) private var colors
     @State private var state: LoadState = .loading
+    /// The video has started (or a few seconds went by): the lookup and the first seconds of the
+    /// stream go before the comments, which would compete with them for Python and the network.
+    @State private var started = false
     @State private var attempt = 0
     @State private var open = false
 
@@ -59,7 +63,15 @@ struct CommentsCard: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .task(id: "\(video.id)/\(attempt)") {
+        .task(id: video.id) {
+            if !playback.isStreaming || playback.hasFirstFrame || playback.error != nil { started = true; return }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { started = true }
+        }
+        // Started, or the comments opened before then: load them now.
+        .onChange(of: playback.hasFirstFrame || playback.error != nil || open) { _, now in if now { started = true } }
+        .task(id: "\(video.id)/\(attempt)/\(started)") {
+            guard started || attempt > 0 else { return }
             state = .loading
             do {
                 let page = try await repository.comments(video, fresh: attempt > 0)

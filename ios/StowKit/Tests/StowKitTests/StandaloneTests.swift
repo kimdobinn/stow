@@ -736,3 +736,28 @@ import Testing
         #expect(state.access("x") == .nowPublic)
     }
 }
+
+/// Search within Downloads: every word, in the title or the channel, as you type.
+@Suite struct DownloadSearchTests {
+    private func item(_ title: String, _ channel: String) -> VideoItem {
+        VideoItem(video: Video(id: "v", channelId: "UC1", channelTitle: channel, title: title, publishedAt: nil, thumbnailURL: nil, isMembersOnly: false),
+                  sent: nil, local: nil, watchedOnMac: false)
+    }
+
+    @Test func everyWordInTheTitleOrChannel() {
+        let video = item("Lofi Beats to Study", "Chill Café")
+        #expect(DownloadSearch.matches(video, "lofi"))
+        #expect(DownloadSearch.matches(video, "STUDY beats"))
+        #expect(DownloadSearch.matches(video, "lofi cafe"))
+        #expect(DownloadSearch.matches(video, "  "))
+        #expect(!DownloadSearch.matches(video, "lofi jazz"))
+    }
+
+    @Test func koreanMatchesWhileASyllableIsStillBeingTyped() {
+        let video = item("안녕하세요 브이로그", "여행 채널")
+        #expect(DownloadSearch.matches(video, "안녕"))
+        #expect(DownloadSearch.matches(video, "안녀"))
+        #expect(DownloadSearch.matches(video, "여행"))
+        #expect(!DownloadSearch.matches(video, "안녕히"))
+    }
+}

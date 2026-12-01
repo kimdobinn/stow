@@ -126,7 +126,21 @@ object YtDlp {
      * Looks up everything needed to stream a video (see [StreamInfo]): one lookup serves every
      * quality. yt-dlp's own pick (the best up to 1080p, H.264 first) is the fallback.
      */
-    suspend fun stream(context: Context, video: Video, cookies: File?): StreamInfo = withContext(Dispatchers.IO) {
+    suspend fun stream(context: Context, video: Video, cookies: File?): StreamInfo {
+        // The fast client first: it takes no cookies (members-only videos) and doesn't do live.
+        if (cookies == null && video.liveStatus !in LIVE) {
+            try {
+                return streamOnce(context, video, null, FAST_CLIENT).also { require(it.videos.isNotEmpty() && it.audioUrl != null) { "no separate streams" } }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StowStream", "${video.id}: the fast lookup failed, trying YouTube's usual clients: ${e.message}")
+            }
+        }
+        return streamOnce(context, video, cookies, null)
+    }
+
+    private suspend fun streamOnce(context: Context, video: Video, cookies: File?, extractorArgs: String?): StreamInfo = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         ensureReady(context)
         val request = YoutubeDLRequest(video.watchUrl).apply {
@@ -135,10 +149,11 @@ object YtDlp {
             addOption("-S", STREAM_SORT)
             addOption("-f", "bv*+ba/b")
             addOption("--no-playlist")
+            if (extractorArgs != null) addOption("--extractor-args", extractorArgs)
             if (cookies != null) addOption("--cookies", cookies.absolutePath)
         }
         val response = YoutubeDL.getInstance().execute(request, "stream-${video.id}-$started")
-        Log.i("StowStream", "${video.id} looked up in ${System.currentTimeMillis() - started} ms")
+        Log.i("StowStream", "${video.id} looked up in ${System.currentTimeMillis() - started} ms${if (extractorArgs != null) " (fast)" else ""}")
         if (response.exitCode != 0) error(summary(response.err))
         StreamInfo.parse(org.json.JSONObject(response.out.lineSequence().first { it.trimStart().startsWith("{") }))
     }
@@ -235,6 +250,16 @@ object YtDlp {
     /** yt-dlp's max_comments: in all, top-level, replies in all, replies per thread. */
     const val COMMENT_LIMITS = "80,40,60,6"
 
+    /**
+     * yt-dlp's ios_producer client (2026.11.23 and later): H.264 and AAC up to 1080p60 with no
+     * JavaScript challenge to solve and no wait. YouTube's usual clients (tv_samsung) need the
+     * player's JavaScript run in QuickJS, and their links refuse to load for about 5 s on videos
+     * with ads. It takes no cookies, so members-only videos use the usual ones.
+     */
+    private const val FAST_CLIENT_ARGS = "player_client=ios_producer;skip=hls"
+    private const val FAST_CLIENT = "youtube:$FAST_CLIENT_ARGS"
+    private val LIVE = setOf("is_live", "is_upcoming", "post_live", "live", "upcoming")
+
     /** The video's top comments as yt-dlp's JSON answer, trimmed to the comments (about 5-10 s). */
     suspend fun comments(context: Context, videoId: String, cookies: File?): String = withContext(Dispatchers.IO) {
         ensureReady(context)
@@ -245,7 +270,8 @@ object YtDlp {
             addOption("--write-comments")
             addOption("--no-playlist")
             addOption("--ignore-no-formats-error")
-            addOption("--extractor-args", "youtube:max_comments=$COMMENT_LIMITS;comment_sort=top")
+            addOption("--extractor-args", "youtube:max_comments=$COMMENT_LIMITS;comment_sort=top" +
+                      if (cookies == null) ";$FAST_CLIENT_ARGS" else "")
             if (cookies != null) addOption("--cookies", cookies.absolutePath)
         }
         val response = YoutubeDL.getInstance().execute(request, "comments-$videoId")

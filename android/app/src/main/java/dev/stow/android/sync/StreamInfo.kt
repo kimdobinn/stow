@@ -23,6 +23,11 @@ data class StreamInfo(
     val expiresAt: Long,
     /** The description, chapters, storyboards and counts from the same answer (see [VideoDetails]). */
     val details: VideoDetails? = null,
+    /**
+     * When the links start working (epoch ms; 0: at once). YouTube holds them back for a few
+     * seconds on videos with ads; asking before gets a 403.
+     */
+    val availableAt: Long = 0,
 ) {
     /** The qualities a fixed choice can have, highest first (one per height). */
     val heights: List<Int> get() = videos.map { it.height }.distinct().sortedDescending()
@@ -71,8 +76,9 @@ data class StreamInfo(
                 Triple(videoPart.getString("url"), audioPart.getString("url"), headers(videoPart))
             } else Triple(json.getString("url"), null, headers(json))
             val all = listOf(defaultVideo) + videos.map { it.url }
+            val availableAt = (formats + requested.orEmpty()).maxOfOrNull { it.optLong("available_at", 0) }?.times(1000) ?: 0
             return StreamInfo(videos, audio?.getString("url") ?: defaultAudio, defaultVideo, defaultAudio,
-                              defaultHeaders, expiry(all, now), runCatching { VideoDetails.parse(json) }.getOrNull())
+                              defaultHeaders, expiry(all, now), runCatching { VideoDetails.parse(json) }.getOrNull(), availableAt)
         }
 
         /**

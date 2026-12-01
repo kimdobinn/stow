@@ -539,7 +539,7 @@ class MainActivity : ComponentActivity() {
                             onSort = repository.prefs::setDownloadSort, onGroup = repository.prefs::setGroupByChannel,
                             onOpenPlaylist = { nav.push("playlist/$it") },
                             onNewPlaylist = { repository.createPlaylist(it); notify("Created “$it”") },
-                            onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
+                            onSettings = { nav.push("settings") },
                             onDeleteMany = { items ->
                                 if (items.any { it.id == current }) player.stop()
                                 items.forEach { repository.deleteDownload(it.id) }

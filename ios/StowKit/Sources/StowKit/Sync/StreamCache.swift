@@ -19,7 +19,7 @@ public final class StreamCache {
     /// How long a stream is kept when its URLs don't say (YouTube's last about 6 hours).
     public static let defaultLifetime: TimeInterval = 4 * 3600
     /// Prefetches that may start in a minute.
-    public static let prefetchesPerMinute = 6
+    public static let prefetchesPerMinute = 10
     /// Streams kept at most (the oldest go first).
     static let keep = 50
 
@@ -210,7 +210,7 @@ public enum StreamPrefetch {
     /// How long a list stays still before its videos are looked up.
     public static let stillness: Duration = .milliseconds(700)
     /// Videos looked up per still list.
-    public static let count = 2
+    public static let count = 3
 
     /// The first `count` videos wholly inside `viewport`, top to bottom, that would stream: not
     /// downloaded, not live or upcoming. `places` are the cards' frames, by video id, in the

@@ -34,6 +34,14 @@ class StreamInfoTest {
         .put("requested_formats", JSONArray().put(format("137", 1080, "avc1.640028", "none")).put(format("140", null, "none", "mp4a.40.2")))
         .put("http_headers", JSONObject().put("User-Agent", "test"))
 
+    @Test fun linksHeldBackForAdsSayWhenTheyWork() {
+        assertEquals(0L, StreamInfo.parse(json).availableAt)
+        val held = JSONObject(json.toString())
+        held.getJSONArray("requested_formats").getJSONObject(0).put("available_at", 1_800_000_005L)
+        held.getJSONArray("formats").getJSONObject(1).put("available_at", 1_800_000_003L)
+        assertEquals(1_800_000_005_000L, StreamInfo.parse(held).availableAt)
+    }
+
     @Test fun autoPicksByTheConnection() {
         assertEquals(1080, autoHeight(metered = false, downstreamKbps = 0))
         assertEquals(720, autoHeight(metered = true, downstreamKbps = 20_000))

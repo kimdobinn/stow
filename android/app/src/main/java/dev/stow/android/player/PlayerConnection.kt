@@ -257,6 +257,14 @@ class PlayerConnection(private val context: Context, private val repository: Rep
             try {
                 val info = lookups.get(item)
                 if (_resolving.value != id) return@launch
+                // Links YouTube holds back (videos with ads, the usual clients): wait them out rather
+                // than have the player fail on 403s and look the video up again.
+                val wait = info.availableAt - System.currentTimeMillis()
+                if (wait > 0) {
+                    android.util.Log.i("StowStream", "$id: links usable in $wait ms")
+                    kotlinx.coroutines.delay(wait + 250)
+                    if (_resolving.value != id) return@launch
+                }
                 _streamInfo.value = info
                 info.details?.let(details::put)
                 // Where you left off, from what's saved now (the tapped item may be older).
