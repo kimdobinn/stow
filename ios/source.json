@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.11",
+          "buildVersion": "14",
+          "date": "2026-12-02",
+          "localizedDescription": "New videos come in even when the Mac app is off: the phone reads YouTube's Home and Subscriptions itself when you open it, every 5 minutes while it's open, and on pull to refresh.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.11/Stow-0.2.11.ipa",
+          "size": 16837669,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.10",
           "buildVersion": "13",
           "date": "2026-12-01",
