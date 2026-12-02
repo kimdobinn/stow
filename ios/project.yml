@@ -44,8 +44,8 @@ targets:
       path: Stow/App/Info.plist
       properties:
         CFBundleDisplayName: Stow
-        CFBundleShortVersionString: "0.2.10"
-        CFBundleVersion: "13"
+        CFBundleShortVersionString: "0.2.11"
+        CFBundleVersion: "14"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIApplicationSceneManifest:

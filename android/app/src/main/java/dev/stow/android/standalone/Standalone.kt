@@ -82,6 +82,7 @@ class Standalone(
     }
 
     private val checker = ChannelChecker(web, tool)
+    private val feedReader = AccountFeedReader(web, clock)
     private val resolver = ChannelResolver(web, tool)
     private val lock = Any()
 
@@ -208,6 +209,35 @@ class Standalone(
         if (current != null && runningTrigger == Trigger.PULL) return current.await()
         if (current == null && clock() - lastAt < PULL_REUSE_MS) return last?.second ?: Outcome.DONE
         return start(Trigger.PULL, null).await()
+    }
+
+    /**
+     * Only YouTube's Home and Subscriptions, while the app is on screen (every few minutes): not
+     * when they were read less than `freshMs` ago, signed out, backing off, or while a check runs.
+     * Whether they're current.
+     */
+    suspend fun refreshFeeds(freshMs: Long): Boolean {
+        val s = _state.value
+        if (s.account.state != AccountState.SIGNED_IN || clock() < s.backoffUntil) return false
+        if (clock() - (s.accountFeeds?.loadedAt ?: 0) < freshMs) return true
+        if (!runLock.tryLock()) return false
+        try {
+            val cookies = cookiesForCheck() ?: return false
+            readFeeds(cookies)
+            Logs.i("Read YouTube's Home and Subscriptions")
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SignedOutByYouTube) {
+            markExpired()
+            return false
+        } catch (e: Exception) {
+            Logs.w("Couldn't read YouTube's Home and Subscriptions: ${e.message}")
+            return false
+        } finally {
+            runLock.unlock()
+            flush()
+        }
     }
 
     /** A check now, due or not (after switching to standalone). */
@@ -372,7 +402,22 @@ class Standalone(
     // YouTube's Home and Subscriptions
 
     private suspend fun readFeeds(cookies: String) {
-        val (recommended, subscriptions) = coroutineScope {
+        // The pages themselves first (a second, as the YouTube app does), and yt-dlp only when that fails.
+        val direct = try {
+            feedReader.read(cookies)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SlowDown) {
+            throw e
+        } catch (e: Exception) {
+            Logs.w("Reading YouTube's Home and Subscriptions directly failed (${e.message}); trying yt-dlp")
+            null
+        }
+        val (recommended, subscriptions) = if (direct != null) {
+            val stored = _state.value.accountFeeds
+            AccountFeedMerge.merge(direct.recommended, stored?.recommended.orEmpty(), FEEDS_LIMIT) to
+                AccountFeedMerge.merge(direct.subscriptions, stored?.subscriptions.orEmpty(), FEEDS_LIMIT)
+        } else coroutineScope {
             val rec = async { tool.flat(":ytrec", FEEDS_LIMIT, cookies) }
             val subs = async { tool.flat(":ytsubs", FEEDS_LIMIT, cookies) }
             rec.await() to subs.await()
@@ -385,7 +430,7 @@ class Standalone(
         fun dated(list: List<Video>) = list.map { v -> if (v.publishedAt == null) v.copy(publishedAt = known[v.id]) else v }
         val rec = dated(recommended)
         val subs = dated(subscriptions)
-        val avatars = lookUpAvatars(rec + subs)
+        val avatars = direct?.avatars.orEmpty() + lookUpAvatars(rec + subs, direct?.avatars.orEmpty().keys)
         val now = clock()
         edit { s ->
             var cache = s.channelAvatars
@@ -400,9 +445,9 @@ class Standalone(
     }
 
     /** Pictures of channels in the feeds Stow doesn't know yet, from their pages: at most 20 per read, 3 at a time. */
-    private suspend fun lookUpAvatars(videos: List<Video>): Map<String, String> {
+    private suspend fun lookUpAvatars(videos: List<Video>, known: Set<String> = emptySet()): Map<String, String> {
         val s = _state.value
-        val missing = videos.map { it.channelId }.filter { it.isNotEmpty() && !s.isFollowed(it) && it !in s.channelAvatars }
+        val missing = videos.map { it.channelId }.filter { it.isNotEmpty() && !s.isFollowed(it) && it !in s.channelAvatars && it !in known }
             .distinct().take(AVATAR_LOOKUPS)
         if (missing.isEmpty()) return emptyMap()
         val permits = Semaphore(3)

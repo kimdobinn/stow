@@ -41,7 +41,8 @@ public final class Repository {
     public private(set) var pairState: PairState
     /// In the Mac's order.
     public private(set) var channels: [Channel] = []
-    /// YouTube's own Home and Subscriptions, shared by the Mac.
+    /// YouTube's own Home and Subscriptions: shared by the Mac and, in Mac mode, also read by this
+    /// phone itself (`readFeedsHere`); in standalone mode, the engine's.
     public private(set) var youtubeFeeds = YouTubeFeeds()
     public private(set) var shared = SharedState()
     /// Every known video (sent to the phone, recent on a channel, in YouTube's feeds or found by a
@@ -71,6 +72,23 @@ public final class Repository {
     @ObservationIgnored private var lastFullSync: Date?
     @ObservationIgnored private var polling: Task<Bool, Never>?
     @ObservationIgnored private var pollLoop: Task<Void, Never>?
+    /// Reads YouTube's feeds every few minutes while the app is on screen.
+    @ObservationIgnored private var feedsLoop: Task<Void, Never>?
+    /// The Mac's last copy of YouTube's feeds, and this phone's own last read: whichever came in
+    /// last is on top (`publishFeeds`).
+    @ObservationIgnored private var macFeeds = YouTubeFeeds()
+    @ObservationIgnored private var phoneFeeds = YouTubeFeeds()
+    @ObservationIgnored private var phoneFeedsOnTop = false
+    @ObservationIgnored private var phoneFeedsAt: Date?
+    /// The Mac's YouTube cookies, read from Firebase at most every half hour.
+    @ObservationIgnored private var macCookies: (at: Date, text: String)?
+    @ObservationIgnored private var feedsHere: Task<Bool, Never>?
+    /// Bumped whenever the Mac's feeds are cleared: a read started before is dropped.
+    @ObservationIgnored private var feedsEra = 0
+    /// Pulls to refresh, numbered: the last one the phone's own read answered stops waiting for the Mac.
+    @ObservationIgnored private var pulls = 0
+    @ObservationIgnored private var answeredPull = 0
+    @ObservationIgnored private lazy var feedReader = AccountFeedReader(web: YouTubeWeb(session: webSession))
     /// Bumped on every mode change: work started in one mode stops at the next.
     @ObservationIgnored private var modeEra = 0
     @ObservationIgnored private var started = false
@@ -90,6 +108,13 @@ public final class Repository {
 
     /// How often to poll while the app is on screen.
     @ObservationIgnored public var pollInterval: Duration = .seconds(60)
+    /// While the app is on screen, YouTube's feeds are read again this often.
+    @ObservationIgnored public var feedsInterval: Duration = .seconds(5 * 60)
+
+    /// A read of YouTube's feeds this recent is current enough (reopening the app at once doesn't
+    /// read them again).
+    public static let feedsFresh: TimeInterval = 60
+    static let macCookiesFor: TimeInterval = 30 * 60
 
     public static let refreshTimeout: Duration = .seconds(120)
     public static let searchResults = 40
@@ -342,7 +367,7 @@ public final class Repository {
             local.update(video.id) { $0.map { var video = $0; video.requestedAt = nil; return video } }
         }
         channels = []
-        youtubeFeeds = YouTubeFeeds()
+        clearMacFeeds()
         lastSealedFeeds = nil
         videoCursor = nil
         channelCursor = nil
@@ -390,7 +415,7 @@ public final class Repository {
         }
         standalone = nil
         channels = []
-        youtubeFeeds = YouTubeFeeds()
+        clearMacFeeds()
         shared = SharedState()
         setMode(.mac)
         pairState = .unpaired(message: nil)
@@ -453,11 +478,21 @@ public final class Repository {
         isActive = active
         pollLoop?.cancel()
         pollLoop = nil
+        feedsLoop?.cancel()
+        feedsLoop = nil
         guard active else {
             stats.flush()
             return
         }
         downloads.reevaluate()
+        // YouTube's Home and Subscriptions, read here now and every few minutes, in either mode.
+        feedsLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                _ = await self?.readFeedsHere()
+                guard let interval = self?.feedsInterval else { return }
+                try? await Task.sleep(for: interval)
+            }
+        }
         if mode == .standalone {
             // Back on screen, then the minute timer: each checks when 15 minutes have passed.
             pollLoop = Task { [weak self] in
@@ -568,18 +603,118 @@ public final class Repository {
     }
 
     private func openFeeds(_ sealed: String?) {
-        guard sealed != lastSealedFeeds || youtubeFeeds.isEmpty else { return }
+        guard sealed != lastSealedFeeds || macFeeds.isEmpty else { return }
         lastSealedFeeds = sealed
         guard let sealed, let key = prefs.pairingKey else {
-            youtubeFeeds = YouTubeFeeds()
+            onMacFeeds(YouTubeFeeds())
             return
         }
         do {
-            youtubeFeeds = try YouTubeFeeds.parse(Crypto.open(base64: sealed, key: key))
+            onMacFeeds(try YouTubeFeeds.parse(Crypto.open(base64: sealed, key: key)))
         } catch {
             log.warning("Couldn't open YouTube's feeds: \(String(describing: error), privacy: .public)")
-            youtubeFeeds = YouTubeFeeds()
+            onMacFeeds(YouTubeFeeds())
         }
+    }
+
+    // YouTube's Home and Subscriptions, read here too (Mac mode)
+
+    private func onMacFeeds(_ feeds: YouTubeFeeds) {
+        if feeds != macFeeds {
+            macFeeds = feeds
+            phoneFeedsOnTop = false
+        }
+        publishFeeds()
+    }
+
+    /// The newer of the two lists first, then the other's entries it doesn't have (150 at most each).
+    private func publishFeeds() {
+        let (top, below) = phoneFeedsOnTop ? (phoneFeeds, macFeeds) : (macFeeds, phoneFeeds)
+        let limit = StandaloneEngine.feedLimit
+        let feeds = YouTubeFeeds(recommended: AccountFeedMerge.merge(top.recommended, below.recommended, limit: limit),
+                                 subscriptions: AccountFeedMerge.merge(top.subscriptions, below.subscriptions, limit: limit),
+                                 channelAvatars: below.channelAvatars.merging(top.channelAvatars) { _, top in top })
+        if feeds != youtubeFeeds { youtubeFeeds = feeds }
+    }
+
+    private func clearMacFeeds() {
+        macFeeds = YouTubeFeeds()
+        phoneFeeds = YouTubeFeeds()
+        phoneFeedsOnTop = false
+        phoneFeedsAt = nil
+        macCookies = nil
+        feedsEra += 1
+        youtubeFeeds = YouTubeFeeds()
+    }
+
+    /// YouTube's Home and Subscriptions, read by this phone itself, as the YouTube app does: when
+    /// the app comes on screen, every few minutes while it's there, and on pull to refresh.
+    /// Standalone signs in with its own sign-in; Mac mode with the Mac's, so the Mac being off or
+    /// busy doesn't hold the feeds back. Not again within `fresh` seconds of the last read (a read
+    /// under way is joined). Whether they're current.
+    @discardableResult
+    public func readFeedsHere(fresh: TimeInterval = Repository.feedsFresh) async -> Bool {
+        switch mode {
+        case .standalone: return await standalone?.refreshFeeds(fresh: fresh) ?? false
+        case .choosing: return false
+        case .mac: break
+        }
+        guard !isDemo, isPaired, remote != nil else { return false }
+        if let feedsHere { return await feedsHere.value }
+        if let at = phoneFeedsAt, Date.now.timeIntervalSince(at) < fresh { return true }
+        let task = Task { await self.readWithTheMacsSignIn() }
+        feedsHere = task
+        let result = await task.value
+        feedsHere = nil
+        return result
+    }
+
+    private func readWithTheMacsSignIn() async -> Bool {
+        guard let remote, let key = prefs.pairingKey else { return false }
+        let era = feedsEra
+        var current: Bool { mode == .mac && isPaired && feedsEra == era }
+        let cookies: String
+        if let cached = macCookies, Date.now.timeIntervalSince(cached.at) < Self.macCookiesFor {
+            cookies = cached.text
+        } else {
+            do {
+                guard let data = try await remote.cookies(key: key) else { return false }
+                cookies = String(decoding: data, as: UTF8.self)
+            } catch {
+                log.warning("Couldn't read the Mac's YouTube sign-in: \(String(describing: error), privacy: .public)")
+                return false
+            }
+            guard current else { return false }
+            macCookies = (.now, cookies)
+        }
+        let started = ContinuousClock.now
+        let read: AccountFeedReader.Feeds
+        do {
+            read = try await feedReader.read(cookies: cookies)
+        } catch StandaloneError.auth {
+            // The Mac's copy may be out of date: read it again next time.
+            if current { macCookies = nil }
+            log.warning("YouTube didn't take the Mac's sign-in here; the Mac's feeds stay")
+            return false
+        } catch {
+            log.warning("Couldn't read YouTube's Home and Subscriptions here: \(YouTubeFailure.message(error), privacy: .public)")
+            return false
+        }
+        guard current else { return false }
+        log.info("Read YouTube's Home and Subscriptions here: \(read.recommended.count) + \(read.subscriptions.count) videos, \(ContinuousClock.now - started, privacy: .public)")
+        // Members-only videos only when the Mac lists them: it hides the ones this account's level can't watch.
+        var macKnows = Set((macFeeds.recommended + macFeeds.subscriptions).map(\.id))
+        macKnows.formUnion(channels.flatMap { $0.recent.map(\.video.id) })
+        macKnows.formUnion((serverSent + sent).map(\.video.id))
+        func watchable(_ videos: [Video]) -> [Video] { videos.filter { !$0.isMembersOnly || macKnows.contains($0.id) } }
+        phoneFeeds = YouTubeFeeds(recommended: watchable(read.recommended), subscriptions: watchable(read.subscriptions),
+                                  channelAvatars: read.avatars)
+        phoneFeedsAt = .now
+        phoneFeedsOnTop = true
+        publishFeeds()
+        rebuildItems()
+        autoDownloadNew()
+        return true
     }
 
     private func applyShared(_ value: SharedState) {
@@ -781,14 +916,26 @@ public final class Repository {
 
     // Pull to refresh
 
-    /// Pull to refresh, by mode: the phone checks its channels itself, or asks the Mac to.
+    /// Pull to refresh, by mode: the phone checks its channels itself, or asks the Mac to while it
+    /// reads YouTube's feeds itself too.
     public func pullToRefresh() async -> RefreshResult {
         if mode == .standalone, let standalone { return await standalone.refresh() }
-        return await refreshFromMac()
+        guard mode == .mac, !isDemo, isPaired else { return await refreshFromMac() }
+        // The Mac checks its channels too (and sends what's new), but the phone doesn't wait for it
+        // once its own read worked.
+        pulls += 1
+        let pull = pulls
+        let mac = Task { await self.refreshFromMac(pull: pull) }
+        if await readFeedsHere(fresh: 0) {
+            answeredPull = max(answeredPull, pull)
+            return .done
+        }
+        return await mac.value
     }
 
-    /// Asks the Mac to check every channel and YouTube's feeds now, and waits for it (up to 2 minutes).
-    public func refreshFromMac() async -> RefreshResult {
+    /// Asks the Mac to check every channel and YouTube's feeds now, and waits for it (up to 2
+    /// minutes, or until the phone's own read answered `pull`).
+    public func refreshFromMac(pull: Int? = nil) async -> RefreshResult {
         if isDemo {
             try? await Task.sleep(for: .milliseconds(800))
             return .done
@@ -811,6 +958,7 @@ public final class Repository {
         while clock.now < deadline, !Task.isCancelled {
             try? await Task.sleep(for: .seconds(3))
             guard stillPaired else { return .failed }
+            if let pull, answeredPull >= pull { return .done }
             guard let state = try? await remote.shared() else { continue }
             guard stillPaired else { return .failed }
             applyShared(state)

@@ -217,6 +217,33 @@ class StandaloneEngineTest {
         assertEquals(MemberAccess.Watchable, engine.state.value.memberAccess["memberonly1"])
     }
 
+    @Test fun youtubesPagesAreReadDirectlyAndAgainEveryFewMinutes() {
+        web.set(AccountFeedReader.HOME_URL, AccountFeedPages.html())
+        web.set(AccountFeedReader.SUBSCRIPTIONS_URL, AccountFeedPages.html())
+        followAndSeed()
+        wait { engine.signIn(fixture("fake-cookies.txt"), Standalone.SOURCE_FILE) }
+        waitUntil { engine.state.value.accountFeeds != null }
+        wait { engine.youtubeFeeds.first { feeds -> feeds.subscriptions.any { it.id == "video000001" } } }
+        assertFalse("yt-dlp didn't read the feeds", tool.runs.any { it.first.last() == ":ytsubs" && Standalone.FEEDS_LIMIT.toString() in it.first })
+        val reads = web.requests.count { it == AccountFeedReader.SUBSCRIPTIONS_URL }
+        // Just read: not again yet.
+        assertTrue(wait { engine.refreshFeeds(60_000) })
+        assertEquals(reads, web.requests.count { it == AccountFeedReader.SUBSCRIPTIONS_URL })
+        now += 5 * CheckPlan.MINUTE
+        assertTrue(wait { engine.refreshFeeds(60_000) })
+        assertEquals(reads + 1, web.requests.count { it == AccountFeedReader.SUBSCRIPTIONS_URL })
+        assertEquals(now, engine.state.value.accountFeeds!!.loadedAt)
+    }
+
+    @Test fun aPageThatFailsFallsBackToYtDlp() {
+        // Neither page answers (404).
+        followAndSeed()
+        wait { engine.signIn(fixture("fake-cookies.txt"), Standalone.SOURCE_FILE) }
+        waitUntil { engine.state.value.accountFeeds != null }
+        assertTrue(tool.ran(":ytsubs"))
+        assertEquals(listOf("feedvideo01"), engine.state.value.accountFeeds!!.subscriptions.map { it.id }.take(1))
+    }
+
     @Test fun rejectedCookiesArentStored() {
         feedsRejected = true
         val result = wait { engine.signIn(fixture("fake-cookies.txt"), Standalone.SOURCE_FILE) }

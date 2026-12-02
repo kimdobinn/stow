@@ -26,7 +26,12 @@ import java.io.File
 import dev.stow.android.BuildConfig
 import dev.stow.android.account.AccountNotification
 import dev.stow.android.account.CookieVault
+import dev.stow.android.standalone.AccountFeedMerge
+import dev.stow.android.standalone.AccountFeedReader
 import dev.stow.android.standalone.AccountState
+import dev.stow.android.standalone.SignedOutByYouTube
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import dev.stow.android.standalone.AppMode
 import dev.stow.android.standalone.ChannelInfo
 import dev.stow.android.standalone.CheckWorker
@@ -350,7 +355,7 @@ class Repository(private val context: Context) {
         scope.launch { standalone.flush() }
         prefs.setSignInPrompt(false)
         _channels.value = emptyList()
-        _youtubeFeeds.value = YouTubeFeeds()
+        clearMacFeeds()
         _shared.value = Remote.Shared(emptyList(), null, null)
         setMode(AppMode.MAC)
         _pairState.value = PairState.Unpaired()
@@ -508,7 +513,7 @@ class Repository(private val context: Context) {
         remote.signOut()
         sent.value = emptyList()
         _channels.value = emptyList()
-        _youtubeFeeds.value = YouTubeFeeds()
+        clearMacFeeds()
         _shared.value = Remote.Shared(emptyList(), null, null)
         _pairState.value = PairState.Unpaired(message)
     }
@@ -532,7 +537,7 @@ class Repository(private val context: Context) {
             launch { if (stillPaired(era)) runCatching { remote.refreshPushToken() }.onFailure { Log.w(TAG, "Token refresh failed", it) } }
             // Unpairing cancels these; a value already on its way when the mode changed is dropped.
             launch { listen(era) { remote.channels().collect { if (stillPaired(era)) _channels.value = it } } }
-            launch { listen(era) { remote.accountFeeds().collect { if (stillPaired(era)) _youtubeFeeds.value = openFeeds(it) } } }
+            launch { listen(era) { remote.accountFeeds().collect { if (stillPaired(era)) onMacFeeds(openFeeds(it)) } } }
             launch { listen(era) { remote.shared().collect { if (stillPaired(era)) _shared.value = it } } }
             listen(era) { remote.videos().collect { if (stillPaired(era)) onSentVideos(it) } }
         }
@@ -573,6 +578,96 @@ class Repository(private val context: Context) {
             if (!stillPaired(era)) return@launch
             runCatching { block() }.onFailure { Log.w(TAG, "$what failed", it) }
         }
+    }
+
+    // YouTube's Home and Subscriptions, read here too (Mac mode)
+
+    private val feedReader = AccountFeedReader(YouTubeWeb())
+    private val feedsHereLock = Mutex()
+    /** The Mac's last copy, and this phone's own last read: whichever came in last is on top. */
+    private var macFeeds = YouTubeFeeds()
+    private var phoneFeeds = YouTubeFeeds()
+    private var phoneFeedsAt = 0L
+    private var macFeedsAt = 0L
+    /** The Mac's YouTube cookies, read from Firebase at most every half hour. */
+    private var macCookies: Pair<Long, String>? = null
+
+    private fun onMacFeeds(feeds: YouTubeFeeds) {
+        macFeeds = feeds
+        macFeedsAt = System.currentTimeMillis()
+        publishFeeds()
+    }
+
+    private fun publishFeeds() {
+        val (top, below) = if (phoneFeedsAt > macFeedsAt) phoneFeeds to macFeeds else macFeeds to phoneFeeds
+        _youtubeFeeds.value = YouTubeFeeds(
+            AccountFeedMerge.merge(top.recommended, below.recommended, Standalone.FEEDS_LIMIT),
+            AccountFeedMerge.merge(top.subscriptions, below.subscriptions, Standalone.FEEDS_LIMIT),
+            below.channelAvatars + top.channelAvatars,
+        )
+    }
+
+    private fun clearMacFeeds() {
+        macFeeds = YouTubeFeeds()
+        phoneFeeds = YouTubeFeeds()
+        phoneFeedsAt = 0
+        macFeedsAt = 0
+        macCookies = null
+        _youtubeFeeds.value = YouTubeFeeds()
+    }
+
+    /**
+     * YouTube's Home and Subscriptions, read by this phone itself, as the YouTube app does: when
+     * the app opens, every few minutes while it's open, and on pull to refresh. Standalone signs
+     * in with its own sign-in; Mac mode with the Mac's, so the Mac being off or busy doesn't hold
+     * the feeds back. Not again within `freshMs` of the last read. Whether they're current.
+     */
+    suspend fun readFeedsHere(freshMs: Long = FEEDS_FRESH_MS): Boolean = feedsHereLock.withLock {
+        when (_mode.value) {
+            AppMode.STANDALONE -> return standalone.refreshFeeds(freshMs)
+            AppMode.CHOOSING -> return false
+            AppMode.MAC -> {}
+        }
+        if (demo || !isPaired) return false
+        val now = System.currentTimeMillis()
+        if (now - phoneFeedsAt < freshMs) return true
+        val era = modeEra
+        val cookies = macCookies?.takeIf { now - it.first < MAC_COOKIES_FOR_MS }?.second ?: run {
+            val key = prefs.pairingKey ?: return false
+            val data = try {
+                remote.cookies(key)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't read the Mac's YouTube sign-in", e)
+                null
+            } ?: return false
+            String(data, Charsets.UTF_8).also { macCookies = now to it }
+        }
+        val started = System.currentTimeMillis()
+        val read = try {
+            feedReader.read(cookies)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: SignedOutByYouTube) {
+            // The Mac's copy may be out of date: read it again next time.
+            macCookies = null
+            Log.w(TAG, "YouTube didn't take the Mac's sign-in here; the Mac's feeds stay")
+            return false
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read YouTube's Home and Subscriptions here: ${e.message}")
+            return false
+        }
+        if (!stillPaired(era)) return false
+        Log.i(TAG, "Read YouTube's Home and Subscriptions here: ${read.recommended.size} + ${read.subscriptions.size} videos, ${System.currentTimeMillis() - started} ms")
+        // Members-only videos only when the Mac lists them: it hides the ones this account's level can't watch.
+        val macKnows = (macFeeds.recommended + macFeeds.subscriptions).mapTo(HashSet()) { it.id } +
+            _channels.value.flatMap { c -> c.recent.map { it.video.id } } + sent.value.map { it.video.id }
+        fun watchable(list: List<Video>) = list.filter { !it.isMembersOnly || it.id in macKnows }
+        phoneFeeds = YouTubeFeeds(watchable(read.recommended), watchable(read.subscriptions), read.avatars)
+        phoneFeedsAt = System.currentTimeMillis()
+        publishFeeds()
+        true
     }
 
     private fun openFeeds(sealed: String?): YouTubeFeeds {
@@ -819,7 +914,14 @@ class Repository(private val context: Context) {
             Standalone.Outcome.NETWORK -> RefreshResult.YOUTUBE_FAILED
             Standalone.Outcome.SLOWED_DOWN -> RefreshResult.SLOWED_DOWN
         }
-        AppMode.MAC -> refreshFromMac()
+        AppMode.MAC -> kotlinx.coroutines.coroutineScope {
+            // The Mac checks its channels too (and sends what's new), but the phone doesn't wait for it.
+            val mac = async { refreshFromMac() }
+            if (readFeedsHere(freshMs = 0)) {
+                mac.cancel()
+                RefreshResult.DONE
+            } else mac.await()
+        }
         AppMode.CHOOSING -> RefreshResult.DONE
     }
 
@@ -949,6 +1051,11 @@ class Repository(private val context: Context) {
     companion object {
         const val TAG = "Stow"
         const val REFRESH_TIMEOUT_MS = 120_000L
+        /** A read of YouTube's feeds this recent is current enough (reopening the app at once doesn't read them again). */
+        const val FEEDS_FRESH_MS = 60_000L
+        /** While the app is open, YouTube's feeds are read again this often. */
+        const val FEEDS_EVERY_MS = 5 * 60_000L
+        const val MAC_COOKIES_FOR_MS = 30 * 60_000L
         const val SEARCH_RESULTS = 40
         const val SEARCH_KEEP = 400
         const val CHANNEL_PAGE_VIDEOS = 30

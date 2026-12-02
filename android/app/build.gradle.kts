@@ -23,8 +23,8 @@ android {
         applicationId = "dev.stow.android"
         minSdk = 31
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.9.10"
+        versionCode = 26
+        versionName = "0.9.11"
         // The Galaxy S24+ (and the Apple-silicon emulator) are 64-bit ARM; skipping the other
         // ABIs keeps yt-dlp's bundled Python and ffmpeg out of the APK four times over.
         ndk { abiFilters += "arm64-v8a" }

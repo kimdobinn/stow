@@ -37,6 +37,8 @@ class StowApplication : Application(), SingletonImageLoader.Factory {
     /** Checks GitHub for a newer version of the app and installs it. */
     val updater: Updater by lazy { Updater(this, repository.prefs) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Reads YouTube's feeds every few minutes while the app is on screen. */
+    private var liveFeeds: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -64,12 +66,25 @@ class StowApplication : Application(), SingletonImageLoader.Factory {
             YtDlp.updateIfDue(this@StowApplication, repository.prefs)
         }
         // Back on screen: standalone checks the channels if it's been 15 minutes (not before the launch's own wait is over).
+        // While on screen, YouTube's Home and Subscriptions are read here every few minutes, in either mode.
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START && repository.isStandalone) {
-                scope.launch {
+            if (event == Lifecycle.Event.ON_START) {
+                if (repository.isStandalone) scope.launch {
                     Startup.settled()
                     repository.standalone.checkIfDue(Trigger.FOREGROUND)
                 }
+                liveFeeds?.cancel()
+                liveFeeds = scope.launch {
+                    Startup.settled()
+                    while (true) {
+                        runCatching { repository.readFeedsHere() }
+                        kotlinx.coroutines.delay(Repository.FEEDS_EVERY_MS)
+                        if (repository.isStandalone) launch { repository.standalone.checkIfDue(Trigger.TICK) }
+                    }
+                }
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                liveFeeds?.cancel()
+                liveFeeds = null
             }
         })
     }
