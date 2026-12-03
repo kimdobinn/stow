@@ -153,7 +153,7 @@ fun DownloadsScreen(
         }
         // Every row has a key and moves: picking folds the playlists and downloading sections away,
         // a finished download slides from Downloading to Downloaded, deleted ones collapse.
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             if (!selecting && !searching) item(key = "playlists-header") { SectionHeader("Playlists", itemMotion()) }
             if (!selecting && !searching) item(key = "playlists") {
                 LazyRow(itemMotion(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -173,7 +173,7 @@ fun DownloadsScreen(
                         TextButton(onClick = { sortMenu = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = Stow.colors.text, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(sort.label, color = Stow.colors.text, fontSize = 13.sp)
+                            Text(sort.label, color = Stow.colors.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                             DownloadSort.entries.forEach { option ->
@@ -327,7 +327,7 @@ fun PlaylistScreen(
             return
         }
         val totalMs = videos.sumOf { it.durationMs }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item(key = "header") {
                 Column(Modifier.padding(16.dp)) {
                     videos.firstOrNull()?.let { Thumbnail(it, Modifier.fillMaxWidth(), rounded = 12.dp) }

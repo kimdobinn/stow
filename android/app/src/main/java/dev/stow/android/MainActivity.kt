@@ -20,8 +20,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
@@ -134,19 +141,28 @@ class MainActivity : ComponentActivity() {
         targetState.id == tabSwitchEntry ||
             (initialState.destination.route in Nav.TABS && targetState.destination.route in Nav.TABS)
 
+    /**
+     * The status and navigation bar icons follow the app's theme, not the phone's. The bars are set
+     * up again on every configuration change (a rotation, as in full screen) with the style of the
+     * first enableEdgeToEdge call, so that style asks the app's theme each time rather than holding
+     * a fixed light or dark: a fixed one went back to the phone's theme after full screen (white
+     * icons on the Light theme's white page, with the phone in dark mode).
+     */
+    private val barStyle by lazy {
+        androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { res ->
+            repository.prefs.theme.value.isDark(res.configuration.isNightModeActive)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         super.onCreate(savedInstanceState)
         handle(intent)
         setContent {
             val theme by repository.prefs.theme.collectAsStateWithLifecycle()
             val dark = theme.isDark(androidx.compose.foundation.isSystemInDarkTheme())
-            // The status and navigation bar icons follow the app's theme, not the phone's.
-            LaunchedEffect(dark) {
-                val style = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                            else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            // A change of theme sets the bars again (the style reads the new theme).
+            LaunchedEffect(dark) { enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle) }
             StowTheme(theme) {
                 Surface(Modifier.fillMaxSize(), color = Stow.colors.background) { App() }
             }
@@ -475,9 +491,19 @@ class MainActivity : ComponentActivity() {
         } else Modifier
         androidx.compose.runtime.CompositionLocalProvider(dev.stow.android.ui.LocalCalm provides calm, dev.stow.android.ui.LocalUpdateAvailable provides (update != null), dev.stow.android.ui.LocalChannelAvatars provides avatars) {
         Box(Modifier.fillMaxSize().then(gray)) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                Snackbars(snackbar, Modifier.align(Alignment.BottomCenter).zIndex(1f))
+        // The tabs (and the mini player above them) float over the screens, as in iOS: the screens
+        // run to the bottom of the screen and their lists scroll on under the tabs, ending with
+        // room to clear them (LocalTabBarSpace).
+        var tabBarSpace by remember { mutableStateOf(0.dp) }
+        androidx.compose.runtime.CompositionLocalProvider(dev.stow.android.ui.LocalTabBarSpace provides tabBarSpace) {
+            // Sideways, the navigation bar (with buttons) or a camera cutout can be at either side:
+            // the screens stay clear of them, so no button is drawn under the bar's own. The strip
+            // left beside them is the screen's own colour, following a pushed screen as it slides in.
+            val behind by animateColorAsState(if (route in setOf("settings", "groups", "group/{id}")) Stow.colors.groupedBackground else Stow.colors.background,
+                                              tween(PUSH_MS), label = "behind")
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(behind) }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                Snackbars(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = dev.stow.android.ui.tabBarSpace()).zIndex(1f))
                 // Like YouTube: switching tabs is instant; a pushed screen (a channel, Settings, Search)
                 // slides in from the right over the last one, which drifts left a little, and back
                 // reverses it, following the back gesture on Android 14 and later.
@@ -725,6 +751,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        // What the tabs and the mini player cover, measured as it animates (0 once they've gone).
+        // It holds nothing that takes touches outside the tabs themselves: a tap beside them, or in
+        // the room kept for the mini player, reaches the screen under it.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { tabBarSpace = with(density) { it.height.toDp() } }) {
             // The remote and the sign-in page take the whole screen: the tabs slide down out of the way
             // (and back up after), instead of vanishing.
             androidx.compose.animation.AnimatedVisibility(!fullScreen,
@@ -732,7 +764,7 @@ class MainActivity : ComponentActivity() {
                 exit = slideOutVertically(dev.stow.android.ui.Motion.exit()) { it } + shrinkVertically(dev.stow.android.ui.Motion.exit())) {
                 Column {
                     // Room for the mini player, which is drawn over everything (it grows into the watch page);
-                    // the lists above ease up or down as it comes and goes rather than jumping.
+                    // the lists' ends ease up or down as it comes and goes rather than jumping.
                     val miniSpace by animateDpAsState(if (current != null) dev.stow.android.ui.MiniPlayerHeight else 0.dp,
                                                       dev.stow.android.ui.Motion.enter(), label = "mini-space")
                     Spacer(Modifier.height(miniSpace))
@@ -740,7 +772,7 @@ class MainActivity : ComponentActivity() {
                     // A layer translation, so the measured height (where the mini player sits) stays put.
                     Box(Modifier.onSizeChanged { bottomBarHeight = with(density) { it.height.toDp() } }
                             .graphicsLayer { translationY = sheet.progress.value * size.height }) {
-                        BottomBar(tabs, route, ownerTab) { tab -> tabSwitchEntry = nav.selectTab(tab)?.id }
+                        BottomBar(tabs, ownerTab) { tab -> tabSwitchEntry = nav.selectTab(tab)?.id }
                     }
                 }
             }
@@ -863,6 +895,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** How far the tab labels grow with the phone's text size; past that they keep their size. */
+        private const val MAX_TAB_LABEL_SCALE = 1.15f
+
         /** How long a pushed screen takes to slide in. */
         private const val PUSH_MS = dev.stow.android.ui.Motion.LONG
 
@@ -891,17 +926,24 @@ class MainActivity : ComponentActivity() {
     private data class Tab(val route: String, val label: String, val selected: ImageVector, val unselected: ImageVector)
 
     @Composable
-    private fun BottomBar(tabs: List<Tab>, route: String?, ownerTab: String, onSelect: (String) -> Unit) {
+    private fun BottomBar(tabs: List<Tab>, ownerTab: String, onSelect: (String) -> Unit) {
         // A floating capsule, as in iOS: filled symbols, the selected tab in the accent on a soft highlight.
-        // Follows the screen sliding in, rather than switching colour the moment it starts.
-        val behind by animateColorAsState(if (route in setOf("settings", "groups", "group/{id}")) Stow.colors.groupedBackground else Stow.colors.background,
-                                          tween(PUSH_MS), label = "behind")
-        Box(Modifier.fillMaxWidth().drawBehind { drawRect(behind) }.navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp)) {
-            Row(Modifier.fillMaxWidth().height(62.dp)
-                    .shadow(10.dp, RoundedCornerShape(31.dp), ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
-                    .clip(RoundedCornerShape(31.dp)).background(Stow.colors.raised)
-                    .border(0.5.dp, Stow.colors.divider.copy(alpha = 0.6f), RoundedCornerShape(31.dp))
+        // Nothing is painted around it: the screen shows through on every side as it scrolls under.
+        // The labels grow with the phone's text size only so far (and shrink to fit after that):
+        // larger, "Subscriptions" would run out of its quarter of the bar.
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val labelSize = (11f * minOf(fontScale, MAX_TAB_LABEL_SCALE) / fontScale).sp
+        // On a phone on its side, a lower bar with each label beside its icon (as iOS does there): the
+        // screen is short, and the tabs are wide enough for it.
+        val short = dev.stow.android.ui.isShortScreen
+        val barHeight = if (short) 46.dp else 62.dp
+        val capsule = RoundedCornerShape(barHeight / 2)
+        Box(Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = if (short) 4.dp else 8.dp)) {
+            Row(Modifier.fillMaxWidth().height(barHeight)
+                    .shadow(10.dp, capsule, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+                    .clip(capsule).background(Stow.colors.raised)
+                    .border(0.5.dp, Stow.colors.divider.copy(alpha = 0.6f), capsule)
                     .padding(4.dp)) {
                 tabs.forEach { tab ->
                     // The tab whose stack is showing stays lit on the screens pushed over it.
@@ -911,16 +953,29 @@ class MainActivity : ComponentActivity() {
                                                     tween(dev.stow.android.ui.Motion.SHORT), label = "tab")
                     val highlight by animateColorAsState(if (selected) Stow.colors.chip else Color.Transparent,
                                                          tween(dev.stow.android.ui.Motion.SHORT), label = "tab-highlight")
-                    Column(
-                        Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(27.dp))
-                            .drawBehind { drawRect(highlight) }
-                            .selectable(selected, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(tab.route) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(tab.selected, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.height(2.dp))
-                        Text(tab.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
+                    val tabModifier = Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(barHeight / 2 - 4.dp))
+                        .drawBehind { drawRect(highlight) }
+                        .selectable(selected, role = androidx.compose.ui.semantics.Role.Tab) { onSelect(tab.route) }
+                    // Its line height goes with its size (the default's is fixed, and with large text was
+                    // taller than the room under the icon, which made the fitting shrink every label).
+                    val label = @Composable { modifier: Modifier ->
+                        Text(tab.label, fontSize = labelSize, lineHeight = 1.2.em, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1, softWrap = false,
+                             autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelSize, stepSize = 0.5.sp),
+                             modifier = modifier)
+                    }
+                    if (short) {
+                        Row(tabModifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(tab.selected, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(6.dp))
+                            label(Modifier.weight(1f, fill = false))
+                        }
+                    } else {
+                        Column(tabModifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(tab.selected, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.height(2.dp))
+                            label(Modifier.padding(horizontal = 2.dp))
+                        }
                     }
                 }
             }

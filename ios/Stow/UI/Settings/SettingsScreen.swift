@@ -44,11 +44,9 @@ struct SettingsScreen: View {
                 NavigationLink {
                     StreamQualityScreen()
                 } label: {
-                    LabeledContent {
+                    SettingValueLabel(SettingLabel("Streaming quality", "For videos that aren't downloaded",
+                                                   icon: "antenna.radiowaves.left.and.right", color: .indigo)) {
                         Text(prefs.streamQuality.label)
-                    } label: {
-                        SettingLabel("Streaming quality", "For videos that aren't downloaded",
-                                     icon: "antenna.radiowaves.left.and.right", color: .indigo)
                     }
                 }
                 Toggle(isOn: $prefs.calm) {
@@ -72,33 +70,23 @@ struct SettingsScreen: View {
                 NavigationLink {
                     QualityScreen()
                 } label: {
-                    LabeledContent {
+                    SettingValueLabel(SettingLabel("Quality", "The highest a download takes", icon: "film", color: .purple)) {
                         Text(prefs.downloadQuality.label)
-                    } label: {
-                        SettingLabel("Quality", "The highest a download takes", icon: "film", color: .purple)
                     }
                 }
                 .id("downloads")
                 let autoCount = repository.autoDownloadingChannels.count
                 NavigationLink(value: Route.autoDownloads) {
-                    // The value kept beside the title (LabeledContent puts it on a line of its own
-                    // under a title this long), as on "Delete watched downloads after".
-                    HStack(spacing: 8) {
-                        SettingLabel("Download new videos automatically", "From the channels you pick",
-                                     icon: "arrow.down.circle.fill", color: .teal)
-                        Spacer(minLength: 0)
+                    SettingValueLabel(SettingLabel("Download new videos automatically", "From the channels you pick",
+                                                   icon: "arrow.down.circle.fill", color: .teal)) {
                         Text(autoCount == 0 ? "Off" : "\(autoCount)")
-                            .foregroundStyle(colors.secondaryText)
-                            .fixedSize()
                     }
                 }
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
                 .accessibilityValue(autoCount == 0 ? "Off" : Format.count(autoCount, "channel"))
-                LabeledContent {
+                SettingValueLabel(SettingLabel("Storage used", "Downloads on this phone", icon: "internaldrive.fill", color: .gray)) {
                     Text(storage.map(Format.bytes) ?? "…")
-                } label: {
-                    SettingLabel("Storage used", "Downloads on this phone", icon: "internaldrive.fill", color: .gray)
                 }
+                .accessibilityElement(children: .combine)
                 // A menu whose choice sits on the right, like Quality's (a menu Picker puts it
                 // on a line of its own under a label this long).
                 Menu {
@@ -106,23 +94,18 @@ struct SettingsScreen: View {
                         ForEach(WatchedCleanup.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        SettingLabel("Delete watched downloads after", prefs.deleteWatchedAfter == .never ? "Watched videos stay until you delete them"
-                                                                                                       : "Frees space by itself; videos stay in your lists",
-                                     icon: "clock.arrow.circlepath", color: .orange)
-                            .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
+                    SettingValueLabel(SettingLabel("Delete watched downloads after",
+                                                   prefs.deleteWatchedAfter == .never ? "Watched videos stay until you delete them"
+                                                                                      : "Frees space by itself; videos stay in your lists",
+                                                   icon: "clock.arrow.circlepath", color: .orange)) {
                         HStack(spacing: 4) {
                             Text(prefs.deleteWatchedAfter.label)
                             Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
                         }
-                        .foregroundStyle(colors.secondaryText)
-                        .fixedSize()
                     }
+                    .multilineTextAlignment(.leading)
                     .contentShape(Rectangle())
                 }
-                // The line under it starts at the text, as under the other rows (icon 30 + gap 14).
-                .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
                 .accessibilityValue(prefs.deleteWatchedAfter.label)
                 Button { confirmDeleteWatched = true } label: {
                     SettingLabel("Delete watched downloads", "Frees space; videos stay in your lists", icon: "trash.fill", color: .orange)
@@ -502,6 +485,32 @@ struct SettingLabel: View {
         }
         .opacity(isEnabled ? 1 : 0.5)
         .padding(.vertical, 2)
+    }
+}
+
+/// A setting with its value on the right ("Auto", "8 MB", "Never"), kept there at every text
+/// size: LabeledContent and a menu Picker put the value on a line of its own under a two-line
+/// label like this once the text is bigger, flush left under the icon.
+struct SettingValueLabel<Value: View>: View {
+    let label: SettingLabel
+    let value: Value
+    @Environment(\.stowColors) private var colors
+
+    init(_ label: SettingLabel, @ViewBuilder value: () -> Value) {
+        self.label = label
+        self.value = value()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            label
+            Spacer(minLength: 0)
+            value
+                .foregroundStyle(colors.secondaryText)
+                .fixedSize()
+        }
+        // The line under it starts at the text, as under the other rows (icon 30 + gap 14).
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
     }
 }
 

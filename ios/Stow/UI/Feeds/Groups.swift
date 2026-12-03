@@ -6,6 +6,7 @@ struct GroupsScreen: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
     @Environment(\.stowColors) private var colors
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var creating = false
 
     var body: some View {
@@ -14,10 +15,24 @@ struct GroupsScreen: View {
             Section {
                 ForEach(groups) { group in
                     NavigationLink(value: Route.group(group.id)) {
-                        LabeledContent {
-                            Text(Format.count(group.channels.count, "channel"))
-                        } label: {
-                            Text(group.name).lineLimit(1)
+                        // The count on the right, the name shortened to make room for it. At the
+                        // accessibility sizes that leaves the name a few letters: there the count
+                        // goes under it and the name gets the row's width, on up to two lines.
+                        if typeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.name).lineLimit(2)
+                                Text(Format.count(group.channels.count, "channel"))
+                                    .font(.subheadline)
+                                    .foregroundStyle(colors.secondaryText)
+                            }
+                        } else {
+                            HStack(spacing: 8) {
+                                Text(group.name).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(Format.count(group.channels.count, "channel"))
+                                    .foregroundStyle(colors.secondaryText)
+                                    .fixedSize()
+                            }
                         }
                     }
                 }

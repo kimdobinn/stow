@@ -90,9 +90,11 @@ import kotlinx.coroutines.delay
 /** A tab's large title with its toolbar buttons (search, settings), as in iOS. */
 @Composable
 fun LargeTitleBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+    // On a phone on its side, a smaller title on a lower bar, as iOS does there.
+    val short = isShortScreen
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 12.dp, top = if (short) 4.dp else 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = StowType.largeTitle, color = Stow.colors.text, modifier = Modifier.weight(1f),
+        Text(title, style = if (short) StowType.title2 else StowType.largeTitle, color = Stow.colors.text, modifier = Modifier.weight(1f),
              maxLines = 1, overflow = TextOverflow.Ellipsis)
         ToolbarButton(Icons.Rounded.Search, "Search", onSearch)
         Spacer(Modifier.width(10.dp))
@@ -160,7 +162,10 @@ fun Refreshable(onRefresh: suspend () -> Unit = {}, content: @Composable (LazyLi
     PullToRefreshBox(isRefreshing = refreshing && !fromEnd, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().clipToBounds().nestedScroll(pullUp)) {
             content(listState)
-            PullUpIndicator(pullUp, refreshing && fromEnd, restPx)
+            // The spinner rises from the top of the tabs (which float over the list's end), not from under them.
+            Box(Modifier.matchParentSize().padding(bottom = tabBarSpace()).clipToBounds()) {
+                PullUpIndicator(pullUp, refreshing && fromEnd, restPx)
+            }
         }
     }
 }
@@ -213,7 +218,7 @@ fun HomeScreen(
                  leading = { Icon(Icons.Filled.Add, contentDescription = "New group", tint = Stow.colors.text, modifier = Modifier.size(18.dp)) })
         }
         Refreshable(onRefresh) { listState ->
-            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
                 if (group == null) {
                     // Like YouTube's shelves: above the feed, scrolling sideways; gone when there's nothing to go back to.
@@ -419,7 +424,7 @@ fun SubscriptionsScreen(
             }
         }
         Refreshable(onRefresh) { listState ->
-            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
                 if (shown.isEmpty()) item(key = "empty") { Box(itemMotion()) { EmptyState(emptyText) } }
                 items(shown, key = { it.id }) { VideoCard(it, avatars[it.video.channelId], actions, itemMotion()) }
@@ -445,7 +450,7 @@ fun Color3D() = Stow.colors.accent
 fun ChannelsScreen(channels: List<SubscriptionChannel>, counts: Map<String, Int>, onOpen: (String) -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("All channels", onBack)
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             items(channels, key = { it.id }) { channel ->
                 Row(itemMotion().fillMaxWidth().clickable { onOpen(channel.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -517,7 +522,7 @@ fun ChannelScreen(
             }
             return
         }
-        val list: @Composable (androidx.compose.foundation.lazy.LazyListState?) -> Unit = { listState -> LazyColumn(Modifier.fillMaxSize(), state = listState ?: rememberLazyListState()) {
+        val list: @Composable (androidx.compose.foundation.lazy.LazyListState?) -> Unit = { listState -> LazyColumn(Modifier.fillMaxSize(), state = listState ?: rememberLazyListState(), contentPadding = tabBarPadding()) {
             item(key = "header") {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     ChannelAvatar(channel?.avatarUrl ?: page?.avatarUrl ?: avatarUrl ?: LocalChannelAvatars.current[videos.firstOrNull()?.video?.channelId], 72.dp, name = title)
@@ -744,7 +749,7 @@ fun SearchScreen(
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             topAnchor()
             when {
                 showingResults -> {

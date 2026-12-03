@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -285,8 +288,11 @@ fun CommentsPanel(comments: CommentsHolder, onOpenChannel: (String) -> Unit, mod
                 }
             }
             HorizontalDivider(thickness = 0.5.dp, color = Stow.colors.divider)
+            // The panel reaches the bottom of the screen: the last comment scrolls clear of the
+            // navigation bar (the gesture handle or the buttons) rather than ending under it.
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), verticalArrangement = Arrangement.spacedBy(18.dp),
-                       contentPadding = PaddingValues(16.dp)) {
+                       contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + navBottom)) {
                 items(page.threads, key = { it.id }) { CommentThread(it, onOpenChannel) }
             }
         }

@@ -106,7 +106,7 @@ fun GroupsScreen(groups: List<ChannelGroup>, actions: GroupActions, onOpen: (Str
         BackTopBar("Channel groups", onBack) {
             IconButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, contentDescription = "New group", tint = Stow.colors.accent) }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item {
                 Text("Pick a group on Home to see only its channels, newest first.",
                      style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
@@ -159,7 +159,7 @@ fun GroupScreen(
         BackTopBar(group.name, onBack) {
             TextButton(onClick = { renaming = true }) { Text("Rename", color = Stow.colors.accent) }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item(key = "label") { SectionLabel("Channels") }
             // One card row per channel: removing one collapses it and the rest slide up.
             itemsIndexed(group.channels, key = { _, channel -> "c-" + channel.id }) { index, channel ->

@@ -35,6 +35,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -82,6 +84,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -247,7 +253,7 @@ fun DownloadStatus(item: VideoItem) {
             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
             Text(listOfNotNull("Downloaded", local?.sizeBytes?.takeIf { it > 0 }?.let(Format::bytes)).joinToString(" · "),
-                 style = StowType.caption, color = color)
+                 style = StowType.caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DownloadState.DOWNLOADING, DownloadState.QUEUED -> Row(verticalAlignment = Alignment.CenterVertically) {
             val percent = local?.progress ?: 0
@@ -266,12 +272,13 @@ fun DownloadStatus(item: VideoItem) {
                     else -> "Waiting to download"
                 },
                 style = StowType.caption, fontWeight = FontWeight.Medium, color = Stow.colors.accent,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
         DownloadState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Download failed", style = StowType.caption, color = MaterialTheme.colorScheme.error, maxLines = 1)
+            Text("Download failed", style = StowType.caption, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         else -> {}
     }
@@ -460,7 +467,10 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
             }
         }
         if (!calm) {
-            Thumbnail(item, Modifier.width(156.dp), rounded = 10.dp) {
+            // The picture gives way to the text: a narrower screen, or larger text, takes some of its
+            // width, so a title still gets a few words a line beside it.
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            Thumbnail(item, Modifier.fillMaxWidth(0.4f / fontScale).widthIn(max = 156.dp), rounded = 10.dp) {
                 if (selection != null) Appear(selecting, Modifier.align(Alignment.TopStart).padding(6.dp),
                                    enter = fadeIn(tween(Motion.SHORT)) + scaleIn(tween(Motion.SHORT), initialScale = 0.6f),
                                    exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.6f)) {
@@ -476,7 +486,7 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
             Text(if (showChannel) Format.meta(item, withDuration = calm)
                  else listOfNotNull(Format.whenText(item).ifEmpty { null }, item.durationMs.takeIf { calm && it > 0 }?.let(Format::duration),
                                     "Members only".takeIf { item.video.isMembersOnly }).joinToString(" · "),
-                 style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2)
+                 style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             DownloadStatus(item)
             if (calm && item.progress > 0.01f) WatchedLine(item.progress)
@@ -601,9 +611,13 @@ fun PillButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVec
 
 @Composable
 fun SectionHeader(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = StowType.title3, fontWeight = FontWeight.Bold, color = Stow.colors.text, modifier = Modifier.weight(1f))
-        trailing?.invoke()
+    // The title on one line, first: what's beside it (a button, a count) gets the room that's left,
+    // and shortens its own text when that's not much, rather than pushing the title onto two lines.
+    Row(modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = StowType.title3, fontWeight = FontWeight.Bold, color = Stow.colors.text,
+             maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (trailing != null) Box(Modifier.weight(1f, fill = false).padding(start = 8.dp)) { trailing() }
     }
 }
 
@@ -622,6 +636,31 @@ fun EmptyState(text: String, padding: PaddingValues = PaddingValues(32.dp)) {
 fun LazyListScope.topAnchor() {
     item(key = "top-anchor", contentType = "top-anchor") { Spacer(Modifier.fillMaxWidth().height(1.dp)) }
 }
+
+/**
+ * How much of the bottom of the screen the tabs cover, with the mini player above them when one is
+ * showing. They float over the screens, as in iOS: lists run under them to the bottom of the
+ * screen, and end with this much room so their last row can still be scrolled clear.
+ */
+val LocalTabBarSpace = compositionLocalOf { 0.dp }
+
+/**
+ * A short screen: a phone on its side. The bars kept on screen (the title, the mini player, the
+ * tabs) are lower there, so they don't take most of its height from the list between them.
+ */
+val isShortScreen: Boolean
+    @Composable @androidx.compose.runtime.ReadOnlyComposable
+    get() = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < SHORT_SCREEN_DP
+
+private const val SHORT_SCREEN_DP = 480
+
+/** The room a screen leaves at its bottom for the tabs, or at least for the navigation bar when there are none. */
+@Composable
+fun tabBarSpace(): Dp = maxOf(LocalTabBarSpace.current, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+
+/** A list's padding: [bottom] more at its end, past the tabs floating over it. */
+@Composable
+fun tabBarPadding(bottom: Dp = 0.dp): PaddingValues = PaddingValues(bottom = tabBarSpace() + bottom)
 
 /** An icon that changes with a quick crossfade and a slight grow (play ↔ pause), instead of swapping in one frame. */
 @Composable

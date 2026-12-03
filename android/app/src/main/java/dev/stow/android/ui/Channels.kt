@@ -87,7 +87,7 @@ fun ManageChannelsScreen(
             if (signedIn) TextButton(onClick = onImport) { Text("Import", color = Stow.colors.accent) }
             IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Add a channel", tint = Stow.colors.accent) }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             if (channels.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -280,7 +280,8 @@ fun ImportChannelsScreen(
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().background(Stow.colors.groupedBackground).navigationBarsPadding()
+                // Above the tabs, which float over the bottom of the screen.
+                Box(Modifier.fillMaxWidth().background(Stow.colors.groupedBackground).padding(bottom = tabBarSpace())
                         .padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
                     val count = selection.count
                     val enabled = count > 0
@@ -319,7 +320,7 @@ fun AutoDownloadsScreen(
             }
             return
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item {
                 Text("New videos from the channels you turn on download by themselves, at your download quality " +
                      "(on Wi-Fi only if that's on). Videos from before you turn one on don't.",

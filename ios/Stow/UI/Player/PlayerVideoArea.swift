@@ -406,9 +406,16 @@ struct PlayerVideoArea: View {
 
     // MARK: - Seeking
 
+    /// How far the bar stays in from each side: in full screen the video runs to the screen's
+    /// edges, and a bar that did too would go under the rounded corners (its ends and the dot cut
+    /// off). This lines it up with the time under it; in the page it runs edge to edge, as on YouTube.
+    private var seekInset: CGFloat { fullScreen ? 24 : 0 }
+
     /// The bar: thin along the bottom, with a dot while the controls show. A drag moves from
     /// where the video is (not where the finger lands), like YouTube; a tap jumps there.
-    private func seekBar(width: CGFloat) -> some View {
+    /// `fullWidth` is the video's; the bar is that less `seekInset` on each side.
+    private func seekBar(width fullWidth: CGFloat) -> some View {
+        let width = max(fullWidth - 2 * seekInset, 1)
         let fraction = scrubbing ?? controller.fraction
         let bufferedFraction = controller.duration > 0 ? min(controller.buffered / controller.duration, 1) : 0
         let showDot = visible || scrubbing != nil
@@ -435,6 +442,7 @@ struct PlayerVideoArea: View {
         .frame(width: width, height: 28)
         .contentShape(Rectangle())
         .gesture(scrubGesture(width: width))
+        .padding(.horizontal, seekInset)
         .frame(maxHeight: .infinity, alignment: .bottom)
         // Across the video's bottom edge, as on YouTube; lifted clear of the edge in full screen.
         .offset(y: fullScreen ? -16 : 13)
@@ -495,7 +503,9 @@ struct PlayerVideoArea: View {
     /// and the time, above the bar.
     private func scrubPreview(_ at: Double, width: CGFloat) -> some View {
         let boxWidth: CGFloat = fullScreen ? 200 : 150
-        let x = min(max(width * at - boxWidth / 2, 8), max(width - boxWidth - 8, 8))
+        // Centered over the dot, which sits `seekInset` in from the sides.
+        let dotX = seekInset + (width - 2 * seekInset) * at
+        let x = min(max(dotX - boxWidth / 2, 8), max(width - boxWidth - 8, 8))
         let fromFile = controller.fileURL != nil
         let chapter = controller.details?.chapter(at: at * controller.duration)
         return VStack(spacing: 4) {

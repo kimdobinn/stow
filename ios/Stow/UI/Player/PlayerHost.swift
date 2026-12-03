@@ -9,9 +9,17 @@ extension View {
         modifier(PlayerHost())
     }
 
-    /// Room for the mini player at the bottom of a tab, above the tab bar.
+    /// The mini player at the bottom of a tab, above the tab bar. Each screen in the tab makes
+    /// room for it with `miniPlayerRoom()`.
     func miniPlayerInset() -> some View {
         modifier(MiniPlayerInset())
+    }
+
+    /// Room at the end of a screen for the mini player, so its last rows scroll up above it. Set
+    /// on each screen: a safe area inset around the tab's navigation stack doesn't reach the
+    /// lists and scroll views of the screens inside it.
+    func miniPlayerRoom() -> some View {
+        modifier(MiniPlayerRoom())
     }
 }
 
@@ -67,23 +75,31 @@ private enum CoveredTabs {
                         navigation.navigationBar.accessibilityElementsHidden = hidden
                     }
                     UIAccessibility.post(notification: .screenChanged, argument: nil)
-                    if !hidden { expandLargeTitles(in: tabs) }
+                    if !hidden { restoreAfterFullScreen(in: tabs) }
                 }
             }
         }
     }
 
-    /// Full screen turns the window sideways, which collapses the large titles under the watch
-    /// page, and UIKit doesn't expand them again back upright. A screen still scrolled to its top
-    /// gets its large title back.
-    private static func expandLargeTitles(in tabs: UITabBarController) {
+    /// Full screen turns the window sideways and the screens under the watch page are laid out
+    /// for it; UIKit doesn't put all of it back upright. A screen can keep the sideways offset it
+    /// had landscape (the whole screen shifted aside until it's next scrolled): it goes back to
+    /// its left edge. And the large titles collapse: a screen still scrolled to its top gets its
+    /// large title back.
+    private static func restoreAfterFullScreen(in tabs: UITabBarController) {
         for navigation in navigationControllers(under: tabs) {
+            guard let root = navigation.topViewController?.view, let scrollView = firstScrollView(in: root) else { continue }
+            let inset = scrollView.adjustedContentInset
+            // Only for a screen that scrolls up and down: nothing of it is off to the side.
+            if scrollView.contentSize.width <= scrollView.bounds.width - inset.left - inset.right + 1,
+               scrollView.contentOffset.x != -inset.left {
+                scrollView.contentOffset.x = -inset.left
+            }
             guard navigation.navigationBar.prefersLargeTitles || navigation.topViewController?.navigationItem.largeTitleDisplayMode == .always,
-                  let root = navigation.topViewController?.view, let scrollView = firstScrollView(in: root) else { continue }
-            guard scrollView.contentOffset.y <= -scrollView.adjustedContentInset.top + 1 else { continue }
+                  scrollView.contentOffset.y <= -inset.top + 1 else { continue }
             navigation.navigationBar.sizeToFit()
             navigation.view.layoutIfNeeded()
-            scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: -scrollView.adjustedContentInset.top), animated: false)
+            scrollView.setContentOffset(CGPoint(x: -scrollView.adjustedContentInset.left, y: -scrollView.adjustedContentInset.top), animated: false)
         }
     }
 
@@ -117,10 +133,25 @@ private struct MiniPlayerInset: ViewModifier {
     @Environment(Shell.self) private var shell
 
     func body(content: Content) -> some View {
+        // Over the screens rather than in their safe area (see `miniPlayerRoom`), so it stays put
+        // while screens are pushed and popped under it.
+        content
+            .overlay(alignment: .bottom) {
+                if shell.showsMiniPlayer {
+                    MiniPlayer()
+                }
+            }
+    }
+}
+
+private struct MiniPlayerRoom: ViewModifier {
+    @Environment(Shell.self) private var shell
+
+    func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if shell.playback != nil, !shell.playerExpanded {
-                    MiniPlayer()
+                if shell.showsMiniPlayer {
+                    Color.clear.frame(height: MiniPlayer.height).allowsHitTesting(false)
                 }
             }
     }
@@ -129,6 +160,11 @@ private struct MiniPlayerInset: ViewModifier {
 /// The player shrunk above the tabs: the video, its title and channel, play or pause, close, and
 /// a thin line for how far it is. Tap or drag it up for the watch page; swipe it aside to close.
 struct MiniPlayer: View {
+    /// How much of the bottom of a tab it takes: its bar and the gap under it.
+    static let height: CGFloat = barHeight + bottomGap
+    private static let barHeight: CGFloat = 66
+    private static let bottomGap: CGFloat = 6
+
     @Environment(Shell.self) private var shell
     @Environment(PlaybackController.self) private var controller
     @Environment(\.stowColors) private var colors
@@ -193,7 +229,7 @@ struct MiniPlayer: View {
             .padding(.trailing, 4)
             .accessibilityLabel("Close")
         }
-        .frame(height: 66)
+        .frame(height: Self.barHeight)
         .background(colors.raised)
         .overlay(alignment: .bottomLeading) {
             GeometryReader { proxy in
@@ -208,7 +244,7 @@ struct MiniPlayer: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(colors.divider.opacity(0.6), lineWidth: 0.5)
         }
         .padding(.horizontal, 8)
-        .padding(.bottom, 6)
+        .padding(.bottom, Self.bottomGap)
         .offset(x: swipe, y: lift)
         .opacity(1 - min(abs(swipe) / 300, 0.8))
         .contentShape(Rectangle())

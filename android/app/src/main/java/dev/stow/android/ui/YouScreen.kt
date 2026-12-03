@@ -73,7 +73,7 @@ fun YouScreen(
     var newPlaylist by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         LargeTitleBar("You", onSearch, onSettings)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item(key = "account") { AccountHeader(account, onSignIn) }
 
             item(key = "history-header") {
@@ -205,7 +205,7 @@ fun HistoryScreen(history: List<Pair<VideoItem, Long>>, actions: VideoActions, o
         val rowActions = actions.copy(removeFromHistory = onRemove)
         val today = java.time.LocalDate.now()
         val days = remember(history) { history.groupBy { (_, at) -> WatchHistory.dayLabel(at, today) }.entries.toList() }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             days.forEach { (day, entries) ->
                 item(key = "d-$day") { SectionHeader(day, itemMotion()) }
                 items(entries, key = { (item, _) -> "h-" + item.id }) { (item, _) -> VideoRow(item, rowActions, modifier = itemMotion()) }

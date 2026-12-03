@@ -74,6 +74,8 @@ final class Shell {
     var playback: PlaybackRequest?
     /// The watch page is open; otherwise the mini player shows above the tabs (while `playback` is set).
     var playerExpanded = false
+    /// The mini player is up above the tabs.
+    var showsMiniPlayer: Bool { playback != nil && !playerExpanded }
     private(set) var toast: Toast?
 
     /// "Add channel to a group" is open for this channel.

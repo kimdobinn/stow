@@ -146,7 +146,8 @@ extension View {
     /// The app's routes on this navigation stack.
     func stowRoutes() -> some View {
         coveredByPlayer()
-            .navigationDestination(for: Route.self) { RouteView(route: $0).coveredByPlayer() }
+            .miniPlayerRoom()
+            .navigationDestination(for: Route.self) { RouteView(route: $0).coveredByPlayer().miniPlayerRoom() }
     }
 
     /// Out of VoiceOver's reach while the watch page covers it. Set on each screen: the modifier
@@ -183,6 +184,8 @@ private struct ToastHost: ViewModifier {
                 // Like YouTube's snackbar: up from the bottom, then a fade without moving; a new
                 // message fades the old one out as it comes in.
                 ToastView(message: toast.message)
+                    // Above the mini player, which is over the screens too.
+                    .padding(.bottom, shell.showsMiniPlayer ? MiniPlayer.height : 0)
                     .id(toast.id)
                     .motionTransition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                     .allowsHitTesting(false)

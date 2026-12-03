@@ -104,7 +104,7 @@ private let channelB = "UC" + String(repeating: "b", count: 22)
         var now = Date(timeIntervalSince1970: 1_800_000_000)
         engine.now = { now }
         try await engine.signIn(cookies: try fixture("fake-cookies.txt"), source: .file, verify: false)
-        #expect(await eventually { engine.state.lastCheck != nil && engine.state.accountFeeds != nil })
+        #expect(await eventually { engine.state.lastCheck != nil && engine.state.accountFeeds != nil && !engine.isChecking })
         #expect(repository.youtubeFeeds.subscriptions.contains { $0.id == "video000001" })
         // yt-dlp didn't read the feeds.
         #expect(!setup.youtube.flatURLs.contains(":ytsubs"))

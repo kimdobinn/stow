@@ -55,6 +55,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -93,6 +94,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -120,6 +122,11 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -167,8 +174,15 @@ private fun SettingsChoice(icon: androidx.compose.ui.graphics.vector.ImageVector
     }
 }
 
-/** How tall the mini player is, above the tabs. */
-val MiniPlayerHeight = 60.dp
+/** How tall the mini player is, above the tabs: a little lower on a short screen (a phone on its side). */
+val MiniPlayerHeight: Dp
+    @Composable @androidx.compose.runtime.ReadOnlyComposable
+    get() = if (isShortScreen) 52.dp else 60.dp
+/** The mini player floats as a card, as in iOS: this far in from the sides... */
+private val MiniPlayerInset = 8.dp
+/** ...with the video this far inside it. */
+private val MiniVideoInset = 6.dp
+private val MiniPlayerCorner = 14.dp
 
 /**
  * Where the player is, like YouTube's: 1 is the full watch page, 0 the mini player above the
@@ -333,11 +347,24 @@ fun PlayerScreen(
         val range = (miniTop - statusTop).coerceAtLeast(1f)
         // The video shrinks faster than it moves, like YouTube's.
         val sizeP = 1f - (1f - p) * (1f - p)
-        val videoWidth = if (fullscreen) width else lerp(miniHeight * 16f / 9f, width, sizeP)
-        val videoHeight = if (fullscreen) height else lerp(miniHeight, width * 9f / 16f, sizeP)
-        val videoTop = if (fullscreen) 0f else lerp(miniTop, statusTop, p)
+        // Sideways, the navigation bar (with buttons) or a camera cutout can be at either side: the
+        // mini player stays clear of them, and its card's margins, and the video's inside it, go to
+        // nothing as it opens into the watch page.
+        val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+        val cardInset = with(density) { MiniPlayerInset.toPx() }
+        val cardLeft = if (fullscreen) 0f else (sides.getLeft(density, layoutDirection) + cardInset) * (1f - p)
+        val cardRight = if (fullscreen) 0f else (sides.getRight(density, layoutDirection) + cardInset) * (1f - p)
+        val cardTop = if (fullscreen) 0f else lerp(miniTop, statusTop, p)
+        val cardHeight = if (fullscreen) height else lerp(miniHeight, width * 9f / 16f, sizeP)
+        val videoInset = if (fullscreen) 0f else with(density) { MiniVideoInset.toPx() } * (1f - p)
+        val miniVideoHeight = miniHeight - 2 * with(density) { MiniVideoInset.toPx() }
+        val videoWidth = if (fullscreen) width else lerp(miniVideoHeight * 16f / 9f, width, sizeP)
+        val videoHeight = cardHeight - 2 * videoInset
+        val videoTop = cardTop + videoInset
         val swipe = sheet.swipe.value
         val miniAlpha = ((1f - p * 4f) * (1f - abs(swipe) / width)).coerceIn(0f, 1f)
+        val miniLeft = cardLeft + videoInset
 
         // Drag up and down: follows the finger, then settles at the nearer end (or where it was flicked).
         // In full screen, a drag down pulls the video with the finger; far enough (or flicked) leaves full screen.
@@ -510,14 +537,19 @@ fun PlayerScreen(
         // The mini player's bar: title, play/pause, close, and a thin progress line.
         // Kept while a drag that began on it lasts: taking it away as it fades would end the drag
         // halfway (the page would fall back to the mini player).
+        // A card floating over the screen, like the tabs under it: the list shows around it as it
+        // scrolls (as a full-width strip, rows were cut off at its edge and showed in the gap below).
         if ((miniAlpha > 0.001f || dragging) && current != null && !fullscreen) {
-            Column(Modifier.offset { IntOffset(swipe.roundToInt(), videoTop.roundToInt()) }
-                    .width(width.px()).height(videoHeight.px()).graphicsLayer { alpha = miniAlpha }
-                    .background(Stow.colors.raised)
+            val shape = RoundedCornerShape(MiniPlayerCorner)
+            Column(Modifier.offset { IntOffset((cardLeft + swipe).roundToInt(), cardTop.roundToInt()) }
+                    .width((width - cardLeft - cardRight).px()).height(cardHeight.px()).graphicsLayer { alpha = miniAlpha }
+                    .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
+                    .clip(shape).background(Stow.colors.raised)
+                    .border(0.5.dp, Stow.colors.divider.copy(alpha = 0.6f), shape)
                     .then(verticalDrag).then(sideSwipe)
                     .clickable(enabled = p < 0.01f) { sheet.expand() }) {
                 Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(videoWidth.px()))
+                    Spacer(Modifier.width((videoInset + videoWidth).px()))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(current.video.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(current.video.channelTitle, fontSize = 12.sp, color = Stow.colors.secondaryText, maxLines = 1)
@@ -533,7 +565,7 @@ fun PlayerScreen(
         }
 
         // The video itself: one player view, from full screen down to the mini player.
-        Box(Modifier.offset { IntOffset(if (p < 0.01f) swipe.roundToInt() else 0, videoTop.roundToInt()) }
+        Box(Modifier.offset { IntOffset((miniLeft + if (p < 0.01f) swipe else 0f).roundToInt(), videoTop.roundToInt()) }
                 .width(videoWidth.px()).height(videoHeight.px())
                 .graphicsLayer {
                     alpha = if (p < 0.01f) (1f - abs(swipe) / width).coerceIn(0f, 1f) else 1f
@@ -546,18 +578,15 @@ fun PlayerScreen(
                     }
                 }
                 .background(Color.Black).then(verticalDrag).then(if (p < 0.01f) sideSwipe else Modifier)) {
-            // The video surface takes its place on screen when it's laid out. One that starts while
-            // the player is opening (a stream looked up ahead starts at once) would keep the mini
-            // player's size, as the opening only scales the drawing: re-measure it once settled.
-            var playerView by remember { mutableStateOf<PlayerView?>(null) }
-            LaunchedEffect(playerView) {
-                val view = playerView ?: return@LaunchedEffect
-                snapshotFlow { sheet.progress.value.let { it == 0f || it == 1f } }
-                    .collect { settled -> if (settled) view.videoSurfaceView?.requestLayout() }
-            }
+            // The video surface keeps the size it had when it started: resized while the player
+            // opens, it stayed mini player sized in the corner of the full-size player. So the
+            // view is always laid out at the watch page's size (the whole screen in full screen),
+            // and only scaled down to the box as it shrinks: the box is 16:9 all the way down.
+            val fullWidth = width.roundToInt()
+            val fullHeight = (if (fullscreen) height else width * 9f / 16f).roundToInt()
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).also { playerView = it }.apply {
+                    PlayerView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         useController = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -567,7 +596,16 @@ fun PlayerScreen(
                 },
                 // Listening: the screen may sleep (it's like music).
                 update = { it.player = player; it.keepScreenOn = !listenOnly },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.layout { measurable, constraints ->
+                    val view = measurable.measure(Constraints.fixed(fullWidth, fullHeight))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        view.placeWithLayer(0, 0) {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = constraints.maxWidth.toFloat() / fullWidth
+                            scaleY = constraints.maxHeight.toFloat() / fullHeight
+                        }
+                    }
+                },
             )
             // A streamed video's thumbnail, dimmed, while it's looked up and loads: the empty
             // player would be black. It fades out as the first frame comes (and is back at once
@@ -900,8 +938,11 @@ private fun PlayerControls(
                enter = fadeIn(tween(Motion.SHORT, delayMillis = 300)), exit = fadeOut(tween(100))) {
             androidx.compose.material3.CircularProgressIndicator(Modifier.size(44.dp), color = Color.White, strokeWidth = 3.dp)
         }
+        // The end of the video: its card takes the controls' place (drawn over them, they showed
+        // through it and the full-screen button under its text could still be tapped).
+        val done = ended && scrubbing == null
         // The controls fade in quickly and out a little slower, like YouTube's.
-        AnimatedVisibility(visible, enter = fadeIn(tween(Motion.SHORT, easing = LinearOutSlowInEasing)),
+        AnimatedVisibility(visible && !done, enter = fadeIn(tween(Motion.SHORT, easing = LinearOutSlowInEasing)),
                            exit = fadeOut(tween(220, easing = FastOutLinearInEasing)), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
                 Row(Modifier.fillMaxWidth().padding(4.dp).align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
@@ -939,24 +980,28 @@ private fun PlayerControls(
                     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, bottom = if (fullscreen) 34.dp else 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         val shown = scrubbing?.let { (it * duration).toLong() } ?: position
-                        Text("${Format.duration(shown)} / ${Format.duration(duration)}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        // The playing chapter's name, like YouTube's: tap it for the list.
-                        val chapter = dev.stow.android.sync.Chapters.at(chapters, shown)
-                        if (chapter != null) {
-                            Row(Modifier.weight(1f, fill = false).clip(CircleShape).clickable { onChapters(); lastTouch = System.currentTimeMillis() }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("·", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-                                Spacer(Modifier.width(6.dp))
-                                AnimatedContent(chapter.title, transitionSpec = { fadeIn(tween(Motion.SHORT)) togetherWith fadeOut(tween(100)) },
-                                                modifier = Modifier.weight(1f, fill = false), label = "chapter") { title ->
-                                    Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                                         overflow = TextOverflow.Ellipsis)
+                        // The time and the chapter take all the room left of the full-screen button, so the
+                        // button stays at the right edge. (A spacer beside the chapter, both stretching,
+                        // split that room in half: the button stood further in the shorter the chapter's name.)
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${Format.duration(shown)} / ${Format.duration(duration)}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            // The playing chapter's name, like YouTube's: tap it for the list.
+                            val chapter = dev.stow.android.sync.Chapters.at(chapters, shown)
+                            if (chapter != null) {
+                                Row(Modifier.weight(1f, fill = false).clip(CircleShape).clickable { onChapters(); lastTouch = System.currentTimeMillis() }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("·", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    AnimatedContent(chapter.title, transitionSpec = { fadeIn(tween(Motion.SHORT)) togetherWith fadeOut(tween(100)) },
+                                                    modifier = Modifier.weight(1f, fill = false), label = "chapter") { title ->
+                                        Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                                             overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Chapters", tint = Color.White,
+                                         modifier = Modifier.size(16.dp))
                                 }
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Chapters", tint = Color.White,
-                                     modifier = Modifier.size(16.dp))
                             }
                         }
-                        Spacer(Modifier.weight(1f))
                         IconButton(onClick = onFullscreen) {
                             Icon(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, contentDescription = "Full screen", tint = Color.White)
                         }
@@ -965,7 +1010,6 @@ private fun PlayerControls(
             }
         }
         // The end of the video: the calm stop fades in rather than cutting in.
-        val done = ended && scrubbing == null
         Appear(done, Modifier.fillMaxSize(), enter = fadeIn(Motion.enter(Motion.MEDIUM)), exit = fadeOut(tween(Motion.SHORT))) {
             DoneOverlay(nextTitle = nextTitle.takeIf { hasNext },
                 onReplay = { player.seekTo(0); player.play() },

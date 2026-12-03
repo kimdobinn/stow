@@ -19,7 +19,8 @@ final class PlayerVideoView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// Shows the player's video here. Whichever surface last appeared on screen holds it.
+/// Shows the player's video here. Whichever surface last appeared on screen holds it; when that one
+/// goes, the newest one left takes it back.
 struct VideoSurface: UIViewRepresentable {
     let controller: PlaybackController
     var fill = false
@@ -51,9 +52,27 @@ struct VideoSurface: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
+        /// The surfaces on screen, oldest first.
+        private static var shown: [Shown] = []
+
+        private struct Shown {
+            weak var holder: Holder?
+        }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { adopt() }
+            Self.shown.removeAll { $0.holder == nil || $0.holder === self }
+            if window != nil {
+                Self.shown.append(Shown(holder: self))
+                adopt()
+            } else if video.superview === self {
+                // Going away with the video: the newest surface still on screen takes it back.
+                // Closing the watch page, its surface can take the video back from the mini player
+                // while it slides away (an update, e.g. a download's progress, re-adopts it); the
+                // mini player would stay black until it next updated, which a paused or ended
+                // video never does.
+                Self.shown.last { $0.holder?.video === video }?.holder?.adopt()
+            }
         }
 
         func adopt() {

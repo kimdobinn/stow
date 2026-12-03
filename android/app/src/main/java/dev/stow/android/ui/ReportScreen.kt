@@ -55,7 +55,7 @@ fun ReportScreen(
 
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Your week", onBack)
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item {
                 Column(Modifier.padding(16.dp)) {
                     Text(Format.minutes(total), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
@@ -70,12 +70,17 @@ fun ReportScreen(
                 Row(Modifier.fillMaxWidth().height(150.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Bottom) {
                     thisWeek.forEachIndexed { i, day ->
-                        Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
-                            Text(if (day.seconds >= 60) "${day.seconds / 60}" else "", fontSize = 11.sp, color = Stow.colors.secondaryText)
-                            val fraction = (day.seconds.toFloat() / most).coerceIn(0.02f, 1f)
-                            Box(Modifier.fillMaxWidth().fillMaxHeight(fraction * 0.8f)
-                                    .graphicsLayer { scaleY = grow.value; transformOrigin = TransformOrigin(0.5f, 1f) }.clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                    .background(if (i == thisWeek.lastIndex) Stow.colors.accent else Stow.colors.secondaryText.copy(alpha = 0.45f)))
+                        Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            // The bar and its minutes get what the day's name leaves (with large text, a
+                            // bar sized from the whole height pushed the name down out of line).
+                            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                                   verticalArrangement = Arrangement.Bottom) {
+                                Text(if (day.seconds >= 60) "${day.seconds / 60}" else "", fontSize = 11.sp, color = Stow.colors.secondaryText)
+                                val fraction = (day.seconds.toFloat() / most).coerceIn(0.02f, 1f)
+                                Box(Modifier.fillMaxWidth().fillMaxHeight(fraction)
+                                        .graphicsLayer { scaleY = grow.value; transformOrigin = TransformOrigin(0.5f, 1f) }.clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                        .background(if (i == thisWeek.lastIndex) Stow.colors.accent else Stow.colors.secondaryText.copy(alpha = 0.45f)))
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()), fontSize = 11.sp, color = Stow.colors.secondaryText)
                         }

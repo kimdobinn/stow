@@ -135,7 +135,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
 
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
         BackTopBar("Settings", onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp + tabBarSpace())) {
             if (standaloneMode) StandaloneSections(repository, onSignIn, onManageChannels, onImport, notify)
             Section("Appearance") {
                 ThemePicker(theme, repository.prefs::setTheme)

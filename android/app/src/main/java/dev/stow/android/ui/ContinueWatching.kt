@@ -85,7 +85,9 @@ internal fun ShelfCard(item: VideoItem, actions: VideoActions, detail: String?, 
         } else {
             Thumbnail(item, Modifier.fillMaxWidth(), rounded = 14.dp)
         }
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+        // Clear of the card's rounded bottom corners, which the press is clipped to: the last line
+        // reached into them, and a letter hanging left at its start (the j of "jawed") was cut off.
+        Row(Modifier.padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(start = 2.dp)) {
                 Text(item.video.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp,
                      maxLines = 2, overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
