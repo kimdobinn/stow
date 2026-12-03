@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.12",
+          "buildVersion": "15",
+          "date": "2026-12-03",
+          "localizedDescription": "Lists end above the mini player, Settings values stay on the right with larger text, and the full-screen seek bar stays clear of the corners.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.12/Stow-0.2.12.ipa",
+          "size": 16845020,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.11",
           "buildVersion": "14",
           "date": "2026-12-02",
