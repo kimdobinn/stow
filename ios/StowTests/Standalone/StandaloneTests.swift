@@ -61,7 +61,29 @@ import Testing
         #expect(SignInView.isBlocked(url: URL(string: "https://accounts.google.com/signin/rejected"), title: nil))
         #expect(SignInView.isBlocked(url: nil, title: "This browser or app may not be secure"))
         #expect(!SignInView.isBlocked(url: URL(string: "https://accounts.google.com/v3/signin/identifier"), title: "Sign in - Google Accounts"))
-        #expect(SignInView.loginURL.absoluteString == "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/")
+    }
+
+    @Test func googlesLoginGoesOnThroughYouTubesSignInStep() throws {
+        let login = try #require(URLComponents(url: SignInView.loginURL, resolvingAgainstBaseURL: false))
+        #expect(login.host == "accounts.google.com")
+        #expect(login.queryItems?.first { $0.name == "continue" }?.value
+                == "https://m.youtube.com/signin?action_handle_signin=true&app=m&next=https%3A%2F%2Fm.youtube.com%2F")
+        #expect(login.queryItems?.count == 3)
+        #expect(SignInView.passiveURL.absoluteString == SignInView.loginURL.absoluteString + "&passive=true")
+    }
+
+    @Test func aYouTubePageSignedInToGoogleOnlyGoesThroughYouTubesSignIn() {
+        func needs(_ url: String, loading: Bool = false, loginInfo: Bool = false, google: Bool = true) -> Bool {
+            SignInView.needsYouTubeSignIn(url: URL(string: url), isLoading: loading, hasLoginInfo: loginInfo, hasGoogleSession: google)
+        }
+        #expect(needs("https://m.youtube.com/"))
+        #expect(needs("https://www.youtube.com/?app=desktop"))
+        #expect(!needs("https://m.youtube.com/", loading: true))
+        #expect(!needs("https://m.youtube.com/", loginInfo: true))
+        #expect(!needs("https://m.youtube.com/", google: false))
+        #expect(!needs("https://m.youtube.com/signin?action_handle_signin=true"))
+        #expect(!needs("https://accounts.google.com/ServiceLogin"))
+        #expect(!needs("https://accounts.youtube.com/accounts/SetSID"))
     }
 
     @Test func signedInGoesToAPageWithoutYouTubesScripts() {

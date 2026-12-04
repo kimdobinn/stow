@@ -112,7 +112,36 @@ private struct BlockedBanner: View {
 /// The WKWebView: a non-persistent store (nothing reaches disk) and Mobile Safari's exact user
 /// agent. WKWebView's own lacks the "Version/… Safari/…" part, which is what Google blocks.
 struct SignInView: UIViewRepresentable {
-    static let loginURL = URL(string: "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/")!
+    /// YouTube's own sign-in step: it takes Google's session and sets youtube.com's LOGIN_INFO, which
+    /// yt-dlp needs. YouTube's desktop page goes through it by itself (the Mac's sign-in lands there);
+    /// its mobile page doesn't, and only shows its own "Sign in" button, so the phone goes there
+    /// straight after Google's login, as that button does. `next` is a youtube.com page, which
+    /// `quietPage` turns into robots.txt.
+    static let youtubeSignIn = "https://m.youtube.com/signin?action_handle_signin=true&app=m&next=https%3A%2F%2Fm.youtube.com%2F"
+    /// Google's login, then YouTube's sign-in step.
+    static let loginURL: URL = {
+        var components = URLComponents(string: "https://accounts.google.com/ServiceLogin")!
+        components.queryItems = [URLQueryItem(name: "service", value: "youtube"), URLQueryItem(name: "uilel", value: "3"),
+                                 URLQueryItem(name: "continue", value: youtubeSignIn)]
+        // URLQueryItem leaves "&", "=" and "%" of the inner URL as they are: encode them for Google.
+        components.percentEncodedQuery = components.queryItems!.map { item in
+            "\(item.name)=\(item.value!.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~")))!)"
+        }.joined(separator: "&")
+        return components.url!
+    }()
+    /// The same without a login page: Google signs straight in with the session it already has.
+    static let passiveURL = URL(string: loginURL.absoluteString + "&passive=true")!
+    /// How many times one sign-in screen sends a signed-out youtube.com page through `passiveURL`.
+    static let passiveTries = 2
+
+    /// Google is signed in but YouTube isn't (no LOGIN_INFO): a youtube.com page showing its own
+    /// "Sign in" button, where the sign-in screen used to stop. It goes through YouTube's sign-in
+    /// step (`passiveURL`) instead.
+    static func needsYouTubeSignIn(url: URL?, isLoading: Bool, hasLoginInfo: Bool, hasGoogleSession: Bool) -> Bool {
+        guard !isLoading, !hasLoginInfo, hasGoogleSession, let url, let host = url.host()?.lowercased(),
+              host == "www.youtube.com" || host == "m.youtube.com" else { return false }
+        return !url.path().hasPrefix("/signin")
+    }
 
     /// A new value clears the web view's cookies and opens the login again (after a refused sign-in).
     var restart = 0
@@ -192,6 +221,8 @@ struct SignInView: UIViewRepresentable {
         /// The session already exported (and refused): only a different one counts as signed in.
         private var exported: String?
         private var loggedAgent = false
+        /// Times this screen sent a signed-out youtube.com page through YouTube's sign-in step.
+        private var passiveTries = 0
         private let log = Logger(subsystem: "dev.stow.ios", category: "sign-in")
 
         init(_ parent: SignInView) {
@@ -207,6 +238,7 @@ struct SignInView: UIViewRepresentable {
             await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
             guard !closed else { return }
             done = false
+            passiveTries = 0
             log.info("Sign-in refused: starting again")
             webView.load(URLRequest(url: SignInView.loginURL))
         }
@@ -254,6 +286,16 @@ struct SignInView: UIViewRepresentable {
             let store = webView.configuration.websiteDataStore.httpCookieStore
             let cookies = await store.allCookies().map(NetscapeCookie.init)
             let fingerprint = NetscapeCookies.sessionFingerprint(cookies)
+            // Google signed in, YouTube didn't: its mobile page waits on its own "Sign in" button.
+            if !done, !closed, passiveTries < SignInView.passiveTries,
+               SignInView.needsYouTubeSignIn(url: webView.url, isLoading: webView.isLoading,
+                                             hasLoginInfo: NetscapeCookies.hasLoginInfo(cookies),
+                                             hasGoogleSession: NetscapeCookies.hasGoogleSession(cookies)) {
+                passiveTries += 1
+                log.info("Signed in to Google but not YouTube: going through YouTube's sign-in")
+                webView.load(URLRequest(url: SignInView.passiveURL))
+                return
+            }
             guard !done, SignInView.isSignedIn(host: webView.url?.host(), isLoading: webView.isLoading,
                                                fingerprint: fingerprint, before: exported) else { return }
             done = true

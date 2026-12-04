@@ -92,6 +92,15 @@ object NetscapeCookies {
 
     fun isSignedIn(cookies: List<Cookie>, nowMs: Long): Boolean = sessionFingerprint(cookies, nowMs) != null
 
+    /** youtube.com has an unexpired LOGIN_INFO: YouTube's own sign-in step has run. */
+    fun hasLoginInfo(cookies: List<Cookie>, nowMs: Long): Boolean =
+        cookies.any { it.name == LOGIN_INFO && matches(it.domain, "youtube.com") && (it.expiry?.let { e -> e > nowMs / 1000 } ?: true) }
+
+    /** Google's session is there (a SAPISID-family cookie on youtube.com or google.com): Google's login is done. */
+    fun hasGoogleSession(cookies: List<Cookie>, nowMs: Long): Boolean =
+        cookies.any { it.name in SAPISID_NAMES && (matches(it.domain, "youtube.com") || matches(it.domain, "google.com")) &&
+                      (it.expiry?.let { e -> e > nowMs / 1000 } ?: true) }
+
     /** When youtube.com's LOGIN_INFO runs out (epoch seconds), if the cookies say. */
     fun loginInfoExpiry(cookies: List<Cookie>): Long? =
         cookies.filter { it.name == LOGIN_INFO && matches(it.domain, "youtube.com") }.mapNotNull { it.expiry }.maxOrNull()

@@ -761,3 +761,17 @@ import Testing
         #expect(!DownloadSearch.matches(video, "안녕히"))
     }
 }
+
+@Suite struct SignInSessionTests {
+    @Test func googlesAndYouTubesSessionsAreToldApart() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let google = [NetscapeCookie(domain: ".google.com", expires: nil, name: "SAPISID", value: "x"),
+                      NetscapeCookie(domain: ".youtube.com", expires: nil, name: "__Secure-3PAPISID", value: "y")]
+        #expect(NetscapeCookies.hasGoogleSession(google, now: now))
+        #expect(!NetscapeCookies.hasLoginInfo(google, now: now))
+        let youtube = google + [NetscapeCookie(domain: ".youtube.com", expires: now + 60, name: "LOGIN_INFO", value: "z")]
+        #expect(NetscapeCookies.hasLoginInfo(youtube, now: now))
+        #expect(!NetscapeCookies.hasLoginInfo([NetscapeCookie(domain: ".youtube.com", expires: now - 1, name: "LOGIN_INFO", value: "z")], now: now))
+        #expect(!NetscapeCookies.hasGoogleSession([NetscapeCookie(domain: ".youtube.com", expires: nil, name: "VISITOR_INFO1_LIVE", value: "v")], now: now))
+    }
+}

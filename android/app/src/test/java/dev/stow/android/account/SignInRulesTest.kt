@@ -50,4 +50,37 @@ class SignInRulesTest {
         assertEquals(null, SignInRules.quietPage("https://www.youtube.com/", hasSession = false))
         assertEquals(null, SignInRules.quietPage("https://www.youtube.com/robots.txt", hasSession = true))
     }
+
+    @Test fun googlesLoginGoesOnThroughYouTubesSignInStep() {
+        val login = java.net.URI(SignInRules.LOGIN_URL)
+        assertEquals("accounts.google.com", login.host)
+        val continueTo = login.rawQuery.split('&').first { it.startsWith("continue=") }.removePrefix("continue=")
+        assertEquals("https://m.youtube.com/signin?action_handle_signin=true&app=m&next=https%3A%2F%2Fm.youtube.com%2F",
+                     java.net.URLDecoder.decode(continueTo, "UTF-8"))
+        assertTrue(SignInRules.PASSIVE_URL.startsWith(SignInRules.LOGIN_URL) && SignInRules.PASSIVE_URL.endsWith("&passive=true"))
+    }
+
+    @Test fun aYouTubePageSignedInToGoogleOnlyGoesThroughYouTubesSignIn() {
+        fun needs(url: String, loading: Boolean = false, loginInfo: Boolean = false, google: Boolean = true) =
+            SignInRules.needsYouTubeSignIn(url, loading, loginInfo, google)
+        assertTrue(needs("https://m.youtube.com/"))
+        assertTrue(needs("https://www.youtube.com/?app=desktop"))
+        assertFalse("still loading", needs("https://m.youtube.com/", loading = true))
+        assertFalse("YouTube signed in", needs("https://m.youtube.com/", loginInfo = true))
+        assertFalse("Google not signed in yet", needs("https://m.youtube.com/", google = false))
+        assertFalse("YouTube's sign-in step itself", needs("https://m.youtube.com/signin?action_handle_signin=true"))
+        assertFalse(needs("https://accounts.google.com/ServiceLogin"))
+        assertFalse(needs("https://accounts.youtube.com/accounts/SetSID"))
+    }
+
+    @Test fun googlesAndYouTubesSessionsAreToldApart() {
+        val now = 1_800_000_000_000L
+        val google = listOf(Cookie(".google.com", "SAPISID", "x"), Cookie(".youtube.com", "__Secure-3PAPISID", "y"))
+        assertTrue(NetscapeCookies.hasGoogleSession(google, now))
+        assertFalse(NetscapeCookies.hasLoginInfo(google, now))
+        val youtube = google + Cookie(".youtube.com", "LOGIN_INFO", "z", expiry = now / 1000 + 60)
+        assertTrue(NetscapeCookies.hasLoginInfo(youtube, now))
+        assertFalse("expired", NetscapeCookies.hasLoginInfo(listOf(Cookie(".youtube.com", "LOGIN_INFO", "z", expiry = now / 1000 - 1)), now))
+        assertFalse(NetscapeCookies.hasGoogleSession(listOf(Cookie(".youtube.com", "VISITOR_INFO1_LIVE", "v")), now))
+    }
 }

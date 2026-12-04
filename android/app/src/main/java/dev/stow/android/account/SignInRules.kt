@@ -2,8 +2,21 @@ package dev.stow.android.account
 
 /** The web sign-in's rules (the Mac's, plus what Android's WebView needs), pure so they're tested. */
 object SignInRules {
-    /** The same page the Mac opens. */
-    const val LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/"
+    /**
+     * YouTube's own sign-in step: it takes Google's session and sets youtube.com's LOGIN_INFO, which
+     * yt-dlp needs. YouTube's desktop page goes through it by itself (the Mac's sign-in lands there);
+     * its mobile page doesn't, and only shows its own "Sign in" button, so the phones go there
+     * straight after Google's login, as that button does. `next` is a youtube.com page, which
+     * [quietPage] turns into robots.txt.
+     */
+    private const val YOUTUBE_SIGN_IN = "https://m.youtube.com/signin?action_handle_signin=true&app=m&next=https%3A%2F%2Fm.youtube.com%2F"
+    private val CONTINUE = java.net.URLEncoder.encode(YOUTUBE_SIGN_IN, "UTF-8")
+    /** Google's login, then YouTube's sign-in step. */
+    val LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&continue=$CONTINUE"
+    /** The same without a login page: Google signs straight in with the session it already has. */
+    val PASSIVE_URL = "$LOGIN_URL&passive=true"
+    /** How many times one sign-in screen sends a signed-out youtube.com page through [PASSIVE_URL]. */
+    const val PASSIVE_TRIES = 2
     /** Where the exported cookies are read from: www before m, so www's copy wins. */
     val EXPORT_URLS = listOf("https://www.youtube.com", "https://m.youtube.com", "https://accounts.google.com", "https://www.google.com")
     const val HELP = "Export cookies.txt for youtube.com from a desktop browser, ideally from a private window you then close, " +
@@ -33,6 +46,18 @@ object SignInRules {
     }
 
     private const val ROBOTS = "/robots.txt"
+
+    /**
+     * Google is signed in but YouTube isn't (no LOGIN_INFO): a youtube.com page showing its own
+     * "Sign in" button, where the sign-in screen used to stop. It goes through YouTube's sign-in
+     * step ([PASSIVE_URL]) instead.
+     */
+    fun needsYouTubeSignIn(url: String?, loading: Boolean, hasLoginInfo: Boolean, hasGoogleSession: Boolean): Boolean {
+        if (loading || hasLoginInfo || !hasGoogleSession || url == null) return false
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return (host == "www.youtube.com" || host == "m.youtube.com") && !uri.path.orEmpty().startsWith("/signin")
+    }
 
     /** Signed in: on youtube.com, the page done loading, and a session that wasn't there when the screen opened. */
     fun isDone(host: String?, loading: Boolean, fingerprint: String?, initialFingerprint: String?): Boolean =

@@ -123,6 +123,8 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
     var webView by remember { mutableStateOf<WebView?>(null) }
     var finished by remember { mutableStateOf(false) }
     val sessions = remember { SignInRules.Sessions() }
+    /** Times this screen sent a signed-out youtube.com page through YouTube's sign-in step. */
+    var passiveTries by remember { mutableStateOf(0) }
 
     fun wipe(then: (() -> Unit)? = null) {
         webView?.clearCache(true)
@@ -134,6 +136,7 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
         val view = webView ?: return
         view.stopLoading()
         blocked = false
+        passiveTries = 0
         wipe { if (!finished) view.loadUrl(SignInRules.LOGIN_URL) }
         Log.i("Stow", "Sign-in refused: starting again")
     }
@@ -152,8 +155,18 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
         if (finished || saving) return
         val host = view.url?.let { Uri.parse(it).host }
         val now = System.currentTimeMillis()
-        val fingerprint = if (host.orEmpty().endsWith("youtube.com")) NetscapeCookies.sessionFingerprint(SignInWeb.export(now), now) else null
-        if (!sessions.take(host, loading || view.progress < 100, fingerprint)) return
+        val cookies = if (host.orEmpty().endsWith("youtube.com")) SignInWeb.export(now) else emptyList()
+        val fingerprint = NetscapeCookies.sessionFingerprint(cookies, now)
+        val busy = loading || view.progress < 100
+        // Google signed in, YouTube didn't: its mobile page waits on its own "Sign in" button.
+        if (passiveTries < SignInRules.PASSIVE_TRIES &&
+            SignInRules.needsYouTubeSignIn(view.url, busy, NetscapeCookies.hasLoginInfo(cookies, now), NetscapeCookies.hasGoogleSession(cookies, now))) {
+            passiveTries++
+            Log.i("Stow", "Signed in to Google but not YouTube: going through YouTube's sign-in")
+            view.loadUrl(SignInRules.PASSIVE_URL)
+            return
+        }
+        if (!sessions.take(host, busy, fingerprint)) return
         saving = true
         scope.launch {
             delay(1_000)

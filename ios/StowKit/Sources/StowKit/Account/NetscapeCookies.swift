@@ -109,6 +109,18 @@ public enum NetscapeCookies {
         sessionFingerprint(cookies, now: now) != nil
     }
 
+    /// youtube.com has an unexpired LOGIN_INFO: YouTube's own sign-in step has run.
+    public static func hasLoginInfo(_ cookies: [NetscapeCookie], now: Date = .now) -> Bool {
+        cookies.contains { $0.name == loginInfoCookieName && $0.matches("youtube.com") && ($0.expires.map { $0 > now } ?? true) }
+    }
+
+    /// Google's session is there (a SAPISID-family cookie on youtube.com or google.com): Google's login is done.
+    public static func hasGoogleSession(_ cookies: [NetscapeCookie], now: Date = .now) -> Bool {
+        cookies.contains {
+            sapisidCookieNames.contains($0.name) && ($0.matches("youtube.com") || $0.matches("google.com")) && ($0.expires.map { $0 > now } ?? true)
+        }
+    }
+
     /// When youtube.com's LOGIN_INFO runs out (nil for a session cookie or none at all).
     public static func loginInfoExpiry(_ cookies: [NetscapeCookie]) -> Date? {
         cookies.filter { $0.name == loginInfoCookieName && $0.matches("youtube.com") }.compactMap(\.expires).max()
