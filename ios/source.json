@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.13",
+          "buildVersion": "16",
+          "date": "2026-12-04",
+          "localizedDescription": "Signing in to YouTube finishes and comes back to Stow, instead of stopping on YouTube's mobile site.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.13/Stow-0.2.13.ipa",
+          "size": 16848908,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.12",
           "buildVersion": "15",
           "date": "2026-12-03",
