@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -938,9 +939,10 @@ class MainActivity : ComponentActivity() {
         val short = dev.stow.android.ui.isShortScreen
         val barHeight = if (short) 46.dp else 62.dp
         val capsule = RoundedCornerShape(barHeight / 2)
+        // On a tablet it stays a phone's width, in the middle, instead of stretching edge to edge.
         Box(Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = if (short) 4.dp else 8.dp)) {
-            Row(Modifier.fillMaxWidth().height(barHeight)
+                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = if (short) 4.dp else 8.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.widthIn(max = dev.stow.android.ui.FloatingBarMaxWidth).fillMaxWidth().height(barHeight)
                     .shadow(10.dp, capsule, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.18f))
                     .clip(capsule).background(Stow.colors.raised)
                     .border(0.5.dp, Stow.colors.divider.copy(alpha = 0.6f), capsule)

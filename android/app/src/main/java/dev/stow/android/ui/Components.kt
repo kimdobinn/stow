@@ -100,6 +100,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -470,7 +472,7 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
             // The picture gives way to the text: a narrower screen, or larger text, takes some of its
             // width, so a title still gets a few words a line beside it.
             val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            Thumbnail(item, Modifier.fillMaxWidth(0.4f / fontScale).widthIn(max = 156.dp), rounded = 10.dp) {
+            Thumbnail(item, Modifier.widthFraction(0.4f / fontScale, max = RowThumbnailMaxWidth), rounded = 10.dp) {
                 if (selection != null) Appear(selecting, Modifier.align(Alignment.TopStart).padding(6.dp),
                                    enter = fadeIn(tween(Motion.SHORT)) + scaleIn(tween(Motion.SHORT), initialScale = 0.6f),
                                    exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.6f)) {
@@ -653,6 +655,47 @@ val isShortScreen: Boolean
     get() = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < SHORT_SCREEN_DP
 
 private const val SHORT_SCREEN_DP = 480
+
+/** The widest the floating tabs and the mini player get: on a tablet they sit in the middle instead of running edge to edge. */
+val FloatingBarMaxWidth = 560.dp
+
+/** The widest a list row's thumbnail gets: on a tablet, 40% of the row would be a picture taller than the rest of the row. */
+private val RowThumbnailMaxWidth = 260.dp
+
+/** This [fraction] of the width there is, but no wider than [max]. */
+fun Modifier.widthFraction(fraction: Float, max: Dp): Modifier = layout { measurable, constraints ->
+    val width = minOf((constraints.maxWidth * fraction).roundToInt(), max.roundToPx()).coerceAtLeast(constraints.minWidth)
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/** How many video cards fit side by side: one on a phone held upright, two or more on a tablet or a phone on its side. */
+val cardColumns: Int
+    @Composable @androidx.compose.runtime.ReadOnlyComposable
+    get() = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / CARD_MIN_WIDTH_DP).coerceIn(1, 4)
+
+private const val CARD_MIN_WIDTH_DP = 360
+
+/**
+ * Video cards, [columns] to a row (each row one item of the list). [card] gets the modifier to put
+ * on its card: the list's motion when there's one to a row, its share of the row otherwise.
+ */
+fun androidx.compose.foundation.lazy.LazyListScope.videoCards(
+    videos: List<VideoItem>, columns: Int, key: (VideoItem) -> String,
+    card: @Composable androidx.compose.foundation.lazy.LazyItemScope.(VideoItem, Modifier) -> Unit,
+) {
+    if (columns <= 1) {
+        items(videos.size, key = { key(videos[it]) }) { card(videos[it], itemMotion()) }
+    } else {
+        val rows = videos.chunked(columns)
+        items(rows.size, key = { key(rows[it].first()) }) {
+            Row(itemMotion().fillMaxWidth()) {
+                rows[it].forEach { video -> card(video, Modifier.weight(1f)) }
+                repeat(columns - rows[it].size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
 
 /** The room a screen leaves at its bottom for the tabs, or at least for the navigation bar when there are none. */
 @Composable

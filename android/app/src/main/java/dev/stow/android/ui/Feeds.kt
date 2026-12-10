@@ -217,6 +217,7 @@ fun HomeScreen(
             Chip(if (groups.isEmpty()) "New group" else "", false, onClick = onNewGroup,
                  leading = { Icon(Icons.Filled.Add, contentDescription = "New group", tint = Stow.colors.text, modifier = Modifier.size(18.dp)) })
         }
+        val columns = cardColumns
         Refreshable(onRefresh) { listState ->
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
@@ -242,7 +243,7 @@ fun HomeScreen(
                         }
                     }
                     // New videos after a refresh fade in while the rest slide down; switching chips fades one list into the other.
-                    items(videos, key = { "all-" + it.id }) { VideoCard(it, avatars[it.video.channelId], actions, itemMotion()) }
+                    videoCards(videos, columns, { "all-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
                     item(key = "end") {
                         EndNote(modifier = itemMotion(), text = when {
                                     standalone != null && videos.isEmpty() -> "Nothing here yet. Pull down to check your channels."
@@ -263,12 +264,12 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        items(fresh, key = { "g-" + it.id }) { VideoCard(it, avatars[it.video.channelId], actions, itemMotion()) }
+                        videoCards(fresh, columns, { "g-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
                         item(key = "caught-up") {
                             CaughtUp(todaySeconds, watched.size, showWatched, onToggle = { showWatched = !showWatched }, onReport = onReport,
                                      what = "That's everything new from ${group.name}.", modifier = itemMotion())
                         }
-                        if (showWatched) items(watched, key = { "gw-" + it.id }) { VideoCard(it, avatars[it.video.channelId], actions, itemMotion()) }
+                        if (showWatched) videoCards(watched, columns, { "gw-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
                     }
                 }
             }
@@ -423,11 +424,12 @@ fun SubscriptionsScreen(
                 TextButton(onClick = { actions.openChannel(id) }) { Text("View channel", color = Color3D()) }
             }
         }
+        val columns = cardColumns
         Refreshable(onRefresh) { listState ->
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
                 if (shown.isEmpty()) item(key = "empty") { Box(itemMotion()) { EmptyState(emptyText) } }
-                items(shown, key = { it.id }) { VideoCard(it, avatars[it.video.channelId], actions, itemMotion()) }
+                videoCards(shown, columns, { it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
                 if (shown.isNotEmpty()) item(key = "end") { EndNote(endText, itemMotion()) }
             }
         }
@@ -749,6 +751,7 @@ fun SearchScreen(
                 }
             }
         }
+        val columns = cardColumns
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             topAnchor()
             when {
@@ -772,7 +775,7 @@ fun SearchScreen(
                         }
                         else -> {
                             val resultActions = actions.copy(play = { onPlay(results, it) })
-                            items(results, key = { "r-" + it.id }) { VideoCard(it, LocalChannelAvatars.current[it.video.channelId], resultActions, itemMotion()) }
+                            videoCards(results, columns, { "r-" + it.id }) { v, m -> VideoCard(v, LocalChannelAvatars.current[v.video.channelId], resultActions, m) }
                             item("note") { Box(itemMotion()) { EmptyState("Shorts and live streams are left out.", PaddingValues(24.dp)) } }
                         }
                     }

@@ -54,6 +54,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -180,6 +182,11 @@ val MiniPlayerHeight: Dp
     get() = if (isShortScreen) 52.dp else 60.dp
 /** The mini player floats as a card, as in iOS: this far in from the sides... */
 private val MiniPlayerInset = 8.dp
+/** A tablet: the narrower side of its screen is at least this wide. */
+private const val TABLET_MIN_DP = 600
+/** A tablet on its side: the width of the details and what's next beside the video. */
+private val SidePanelWidth = 360.dp
+private const val SIDE_PANEL_SHARE = 0.36f
 /** ...with the video this far inside it. */
 private val MiniVideoInset = 6.dp
 private val MiniPlayerCorner = 14.dp
@@ -269,7 +276,16 @@ fun PlayerScreen(
     val comments = rememberComments(current?.video, ready = current != null && (current.isPlayable || startedFrame == current.id), loadComments)
     // Comments are put away with the watch page.
     LaunchedEffect(expanded) { if (!expanded) comments.open = false }
-    val fullscreen = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE && expanded
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // A tablet: sideways is still the watch page (the video beside the rest), and full screen is a
+    // choice of its own. On a phone, sideways is full screen.
+    val tablet = configuration.smallestScreenWidthDp >= TABLET_MIN_DP
+    var tabletFullscreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(expanded) { if (!expanded) tabletFullscreen = false }
+    // The comments opened by themselves beside the video (nothing up next): put away again when it's upright.
+    var sideComments by remember { mutableStateOf(false) }
+    val fullscreen = expanded && if (tablet) tabletFullscreen else landscape
 
     // Full screen: sideways, without the status and navigation bars.
     DisposableEffect(fullscreen) {
@@ -290,6 +306,14 @@ fun PlayerScreen(
     DisposableEffect(Unit) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
 
     fun setFullscreen(on: Boolean) {
+        if (tablet) {
+            // Held upright, full screen turns it on its side; leaving gives rotation back, so a
+            // tablet on a stand stays the way it's standing.
+            tabletFullscreen = on
+            activity?.requestedOrientation = if (on && !landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                             else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            return
+        }
         activity?.requestedOrientation =
             if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
     }
@@ -353,13 +377,18 @@ fun PlayerScreen(
         val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
         val cardInset = with(density) { MiniPlayerInset.toPx() }
-        val cardLeft = if (fullscreen) 0f else (sides.getLeft(density, layoutDirection) + cardInset) * (1f - p)
-        val cardRight = if (fullscreen) 0f else (sides.getRight(density, layoutDirection) + cardInset) * (1f - p)
+        // On a tablet the mini player is no wider than the tabs under it, centred like them.
+        val tabletMargin = ((width - with(density) { FloatingBarMaxWidth.toPx() }) / 2f).coerceAtLeast(0f)
+        val cardLeft = if (fullscreen) 0f else (maxOf(sides.getLeft(density, layoutDirection) + cardInset, tabletMargin)) * (1f - p)
+        val cardRight = if (fullscreen) 0f else (maxOf(sides.getRight(density, layoutDirection) + cardInset, tabletMargin)) * (1f - p)
         val cardTop = if (fullscreen) 0f else lerp(miniTop, statusTop, p)
-        val cardHeight = if (fullscreen) height else lerp(miniHeight, width * 9f / 16f, sizeP)
+        // A tablet on its side: the video on the left, its details and what's next on the right.
+        val side = tablet && landscape && !fullscreen
+        val pageVideoWidth = if (side) width - maxOf(with(density) { SidePanelWidth.toPx() }, width * SIDE_PANEL_SHARE) else width
+        val cardHeight = if (fullscreen) height else lerp(miniHeight, pageVideoWidth * 9f / 16f, sizeP)
         val videoInset = if (fullscreen) 0f else with(density) { MiniVideoInset.toPx() } * (1f - p)
         val miniVideoHeight = miniHeight - 2 * with(density) { MiniVideoInset.toPx() }
-        val videoWidth = if (fullscreen) width else lerp(miniVideoHeight * 16f / 9f, width, sizeP)
+        val videoWidth = if (fullscreen) width else lerp(miniVideoHeight * 16f / 9f, pageVideoWidth, sizeP)
         val videoHeight = cardHeight - 2 * videoInset
         val videoTop = cardTop + videoInset
         val swipe = sheet.swipe.value
@@ -453,11 +482,8 @@ fun PlayerScreen(
             if (current != null) {
                 // The page's text comes in over the last part of the way up (and goes early on the way
                 // down), so the watch page and the feed under it never show two layers of text for long.
-                LazyColumn(Modifier.offset { IntOffset(0, (videoTop + videoHeight).roundToInt()) }
-                        .width(width.px()).height((height - videoTop - videoHeight).coerceAtLeast(0f).px())
-                        .graphicsLayer { alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f) }.navigationBarsPadding(),
-                           userScrollEnabled = p > 0.99f) {
-        item(key = "about") {
+                // The title, channel, buttons, description and comments: under the video, or beside it on a tablet on its side.
+                val about: @Composable () -> Unit = { Column {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
                 Text(current.video.title, style = StowType.title3, color = Stow.colors.text)
                 Spacer(Modifier.height(4.dp))
@@ -508,7 +534,20 @@ fun PlayerScreen(
                 }
             }
             CommentsCard(comments)
-        }
+                } }
+                val pageAlpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f)
+                if (side) {
+                    Column(Modifier.offset { IntOffset(0, (videoTop + videoHeight).roundToInt()) }
+                            .width(pageVideoWidth.px()).height((height - videoTop - videoHeight).coerceAtLeast(0f).px())
+                            .graphicsLayer { alpha = pageAlpha }.verticalScroll(rememberScrollState(), enabled = p > 0.99f).navigationBarsPadding()) {
+                        about()
+                    }
+                }
+                LazyColumn(Modifier.offset { IntOffset(if (side) pageVideoWidth.roundToInt() else 0, (if (side) statusTop else videoTop + videoHeight).roundToInt()) }
+                        .width((width - if (side) pageVideoWidth else 0f).px()).height((height - if (side) statusTop else videoTop + videoHeight).coerceAtLeast(0f).px())
+                        .graphicsLayer { alpha = pageAlpha }.navigationBarsPadding(),
+                           userScrollEnabled = p > 0.99f) {
+        if (!side) item(key = "about") { about() }
                     // Your queue first (in play order, each can be taken out), then the rest of the list.
                     val queuedNext = upNext.takeWhile { it.id in queued }
                     val rest = upNext.drop(queuedNext.size)
@@ -526,10 +565,25 @@ fun PlayerScreen(
                         item(key = "up-next") { SectionHeader("Up next", itemMotion()) }
                         items(rest, key = { "n-" + it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
                     }
+                    if (side && upNext.isEmpty()) item(key = "nothing-next") { Box(itemMotion()) { EmptyState("Nothing up next.") } }
+                }
+                // Beside the video with nothing up next, the comments fill that side instead of an empty column.
+                val hasComments = (comments.state as? CommentsState.Loaded)?.page?.threads?.isNotEmpty() == true
+                LaunchedEffect(side, upNext.isEmpty(), hasComments, current.id) {
+                    if (side && upNext.isEmpty() && hasComments && expanded) {
+                        comments.open = true
+                        sideComments = true
+                    } else if (!side && sideComments) {
+                        comments.open = false
+                        sideComments = false
+                    }
                 }
                 // All the comments slide up over the page under the video, which stays in view.
-                CommentsPanel(comments, onOpenChannel = actions.openChannel, modifier = Modifier.offset { IntOffset(0, (videoTop + videoHeight).roundToInt()) }
-                        .width(width.px()).height((height - videoTop - videoHeight).coerceAtLeast(0f).px())
+                // On a tablet on its side, over what's next, beside the video and its details.
+                val commentsLeft = if (side) pageVideoWidth else 0f
+                val commentsTop = if (side) statusTop else videoTop + videoHeight
+                CommentsPanel(comments, onOpenChannel = actions.openChannel, modifier = Modifier.offset { IntOffset(commentsLeft.roundToInt(), commentsTop.roundToInt()) }
+                        .width((width - commentsLeft).px()).height((height - commentsTop).coerceAtLeast(0f).px())
                         .graphicsLayer { alpha = ((p - 0.4f) / 0.6f).coerceIn(0f, 1f) })
             }
         }
@@ -582,8 +636,8 @@ fun PlayerScreen(
             // opens, it stayed mini player sized in the corner of the full-size player. So the
             // view is always laid out at the watch page's size (the whole screen in full screen),
             // and only scaled down to the box as it shrinks: the box is 16:9 all the way down.
-            val fullWidth = width.roundToInt()
-            val fullHeight = (if (fullscreen) height else width * 9f / 16f).roundToInt()
+            val fullWidth = (if (fullscreen) width else pageVideoWidth).roundToInt()
+            val fullHeight = (if (fullscreen) height else pageVideoWidth * 9f / 16f).roundToInt()
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
