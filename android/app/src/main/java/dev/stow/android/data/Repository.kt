@@ -28,6 +28,7 @@ import dev.stow.android.account.AccountNotification
 import dev.stow.android.account.CookieVault
 import dev.stow.android.standalone.AccountFeedMerge
 import dev.stow.android.standalone.AccountFeedReader
+import dev.stow.android.standalone.FeedPages
 import dev.stow.android.standalone.AccountState
 import dev.stow.android.standalone.SignedOutByYouTube
 import kotlinx.coroutines.sync.Mutex
@@ -138,9 +139,14 @@ class Repository(private val context: Context) {
     /** In the Mac's order. */
     val channels: StateFlow<List<Channel>> = _channels.asStateFlow()
     val playlists: StateFlow<List<Playlist>> get() = playlistStore.playlists
+    /** YouTube's first pages of Home and Subscriptions: the Mac's or this phone's (or standalone's) read. */
     private val _youtubeFeeds = MutableStateFlow(YouTubeFeeds())
-    /** YouTube's own Home and Subscriptions, shared by the Mac. */
-    val youtubeFeeds: StateFlow<YouTubeFeeds> = _youtubeFeeds.asStateFlow()
+    /** Their next pages, read here as the lists' ends come on screen. */
+    private val feedPages = FeedPages(AccountFeedReader(YouTubeWeb()))
+    val feedPagesState: StateFlow<FeedPages.State> get() = feedPages.state
+    /** YouTube's own Home and Subscriptions, with the pages after the first ones below them. */
+    val youtubeFeeds: StateFlow<YouTubeFeeds> = combine(_youtubeFeeds, feedPages.state) { first, pages -> FeedPages.joined(first, pages.more) }
+        .stateIn(scope, SharingStarted.Eagerly, YouTubeFeeds())
 
     private val _shared = MutableStateFlow(Remote.Shared(emptyList(), null, null))
     /** Your channel groups, shared with the Mac. */
@@ -148,7 +154,7 @@ class Repository(private val context: Context) {
 
     /** Videos found by searching YouTube on the phone, newest search last (this run of the app only). */
     private val searched = MutableStateFlow<Map<String, Video>>(emptyMap())
-    private val youtubeVideos = combine(_youtubeFeeds, searched, _mode, watching.videos, watchHistory.entries) { feeds, searched, mode, watching, history ->
+    private val youtubeVideos = combine(youtubeFeeds, searched, _mode, watching.videos, watchHistory.entries) { feeds, searched, mode, watching, history ->
         // Videos you're partway through, or played before, that nothing else lists any more count as
         // found by a search (so the history can play them).
         val earlier = LinkedHashMap<String, Video>()
@@ -392,6 +398,7 @@ class Repository(private val context: Context) {
         standaloneJob = scope.launch {
             launch { standalone.channels.collect { _channels.value = it } }
             launch { standalone.youtubeFeeds.collect { _youtubeFeeds.value = it } }
+            launch { standalone.feedsNext.collect { if (it == null) feedPages.clear() else feedPages.start(it) } }
             launch { standalone.groups.collect { _shared.value = Remote.Shared(it, null, null) } }
         }
         CheckWorker.schedule(context)
@@ -402,6 +409,7 @@ class Repository(private val context: Context) {
     private fun stopStandalone() {
         standaloneJob?.cancel()
         standaloneJob = null
+        feedPages.clear()
         CheckWorker.cancel(context)
     }
 
@@ -614,6 +622,7 @@ class Repository(private val context: Context) {
         macFeedsAt = 0
         macCookies = null
         _youtubeFeeds.value = YouTubeFeeds()
+        feedPages.clear()
     }
 
     /**
@@ -666,8 +675,15 @@ class Repository(private val context: Context) {
         fun watchable(list: List<Video>) = list.filter { !it.isMembersOnly || it.id in macKnows }
         phoneFeeds = YouTubeFeeds(watchable(read.recommended), watchable(read.subscriptions), read.avatars)
         phoneFeedsAt = System.currentTimeMillis()
+        feedPages.start(read.next)
         publishFeeds()
         true
+    }
+
+    /** YouTube's next page of Home or Subscriptions, below what's shown: as the list's end comes on screen. */
+    fun loadMoreFeed(feed: FeedPages.Feed) {
+        val shown = youtubeFeeds.value.let { if (feed == FeedPages.Feed.HOME) it.recommended else it.subscriptions }.mapTo(HashSet()) { it.id }
+        scope.launch { feedPages.loadMore(feed, shown) }
     }
 
     private fun openFeeds(sealed: String?): YouTubeFeeds {

@@ -73,6 +73,84 @@ class AccountFeedPageTest {
         assertTrue(runCatching { AccountFeedReader(web) { now }.read(fixture("fake-cookies.txt")) }.exceptionOrNull() is SlowDown)
     }
 
+    @Test fun theNextPagesTokenIsTheLastContinuation() {
+        assertEquals("next-1", AccountFeedParser.parse(JSONObject(AccountFeedPages.data()), now).next)
+        val more = AccountFeedParser.parse(JSONObject(AccountFeedPages.more(listOf("abcdefghijk"), "next-2")), now)
+        assertEquals(listOf("abcdefghijk"), more.videos.map { it.id })
+        assertEquals("next-2", more.next)
+        assertNull(AccountFeedParser.parse(JSONObject(AccountFeedPages.more(listOf("abcdefghijk"), null)), now).next)
+    }
+
+    @Test fun nextPagesAskTheBrowseApiWithThePagesClient() = runBlocking {
+        val web = PagedWeb()
+        val feeds = AccountFeedReader(web) { now }.read(fixture("fake-cookies.txt"))
+        val next = feeds.next!!
+        assertEquals("next-1", next.home)
+        assertEquals("next-1", next.subscriptions)
+        assertFalse(next.config.has("BIG"))
+        web.pages["next-1"] = AccountFeedPages.more(listOf("more0000001", "more0000002"), "next-2")
+        val more = AccountFeedReader(web) { now }.more(next, "next-1")
+        assertEquals(listOf("more0000001", "more0000002"), more.videos.map { it.id })
+        assertEquals("next-2", more.token)
+        val (body, headers) = web.posts.single()
+        assertEquals("next-1", JSONObject(body).getString("continuation"))
+        assertEquals("WEB", JSONObject(body).getJSONObject("context").getJSONObject("client").getString("clientName"))
+        assertTrue(headers.getValue("Authorization").startsWith("SAPISIDHASH "))
+        assertEquals("2.20261201", headers["X-Youtube-Client-Version"])
+    }
+
+    @Test fun feedPagesGoOnUntilYouTubeHasNoMore() = runBlocking {
+        val web = PagedWeb()
+        val reader = AccountFeedReader(web) { now }
+        val pages = FeedPages(reader)
+        val first = reader.read(fixture("fake-cookies.txt"))
+        val shown = first.recommended.mapTo(HashSet()) { it.id }
+        // Nothing to ask before the first pages are read.
+        assertFalse(pages.loadMore(FeedPages.Feed.HOME, shown))
+        pages.start(first.next)
+        assertEquals(setOf(FeedPages.Feed.HOME, FeedPages.Feed.SUBSCRIPTIONS), pages.state.value.hasMore)
+        // Repeats and members-only videos are skipped; a page with nothing new is passed over.
+        web.pages["next-1"] = AccountFeedPages.more(listOf("video000001", "membersonlm"), "next-2")
+        web.pages["next-2"] = AccountFeedPages.more(listOf("more0000001", "more0000002"), "next-3")
+        assertTrue(pages.loadMore(FeedPages.Feed.HOME, shown))
+        assertEquals(listOf("more0000001", "more0000002"), pages.state.value.more.recommended.map { it.id })
+        web.pages["next-3"] = AccountFeedPages.more(listOf("more0000002", "more0000003"), null)
+        assertTrue(pages.loadMore(FeedPages.Feed.HOME, shown))
+        assertEquals(listOf("more0000001", "more0000002", "more0000003"), pages.state.value.more.recommended.map { it.id })
+        assertEquals(setOf(FeedPages.Feed.SUBSCRIPTIONS), pages.state.value.hasMore)
+        assertFalse(pages.loadMore(FeedPages.Feed.HOME, shown))
+        val joined = FeedPages.joined(dev.stow.android.data.YouTubeFeeds(first.recommended, first.subscriptions), pages.state.value.more)
+        assertEquals(first.recommended.map { it.id } + listOf("more0000001", "more0000002", "more0000003"), joined.recommended.map { it.id })
+        pages.clear()
+        assertTrue(pages.state.value.more.isEmpty)
+        assertTrue(pages.state.value.hasMore.isEmpty())
+    }
+
+    @Test fun aFailedPageCanBeTriedAgain() = runBlocking {
+        val web = PagedWeb()
+        val reader = AccountFeedReader(web) { now }
+        val pages = FeedPages(reader)
+        pages.start(reader.read(fixture("fake-cookies.txt")).next)
+        assertFalse(pages.loadMore(FeedPages.Feed.SUBSCRIPTIONS, emptySet()))
+        assertEquals(setOf(FeedPages.Feed.SUBSCRIPTIONS), pages.state.value.failed)
+        web.pages["next-1"] = AccountFeedPages.more(listOf("more0000001"), null)
+        assertTrue(pages.loadMore(FeedPages.Feed.SUBSCRIPTIONS, emptySet()))
+        assertTrue(pages.state.value.failed.isEmpty())
+        assertEquals(listOf("more0000001"), pages.state.value.more.subscriptions.map { it.id })
+    }
+
+    /** Home and Subscriptions' first pages, and browse continuations answered by their token (404 for an unknown one). */
+    private class PagedWeb : WebClient {
+        val pages = HashMap<String, String>()
+        val posts = mutableListOf<Pair<String, Map<String, String>>>()
+        override suspend fun get(url: String, headers: Map<String, String>) = WebResponse(200, AccountFeedPages.html(), url)
+        override suspend fun post(url: String, body: String, headers: Map<String, String>): WebResponse {
+            posts += body to headers
+            val page = pages[JSONObject(body).optString("continuation")]
+            return if (page != null) WebResponse(200, page, url) else WebResponse(404, "", url)
+        }
+    }
+
     @Test fun aFreshPageKeepsTheOlderEntriesBelowIt() {
         fun v(id: String) = dev.stow.android.data.Video(id, CHANNEL_A, "Ay", id, null, null, false)
         val merged = AccountFeedMerge.merge(listOf(v("new"), v("b")), listOf(v("b"), v("c"), v("d")), limit = 3)
@@ -116,9 +194,20 @@ object AccountFeedPages {
         {"richItemRenderer":{"content":{"videoRenderer":{"videoId":"oldstyle001","title":{"runs":[{"text":"Old style"}]},
           "ownerText":{"runs":[{"text":"Bee","navigationEndpoint":{"browseEndpoint":{"browseId":"$CHANNEL_B"}}}]},
           "publishedTimeText":{"simpleText":"1 month ago"},"lengthText":{"simpleText":"1:02:03"},
-          "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/oldstyle001/hqdefault.jpg","width":480}]}}}}}
-    ]}}}}]}}}""".replace("\n", " ")
+          "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/oldstyle001/hqdefault.jpg","width":480}]}}}}},
+        ${next("next-1")}
+    ]}}}}]}},
+    "header":{"pageHeaderRenderer":{"content":{"showEngagementPanelEndpoint":{"engagementPanel":{"itemSectionRenderer":{"contents":[${next("header-1")}]}}}}}}}""".replace("\n", " ")
+
+    private fun next(token: String) = """{"continuationItemRenderer":{"trigger":"CONTINUATION_TRIGGER_ON_ITEM_SHOWN","continuationEndpoint":{"continuationCommand":{"token":"$token","request":"CONTINUATION_REQUEST_TYPE_BROWSE"}}}}"""
+
+    /** A browse continuation's answer: the next videos (ids ending in "m" are members-only), and the token after them. */
+    fun more(ids: List<String>, token: String?): String = """{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[
+        ${(ids.map { id -> lockup(id, "Video $id", "${channel("Ay", CHANNEL_A)},${age("1d ago", "1 day ago")}",
+                                  rowBadges = if (id.endsWith("m")) """{"badgeViewModel":{"badgeStyle":"BADGE_MEMBERS_ONLY"}}""" else "") } +
+           listOfNotNull(token?.let(::next))).joinToString(",")}
+    ]}}]}""".replace("\n", " ")
 
     fun html(loggedIn: Boolean = true) =
-        """<html><script>ytcfg.set({"LOGGED_IN":$loggedIn,"INNERTUBE_CLIENT_VERSION":"2.20261201"});</script><script>var ytInitialData = ${data()};</script></html>"""
+        """<html><script>ytcfg.set({"LOGGED_IN":$loggedIn,"INNERTUBE_CLIENT_VERSION":"2.20261201","INNERTUBE_CONTEXT":{"client":{"clientName":"WEB"}},"SESSION_INDEX":0,"BIG":"not sent"});</script><script>var ytInitialData = ${data()};</script></html>"""
 }

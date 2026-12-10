@@ -93,6 +93,9 @@ class Standalone(
     val channels: StateFlow<List<Channel>> = _channels.asStateFlow()
     private val _youtubeFeeds = MutableStateFlow(YouTubeFeeds())
     val youtubeFeeds: StateFlow<YouTubeFeeds> = _youtubeFeeds.asStateFlow()
+    private val _feedsNext = MutableStateFlow<AccountFeedReader.Next?>(null)
+    /** Where the pages after Home's and Subscriptions' first ones are, from the last read; null once signed out. */
+    val feedsNext: StateFlow<AccountFeedReader.Next?> = _feedsNext.asStateFlow()
     private val _groups = MutableStateFlow<List<ChannelGroup>>(emptyList())
     val groups: StateFlow<List<ChannelGroup>> = _groups.asStateFlow()
     private val _account = MutableStateFlow(AccountInfo())
@@ -413,6 +416,7 @@ class Standalone(
             Logs.w("Reading YouTube's Home and Subscriptions directly failed (${e.message}); trying yt-dlp")
             null
         }
+        direct?.next?.let { _feedsNext.value = it }
         val (recommended, subscriptions) = if (direct != null) {
             val stored = _state.value.accountFeeds
             AccountFeedMerge.merge(direct.recommended, stored?.recommended.orEmpty(), FEEDS_LIMIT) to
@@ -690,6 +694,7 @@ class Standalone(
                     noMembersPlaylist = emptyMap(), youTubeHistory = emptyList(), pendingYouTubeWatched = emptyList(), lastWatchSync = 0)
         }
         _watchSyncError.value = null
+        _feedsNext.value = null
     }
 
     /** The cookies.txt text for a yt-dlp call (members-only downloads), when signed in or signed out by YouTube. */

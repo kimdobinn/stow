@@ -353,6 +353,9 @@ class MainActivity : ComponentActivity() {
         // Downloads also include videos from searches and YouTube's feeds (standalone never "sends" them).
         val downloads = remember(itemsById) { itemsById.values.filter { !it.onlyInYouTubeFeeds || it.state != null } }
         val youtubeFeeds by repository.youtubeFeeds.collectAsStateWithLifecycle()
+        val feedPages by repository.feedPagesState.collectAsStateWithLifecycle()
+        fun morePages(feed: dev.stow.android.standalone.FeedPages.Feed) = dev.stow.android.ui.MorePages(
+            feed in feedPages.hasMore, feed in feedPages.loading, feed in feedPages.failed) { repository.loadMoreFeed(feed) }
         val groups by repository.groups.collectAsStateWithLifecycle()
         val feed = remember(all) { all.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 } }
         val everything = remember(itemsById) {
@@ -540,7 +543,8 @@ class MainActivity : ComponentActivity() {
                                    onRemoveFromContinueWatching = { item ->
                                        repository.removeFromContinueWatching(item.id)
                                        notify("Removed from Continue watching")
-                                   })
+                                   },
+                                   more = morePages(dev.stow.android.standalone.FeedPages.Feed.HOME))
                     }
                     screen("subscriptions") {
                         SubscriptionsScreen(subscriptionsFeed, subscribedChannels, actions,
@@ -549,7 +553,8 @@ class MainActivity : ComponentActivity() {
                                             onRefresh = refresh,
                                             emptyText = if (standaloneMode) {
                                                 if (followedIds.isEmpty()) "Follow channels to see their new videos here." else "No videos yet. Pull down to check your channels."
-                                            } else "No videos yet. Pull down to ask the Mac for new ones.")
+                                            } else "No videos yet. Pull down to ask the Mac for new ones.",
+                                            more = morePages(dev.stow.android.standalone.FeedPages.Feed.SUBSCRIPTIONS))
                     }
                     screen("groups") {
                         dev.stow.android.ui.GroupsScreen(groups, groupActions, onOpen = { nav.push("group/$it") }, onBack = { nav.back() })

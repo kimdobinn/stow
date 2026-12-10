@@ -12,29 +12,64 @@ import java.util.Date
 /**
  * YouTube's Home and Subscriptions, read the way the YouTube app gets them: one page request each
  * with the account's cookies (about a second), instead of a yt-dlp run. The first page of each is
- * what YouTube shows on opening it: about 100 videos for Subscriptions, 20 for Home.
+ * what YouTube shows on opening it: about 100 videos for Subscriptions, 20 for Home. [more] asks
+ * for the pages after it, as YouTube's web client does when its list's end comes on screen.
  */
 class AccountFeedReader(private val web: WebClient, private val clock: () -> Long = System::currentTimeMillis) {
-    data class Feeds(val recommended: List<Video>, val subscriptions: List<Video>, val avatars: Map<String, String>)
+    data class Feeds(val recommended: List<Video>, val subscriptions: List<Video>, val avatars: Map<String, String>,
+                     /** Where the next pages of each are; null when YouTube's pages gave none. */
+                     val next: Next? = null)
+
+    /** What asking for a feed's next page takes: the page's client settings, the cookies, and each feed's token. */
+    class Next(val cookieText: String, val config: JSONObject, val home: String?, val subscriptions: String?)
+
+    /** One more page: its videos, and the token for the one after (null at the end). */
+    data class More(val videos: List<Video>, val avatars: Map<String, String>, val token: String?)
 
     /** Throws [SignedOutByYouTube] when the cookies no longer sign in, [SlowDown] on 429 or 5xx, IOException otherwise. */
     suspend fun read(cookieText: String): Feeds = coroutineScope {
         val header = SubscriptionsImport.cookieHeader(NetscapeCookies.parse(cookieText))
         val home = async { page(HOME_URL, header) }
         val subscriptions = async { page(SUBSCRIPTIONS_URL, header) }
-        val h = home.await()
-        val s = subscriptions.await()
-        Feeds(h.videos, s.videos, h.avatars + s.avatars)
+        val (h, config) = home.await()
+        val s = subscriptions.await().first
+        val next = if (h.next != null || s.next != null) Next(cookieText, config, h.next, s.next) else null
+        Feeds(h.videos, s.videos, h.avatars + s.avatars, next)
     }
 
-    private suspend fun page(url: String, cookieHeader: String): AccountFeedParser.Page {
+    /**
+     * The page after `token` of a feed [read] (or a previous [more]) gave. Throws [SignedOutByYouTube],
+     * [SlowDown] on 429 or 5xx, IOException otherwise.
+     */
+    suspend fun more(next: Next, token: String): More {
+        val cookies = NetscapeCookies.parse(next.cookieText)
+        val body = JSONObject().put("context", next.config.optJSONObject("INNERTUBE_CONTEXT") ?: JSONObject()).put("continuation", token)
+        val headers = HashMap(SubscriptionsImport.continuationHeaders(next.config, cookies, clock() / 1000))
+        headers["Cookie"] = SubscriptionsImport.cookieHeader(cookies)
+        val response = web.post(SubscriptionsImport.BROWSE_URL, body.toString(), headers)
+        if (response.status == 401 || response.status == 403) throw SignedOutByYouTube()
+        if (response.isSlowDown) throw SlowDown("YouTube answered ${response.status}", response.status)
+        if (response.status !in 200..299) throw IOException("YouTube answered ${response.status}")
+        val root = runCatching { JSONObject(response.body) }.getOrElse { throw IOException("YouTube's next page wasn't JSON") }
+        val page = AccountFeedParser.parse(root, clock())
+        return More(page.videos, page.avatars, page.next?.takeIf { it != token })
+    }
+
+    private suspend fun page(url: String, cookieHeader: String): Pair<AccountFeedParser.Page, JSONObject> {
         val response = web.get(url, mapOf("Cookie" to cookieHeader))
         if ("accounts.google.com" in response.finalUrl) throw SignedOutByYouTube()
         if (response.isSlowDown) throw SlowDown("YouTube answered ${response.status}", response.status)
         if (response.status != 200) throw IOException("YouTube answered ${response.status}")
         if (SIGNED_OUT in response.body) throw SignedOutByYouTube()
         val data = SubscriptionsImport.initialData(response.body) ?: throw IOException("YouTube's page had no videos")
-        return AccountFeedParser.parse(JSONObject(data), clock())
+        return AccountFeedParser.parse(JSONObject(data), clock()) to clientConfig(SubscriptionsImport.config(response.body))
+    }
+
+    /** The few settings of the page's `ytcfg` that a next-page request sends. */
+    private fun clientConfig(config: JSONObject): JSONObject {
+        val kept = JSONObject()
+        for (key in CLIENT_KEYS) config.opt(key)?.let { kept.put(key, it) }
+        return kept
     }
 
     companion object {
@@ -42,6 +77,8 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
         const val SUBSCRIPTIONS_URL = "https://www.youtube.com/feed/subscriptions"
         /** The page's config when the cookies didn't sign in. */
         const val SIGNED_OUT = "\"LOGGED_IN\":false"
+        private val CLIENT_KEYS = listOf("INNERTUBE_CONTEXT", "SESSION_INDEX", "INNERTUBE_CONTEXT_CLIENT_NAME",
+                                         "INNERTUBE_CLIENT_VERSION", "DELEGATED_SESSION_ID")
     }
 }
 
@@ -51,12 +88,18 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
  * Dates are YouTube's "3 days ago", so approximate.
  */
 object AccountFeedParser {
-    data class Page(val videos: List<Video>, val avatars: Map<String, String>)
+    /** `next`: the token of the list's last `continuationItemRenderer`, for the page after this one. */
+    data class Page(val videos: List<Video>, val avatars: Map<String, String>, val next: String? = null)
 
     fun parse(root: JSONObject, now: Long): Page {
         val videos = LinkedHashMap<String, Video>()
         val avatars = HashMap<String, String>()
+        var next: String? = null
         walk(root) { key, o ->
+            if (key == "continuationItemRenderer") {
+                o.path("continuationEndpoint", "continuationCommand")?.optString("token")?.takeIf { it.isNotEmpty() }?.let { next = it }
+                return@walk
+            }
             val parsed = when (key) {
                 "lockupViewModel" -> lockup(o, now)
                 "videoRenderer" -> renderer(o, now)
@@ -67,16 +110,20 @@ object AccountFeedParser {
             videos[video.id] = video
             if (avatar != null && video.channelId.isNotEmpty()) avatars.putIfAbsent(video.channelId, avatar)
         }
-        return Page(videos.values.toList(), avatars)
+        return Page(videos.values.toList(), avatars, next)
     }
 
-    /** Every object under one of the two keys, in document order; doesn't look inside them. */
+    private val FOUND = setOf("lockupViewModel", "videoRenderer", "continuationItemRenderer")
+    /** Not the list: ads, and the page's header and side panels (whose own continuations come after the list's). */
+    private val SKIPPED = setOf("adSlotRenderer", "header", "engagementPanels", "showEngagementPanelEndpoint")
+
+    /** Every object under one of [FOUND]'s keys, in document order; doesn't look inside them. */
     private fun walk(value: Any?, found: (String, JSONObject) -> Unit) {
         when (value) {
             is JSONObject -> for (key in value.keys()) {
                 val child = value.opt(key)
-                if (key == "adSlotRenderer") continue
-                if ((key == "lockupViewModel" || key == "videoRenderer") && child is JSONObject) found(key, child) else walk(child, found)
+                if (key in SKIPPED) continue
+                if (key in FOUND && child is JSONObject) found(key, child) else walk(child, found)
             }
             is JSONArray -> for (i in 0 until value.length()) walk(value.opt(i), found)
         }

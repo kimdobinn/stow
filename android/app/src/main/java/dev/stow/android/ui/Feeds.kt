@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clipToBounds
@@ -62,6 +64,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -188,6 +193,8 @@ fun HomeScreen(
     /** Videos you're partway through, for the shelf above the feed (hidden when empty). */
     continueWatching: List<VideoItem> = emptyList(),
     onRemoveFromContinueWatching: (VideoItem) -> Unit = {},
+    /** YouTube's next pages of recommendations; null when there's no asking for them. */
+    more: MorePages? = null,
 ) {
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
     var showWatched by rememberSaveable { mutableStateOf(false) }
@@ -218,7 +225,10 @@ fun HomeScreen(
                  leading = { Icon(Icons.Filled.Add, contentDescription = "New group", tint = Stow.colors.text, modifier = Modifier.size(18.dp)) })
         }
         val columns = cardColumns
+        // Only the recommendations go on and on, as on YouTube; a group ends at its channels' newest.
+        val homeMore = more?.takeIf { group == null && recommended.isNotEmpty() }
         Refreshable(onRefresh) { listState ->
+            LoadMoreNearEnd(listState, homeMore, recommended.size)
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
                 if (group == null) {
@@ -244,7 +254,7 @@ fun HomeScreen(
                     }
                     // New videos after a refresh fade in while the rest slide down; switching chips fades one list into the other.
                     videoCards(videos, columns, { "all-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
-                    item(key = "end") {
+                    moreOrEnd(homeMore) {
                         EndNote(modifier = itemMotion(), text = when {
                                     standalone != null && videos.isEmpty() -> "Nothing here yet. Pull down to check your channels."
                                     standalone != null -> "That's everything for now. Pull up to check for new videos."
@@ -386,6 +396,8 @@ fun SubscriptionsScreen(
     onAllChannels: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onRefresh: suspend () -> Unit,
     emptyText: String = "No videos yet. Pull down to ask the Mac for new ones.",
     endText: String = "That's everything for now. Pull up for new videos.",
+    /** YouTube's next pages of the feed (older videos); null when there's no asking for them. */
+    more: MorePages? = null,
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val avatars = channels.associate { it.id to it.avatarUrl }
@@ -425,14 +437,55 @@ fun SubscriptionsScreen(
             }
         }
         val columns = cardColumns
+        // One channel's row ends at what's loaded; the whole feed goes on into older pages.
+        val feedMore = more?.takeIf { selected == null && shown.isNotEmpty() }
         Refreshable(onRefresh) { listState ->
+            LoadMoreNearEnd(listState, feedMore, shown.size)
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
                 if (shown.isEmpty()) item(key = "empty") { Box(itemMotion()) { EmptyState(emptyText) } }
                 videoCards(shown, columns, { it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
-                if (shown.isNotEmpty()) item(key = "end") { EndNote(endText, itemMotion()) }
+                if (shown.isNotEmpty()) moreOrEnd(feedMore) { EndNote(endText, itemMotion()) }
             }
         }
+    }
+}
+
+/** A feed's next pages from YouTube: whether there are more, being read, or failed; `load` asks for the next. */
+class MorePages(val hasMore: Boolean, val loading: Boolean, val failed: Boolean, val load: () -> Unit)
+
+/** Rows before the end at which the next page is asked for, so it's usually in before you get there. */
+private const val LOAD_AHEAD = 6
+
+/** Asks for the next page as the list's last rows come on screen, and again after each page while they still are. */
+@Composable
+private fun LoadMoreNearEnd(listState: LazyListState, more: MorePages?, size: Int) {
+    val load by rememberUpdatedState(more?.load)
+    val nearEnd by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            info.totalItemsCount > 0 && (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 1 - LOAD_AHEAD
+        }
+    }
+    val ask = more != null && more.hasMore && !more.failed && !more.loading
+    LaunchedEffect(nearEnd, ask, size) { if (nearEnd && ask) load?.invoke() }
+}
+
+/** The end of a feed: a spinner while YouTube has more, "Try again" when reading it failed, else `end`. */
+private fun LazyListScope.moreOrEnd(more: MorePages?, end: @Composable LazyItemScope.() -> Unit) {
+    when {
+        more != null && more.failed -> item(key = "more-failed") {
+            Column(itemMotion().fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn't load more videos.", style = StowType.footnote, color = Stow.colors.secondaryText)
+                TextButton(onClick = more.load) { Text("Try again", color = Color3D()) }
+            }
+        }
+        more != null && more.hasMore -> item(key = "more") {
+            Box(itemMotion().fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp, color = Stow.colors.secondaryText)
+            }
+        }
+        else -> item(key = "end", content = end)
     }
 }
 
