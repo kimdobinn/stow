@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.14",
+          "buildVersion": "17",
+          "date": "2026-12-25",
+          "localizedDescription": "The phone app works on its own now: it no longer pairs with the Mac app. A phone that was paired keeps the Mac's channels, groups and watched videos.\n\n- Subscriptions is checked every minute while the app is open, Home every 5 minutes.\n- Videos start sooner: Stow asks YouTube for the video directly, and only falls back to the slower way when it has to.\n- In full screen, drag up or down on the left for brightness and on the right for volume.\n- Tap the tab you're on to jump to the top of its list; tap it again there to refresh.\n- Settings > Video size: Medium or Small fit more videos on a screen in Home, Subscriptions and search. A preview shows how it will look. Large stays the default.\n- Pulling up at the end of a list shows its spinner again.\n- Automatic downloads are gone.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.14/Stow-0.2.14.ipa",
+          "size": 16664147,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.13",
           "buildVersion": "16",
           "date": "2026-12-04",
@@ -165,9 +174,7 @@
       ],
       "appPermissions": {
         "entitlements": [],
-        "privacy": {
-          "NSCameraUsageDescription": "Stow uses the camera to scan the pairing code on your Mac."
-        }
+        "privacy": {}
       }
     }
   ],
