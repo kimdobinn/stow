@@ -1,5 +1,6 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
 import dev.stow.android.account.Cookie
 import dev.stow.android.account.NetscapeCookies
 import org.json.JSONObject
@@ -18,8 +19,8 @@ class SubscriptionsImport(private val web: WebClient) {
         val cookieHeader = cookieHeader(cookies)
         val response = web.get(FEED_URL, mapOf("Cookie" to cookieHeader))
         if ("accounts.google.com" in response.finalUrl) throw SignedOutByYouTube()
-        if (response.isSlowDown) throw SlowDown("YouTube answered ${response.status}")
-        if (response.status != 200) throw IOException("YouTube answered ${response.status} for your subscriptions")
+        if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status))
+        if (response.status != 200) throw IOException(tr("YouTube answered %s for your subscriptions", response.status))
         val initial = initialData(response.body) ?: throw SignedOutByYouTube()
         val config = config(response.body)
         var page = SubscriptionsParser.parse(initial)

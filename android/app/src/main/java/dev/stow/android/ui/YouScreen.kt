@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,18 +69,18 @@ fun YouScreen(
 ) {
     var newPlaylist by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        LargeTitleBar("You", onSearch, onSettings)
+        LargeTitleBar(tr("You"), onSearch, onSettings)
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         OnTabTap("you", listState)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
             item(key = "account") { AccountHeader(signedIn, onSignIn) }
 
             item(key = "history-header") {
-                SectionHeader("History") { if (history.isNotEmpty()) ViewAll(onHistory) }
+                SectionHeader(tr("History")) { if (history.isNotEmpty()) ViewAll(onHistory) }
             }
             item(key = "history") {
                 if (history.isEmpty()) {
-                    EmptyState("Videos you watch show up here.", PaddingValues(horizontal = 32.dp, vertical = 20.dp))
+                    EmptyState(tr("Videos you watch show up here."), PaddingValues(horizontal = 32.dp, vertical = 20.dp))
                 } else {
                     val shelfActions = actions.copy(removeFromHistory = onRemoveFromHistory)
                     LazyRow(state = rememberShelfState(history.firstOrNull()?.id), contentPadding = PaddingValues(horizontal = 16.dp),
@@ -91,7 +92,7 @@ fun YouScreen(
                 }
             }
 
-            item(key = "playlists-header") { SectionHeader("Playlists") }
+            item(key = "playlists-header") { SectionHeader(tr("Playlists")) }
             item(key = "playlists") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     item(key = "new") { NewPlaylistCard { newPlaylist = true } }
@@ -104,17 +105,17 @@ fun YouScreen(
             item(key = "rows") {
                 Column(Modifier.padding(top = 24.dp)) {
                     HorizontalDivider(thickness = 0.5.dp, color = Stow.colors.divider)
-                    YouRow(Icons.Rounded.History, Color(0xFF8E8E93), "History", "Everything you've watched here", onHistory)
-                    YouRow(Icons.Rounded.Download, Color(0xFF007AFF), "Your downloads", downloadsText, onDownloads)
-                    YouRow(Icons.Rounded.Subscriptions, Color(0xFFFF3B30), "Your channels", channelsText, onChannels)
-                    YouRow(Icons.Rounded.Timer, Color(0xFF34C759), "Time watched", watchedToday, onReport)
-                    YouRow(Icons.Rounded.Settings, Color(0xFF8E8E93), "Settings", "Theme, downloads, the app", onSettings, last = true)
+                    YouRow(Icons.Rounded.History, Color(0xFF8E8E93), tr("History"), tr("Everything you've watched here"), onHistory)
+                    YouRow(Icons.Rounded.Download, Color(0xFF007AFF), tr("Your downloads"), downloadsText, onDownloads)
+                    YouRow(Icons.Rounded.Subscriptions, Color(0xFFFF3B30), tr("Your channels"), channelsText, onChannels)
+                    YouRow(Icons.Rounded.Timer, Color(0xFF34C759), tr("Time watched"), watchedToday, onReport)
+                    YouRow(Icons.Rounded.Settings, Color(0xFF8E8E93), tr("Settings"), tr("Theme, downloads, the app"), onSettings, last = true)
                 }
             }
         }
     }
     if (newPlaylist) {
-        NameDialog("New playlist", "", onDismiss = { newPlaylist = false }) { name ->
+        NameDialog(tr("New playlist"), "", onDismiss = { newPlaylist = false }) { name ->
             newPlaylist = false
             onNewPlaylist(name)
         }
@@ -131,12 +132,12 @@ private fun AccountHeader(signedIn: Boolean, onSignIn: () -> Unit) {
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (signedIn) "Signed in to YouTube" else "Not signed in", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
-            Text(if (signedIn) "Your Home, Subscriptions and members-only videos" else "Optional: for Home, Subscriptions and members-only videos",
+            Text(if (signedIn) tr("Signed in to YouTube") else tr("Not signed in"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
+            Text(if (signedIn) tr("Your Home, Subscriptions and members-only videos") else tr("Optional: for Home, Subscriptions and members-only videos"),
                  style = StowType.footnote, color = Stow.colors.secondaryText)
             if (!signedIn) {
                 Spacer(Modifier.height(8.dp))
-                PillButton("Sign in", null, onSignIn, filled = true)
+                PillButton(tr("Sign in"), null, onSignIn, filled = true)
             }
         }
     }
@@ -144,7 +145,7 @@ private fun AccountHeader(signedIn: Boolean, onSignIn: () -> Unit) {
 
 @Composable
 private fun ViewAll(onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text("View all", color = Stow.colors.accent, fontWeight = FontWeight.SemiBold) }
+    TextButton(onClick = onClick) { Text(tr("View all"), color = Stow.colors.accent, fontWeight = FontWeight.SemiBold) }
 }
 
 /** One of the page's links, in the Settings rows' style. */
@@ -178,19 +179,19 @@ fun HistoryScreen(history: List<Pair<VideoItem, Long>>, actions: VideoActions, o
     var menu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("History", onBack) {
+        BackTopBar(tr("History"), onBack) {
             if (history.isNotEmpty()) Box {
                 IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "History options", tint = Stow.colors.text)
+                    Icon(Icons.Filled.MoreVert, contentDescription = tr("History options"), tint = Stow.colors.text)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Clear all history", color = Color(0xFFFF3B30)) },
+                    DropdownMenuItem(text = { Text(tr("Clear all history"), color = Color(0xFFFF3B30)) },
                                      onClick = { menu = false; confirmClear = true })
                 }
             }
         }
         if (history.isEmpty()) {
-            EmptyState("No history yet. Videos you watch show up here.")
+            EmptyState(tr("No history yet. Videos you watch show up here."))
             return
         }
         val rowActions = actions.copy(removeFromHistory = onRemove)
@@ -206,12 +207,12 @@ fun HistoryScreen(history: List<Pair<VideoItem, Long>>, actions: VideoActions, o
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear all history?") },
-            text = { Text("Every video leaves your history on this phone. Your downloads, playlists and where you left off stay.") },
+            title = { Text(tr("Clear all history?")) },
+            text = { Text(tr("Every video leaves your history on this phone. Your downloads, playlists and where you left off stay.")) },
             confirmButton = {
-                TextButton(onClick = { confirmClear = false; onClear() }) { Text("Clear", color = Color(0xFFFF3B30), fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = { confirmClear = false; onClear() }) { Text(tr("Clear"), color = Color(0xFFFF3B30), fontWeight = FontWeight.SemiBold) }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Cancel")) } },
         )
     }
 }

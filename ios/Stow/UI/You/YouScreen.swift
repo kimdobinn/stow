@@ -15,7 +15,7 @@ struct YouScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 AccountHeader()
                 HistoryShelf()
-                SectionHeader("Playlists")
+                SectionHeader(tr("Playlists"))
                 playlistsRow
                 YouRows()
                     .padding(.top, 20)
@@ -24,9 +24,9 @@ struct YouScreen: View {
             .tabTapGoesToTop(.you)
         }
         .background(colors.background)
-        .navigationTitle("You")
+        .navigationTitle(tr("You"))
         .toolbar { TabToolbar(shell: shell) }
-        .nameAlert("New playlist", isPresented: $namingPlaylist, confirm: "Create") { name in
+        .nameAlert(tr("New playlist"), isPresented: $namingPlaylist, confirm: tr("Create")) { name in
             let playlist = repository.createPlaylist(name)
             shell.open(.playlist(playlist.id))
         }
@@ -59,23 +59,23 @@ private struct AccountHeader: View {
     var body: some View {
         Group {
             if repository.isDemo {
-                row(title: "Sample videos", subtitle: "Nothing is sent anywhere", icon: "play.rectangle.fill", fill: AnyShapeStyle(StowGradient.linear))
+                row(title: tr("Sample videos"), subtitle: tr("Nothing is sent anywhere"), icon: "play.rectangle.fill", fill: AnyShapeStyle(StowGradient.linear))
             } else {
                 let account = repository.standalone.accountInfo
                 switch account.state {
                 case .signedIn:
                     // The details (since when, cookies.txt, sign out) are on the account screen.
                     Button { shell.open(.account) } label: {
-                        row(title: "Signed in to YouTube", subtitle: AccountText.row(account), icon: "person.crop.circle.fill",
+                        row(title: tr("Signed in to YouTube"), subtitle: AccountText.row(account), icon: "person.crop.circle.fill",
                             fill: AnyShapeStyle(StowGradient.linear), chevron: true)
                     }
                     .buttonStyle(.plain)
                 case .signedOut, .expired:
                     VStack(alignment: .leading, spacing: 12) {
-                        row(title: account.state == .expired ? "YouTube signed you out" : "Not signed in",
-                            subtitle: "Sign in for Home, Subscriptions and members-only videos.",
+                        row(title: account.state == .expired ? tr("YouTube signed you out") : tr("Not signed in"),
+                            subtitle: tr("Sign in for Home, Subscriptions and members-only videos."),
                             icon: "person.crop.circle", fill: AnyShapeStyle(colors.chip), iconColor: colors.secondaryText)
-                        PillButton(label: account.state == .expired ? "Sign in again" : "Sign in to YouTube",
+                        PillButton(label: account.state == .expired ? tr("Sign in again") : tr("Sign in to YouTube"),
                                    systemImage: "person.badge.key", filled: true) { shell.signingIn = true }
                             .fixedSize()
                     }
@@ -131,9 +131,9 @@ private struct HistoryShelf: View {
         let latest = Array(history.prefix(Self.count))
         let actions = shell.historyActions(history)
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(text: "History") {
+            SectionHeader(text: tr("History")) {
                 if !history.isEmpty {
-                    Button("View all") { shell.open(.history) }
+                    Button(tr("View all")) { shell.open(.history) }
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(colors.text)
                         .padding(.horizontal, 8)
@@ -141,7 +141,7 @@ private struct HistoryShelf: View {
                 }
             }
             if latest.isEmpty {
-                EmptyState("Videos you watch show up here.")
+                EmptyState(tr("Videos you watch show up here."))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
@@ -201,7 +201,7 @@ private struct HistoryCard: View {
                 }
                 .padding(.top, -8)
                 .padding(.trailing, -8)
-                .accessibilityLabel("More")
+                .accessibilityLabel(tr("More"))
             }
         }
         .frame(width: Self.width, alignment: .topLeading)
@@ -209,7 +209,7 @@ private struct HistoryCard: View {
         .onTapGesture { actions.play(item) }
         .contextMenu { VideoMenuItems(item: item, actions: actions) }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Play") { actions.play(item) }
+        .accessibilityAction(named: tr("Play")) { actions.play(item) }
     }
 }
 
@@ -226,19 +226,19 @@ private struct YouRows: View {
         let _ = repository.stats.changes
         let today = repository.stats.today().seconds
         VStack(spacing: 0) {
-            row(SettingLabel("Your downloads", downloadsText(downloaded), icon: "arrow.down.circle.fill", color: .blue)) {
+            row(SettingLabel(tr("Your downloads"), downloadsText(downloaded), icon: "arrow.down.circle.fill", color: .blue)) {
                 shell.selectRoot(.downloads)
             }
             divider
-            row(SettingLabel("Your channels", "\(repository.standalone.channels.count) followed", icon: "person.2.fill", color: .orange)) {
+            row(SettingLabel(tr("Your channels"), tr("%@ followed", repository.standalone.channels.count), icon: "person.2.fill", color: .orange)) {
                 shell.open(.channelsManage)
             }
             divider
-            row(SettingLabel("Time watched", "Today: \(Format.minutes(seconds: today))", icon: "chart.bar.fill", color: .purple)) {
+            row(SettingLabel(tr("Time watched"), tr("Today: %@", Format.minutes(seconds: today)), icon: "chart.bar.fill", color: .purple)) {
                 shell.open(.report)
             }
             divider
-            row(SettingLabel("Settings", "Look, playback, downloads and channels", icon: "gearshape.fill", color: .gray)) {
+            row(SettingLabel(tr("Settings"), tr("Look, playback, downloads and channels"), icon: "gearshape.fill", color: .gray)) {
                 shell.open(.settings)
             }
         }

@@ -22,13 +22,15 @@ enum Route: Hashable {
     /// Search all of YouTube (UI/Search).
     case search
     case settings
+    /// Settings on one of its tabs (`-open settings:downloads`).
+    case settingsTab(SettingsTab)
     /// Settings › Video size, with its preview (UI/Settings).
     case videoSize
     /// Your week: time watched (UI/Settings).
     case report
     /// The yt-dlp self-test, for checking a build.
     case ytdlp
-    /// The YouTube sign-in (UI/Account).
+    /// Settings on its Account tab: the YouTube sign-in, the channels and the groups.
     case account
     /// The followed channels, to order and remove (UI/Channels).
     case channelsManage
@@ -181,6 +183,13 @@ final class Shell {
 
     // Messages
 
+    /// Likes the video on YouTube (or takes the like back) and says what came of it.
+    func setLiked(_ item: VideoItem, _ liked: Bool) {
+        Task {
+            if let message = await repository.setLiked(item.id, liked).message { notify(message) }
+        }
+    }
+
     func notify(_ message: String) {
         toastTask?.cancel()
         // Slides up and slows into place; fades away where it is (see ToastHost).
@@ -227,7 +236,7 @@ final class Shell {
             delete: { [weak self] in self?.delete($0) },
             setWatched: { [weak self] item, watched in
                 self?.repository.setWatched(item.id, watched)
-                self?.notify(watched ? "Marked as watched" : "Marked as unwatched")
+                self?.notify(watched ? tr("Marked as watched") : tr("Marked as unwatched"))
             },
             saveToPlaylist: { [weak self] in self?.saving = $0 },
             openChannel: { [weak self] in self?.openChannel($0) },
@@ -246,7 +255,7 @@ final class Shell {
     func follow(_ channelId: String, title: String, avatarURL: String? = nil) {
         guard !channelId.isEmpty else { return }
         if repository.standalone.follow(ChannelInfo(id: channelId, title: title, avatarURL: avatarURL)) {
-            notify("Following \(title)")
+            notify(tr("Following %@", title))
         }
     }
 
@@ -254,7 +263,7 @@ final class Shell {
     func unfollow(_ channelId: String) {
         let title = repository.standalone.channels.first { $0.id == channelId }?.title ?? repository.channelTitle(channelId)
         repository.unfollow(channelId)
-        notify("Removed \(title)")
+        notify(tr("Removed %@", title))
     }
 
     /// Long videos (past streams especially) can be gigabytes: their size is shown first.
@@ -264,14 +273,14 @@ final class Shell {
         } else {
             let retrying = item.state == .failed
             repository.download(item)
-            notify(retrying ? "Retrying download" : "Downloading")
+            notify(retrying ? tr("Retrying download") : tr("Downloading"))
         }
     }
 
     func delete(_ item: VideoItem) {
         if playback != nil, player?.currentId == item.id { closePlayer() }
         repository.deleteDownload(item.id)
-        notify(item.isPlayable ? "Deleted from downloads" : "Download canceled")
+        notify(item.isPlayable ? tr("Deleted from downloads") : tr("Download canceled"))
     }
 
     /// Pull to refresh: reads YouTube's Home and Subscriptions, and checks the channels.
@@ -281,9 +290,9 @@ final class Shell {
 
     static func refreshMessage(_ result: RefreshResult) -> String {
         switch result {
-        case .done: "Up to date"
-        case .failed, .youtubeFailed: "Couldn't reach YouTube. Check the connection."
-        case .slowedDown: "YouTube asked Stow to slow down. It'll try again later."
+        case .done: tr("Up to date")
+        case .failed, .youtubeFailed: tr("Couldn't reach YouTube. Check the connection.")
+        case .slowedDown: tr("YouTube asked Stow to slow down. It'll try again later.")
         }
     }
 
@@ -305,7 +314,7 @@ struct GroupActions {
     @discardableResult
     func create(_ name: String, with channel: GroupChannel? = nil) -> ChannelGroup {
         let (group, followed) = repository.createGroupFollowing(name, with: channel)
-        if followed, let channel { notify("Added to \(group.name). Following \(channel.title) too") }
+        if followed, let channel { notify(tr("Added to %@. Following %@ too", group.name, channel.title)) }
         return group
     }
     func rename(_ id: String, to name: String) { repository.renameGroup(id, to: name) }

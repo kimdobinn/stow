@@ -6,7 +6,7 @@ import SwiftUI
 enum WatchLine {
     static func line(_ item: VideoItem, details: VideoDetails?, length: Int, now: Date = .now) -> String {
         [details?.viewCount.map(Format.views) ?? "", when(item, details: details, now: now),
-         length > 0 ? Format.duration(ms: length) : "", item.video.isMembersOnly ? "Members only" : ""]
+         length > 0 ? Format.duration(ms: length) : "", item.video.isMembersOnly ? tr("Members only") : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
@@ -45,7 +45,7 @@ struct DescriptionCard: View {
                             return .handled
                         })
                 }
-                Button("Show less") { withAnimation(Motion.standard) { expanded = false } }
+                Button(tr("Show less")) { withAnimation(Motion.standard) { expanded = false } }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(colors.text)
                     .buttonStyle(.plain)
@@ -62,7 +62,7 @@ struct DescriptionCard: View {
                                 .lineLimit(Self.collapsedLines)
                                 .multilineTextAlignment(.leading)
                         }
-                        Text("…more")
+                        Text(tr("…more"))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(colors.text)
                     }
@@ -70,7 +70,7 @@ struct DescriptionCard: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Shows the whole description")
+                .accessibilityHint(tr("Shows the whole description"))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,10 +91,11 @@ struct DescriptionCard: View {
     /// Likes, views and the date in three columns, as YouTube opens its description.
     private var stats: some View {
         HStack(alignment: .top, spacing: 0) {
-            if let likes = details.likeCount { column(Format.shortCount(likes), likes == 1 ? "Like" : "Likes") }
-            if let views = details.viewCount { column(Format.shortCount(views), views == 1 ? "View" : "Views") }
+            if let likes = details.likeCount { column(Format.shortCount(likes), likes == 1 ? tr("Like") : tr("Likes")) }
+            if let views = details.viewCount { column(Format.shortCount(views), views == 1 ? tr("View") : tr("Views")) }
             if let uploaded = details.uploadedAt {
-                column(uploaded.formatted(.dateTime.month(.abbreviated).day()), uploaded.formatted(.dateTime.year()))
+                column(uploaded.formatted(.dateTime.month(.abbreviated).day().locale(AppLanguage.shared.locale)),
+                       uploaded.formatted(.dateTime.year().locale(AppLanguage.shared.locale)))
             }
         }
         .frame(maxWidth: .infinity)
@@ -172,7 +173,7 @@ private struct ChapterCarousel: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("Chapters")
+            SectionHeader(tr("Chapters"))
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 10) {
                     ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
@@ -213,7 +214,7 @@ private struct ChapterCarousel: View, Equatable {
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(playing ? colors.accent : colors.secondaryText)
             }
-            Text(chapter.title.isEmpty ? "Chapter" : chapter.title)
+            Text(chapter.title.isEmpty ? tr("Chapter") : chapter.title)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(colors.text)
                 .lineLimit(2)
@@ -259,11 +260,11 @@ struct ChapterList: View {
                 .listStyle(.plain)
                 .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
             }
-            .navigationTitle("Chapters")
+            .navigationTitle(tr("Chapters"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(tr("Done")) { dismiss() }
                 }
             }
         }
@@ -277,7 +278,7 @@ struct ChapterList: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(chapter.title.isEmpty ? "Chapter" : chapter.title)
+                Text(chapter.title.isEmpty ? tr("Chapter") : chapter.title)
                     .font(.subheadline.weight(playing ? .semibold : .regular))
                     .foregroundStyle(colors.text)
                     .lineLimit(2)

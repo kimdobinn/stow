@@ -1,5 +1,6 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLEncoder
@@ -35,7 +36,7 @@ class ChannelResolver(private val web: WebClient, private val tool: YouTubeTool)
     private suspend fun resolvePage(url: String, input: String): ChannelInfo {
         val response = web.get(url)
         if (response.status == 404) throw notFound(input)
-        if (response.isSlowDown) throw SlowDown("YouTube answered ${response.status}")
+        if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status))
         if (response.status == 200) ChannelPageParser.parse(response.body)?.let { return it }
         val json = mapNotFound(input) { tool.run(listOf("-J", "--flat-playlist", "--playlist-items", "0", url), null).stdout }
         val o = runCatching { JSONObject(json) }.getOrNull() ?: throw notFound(input)
@@ -64,9 +65,9 @@ class ChannelResolver(private val web: WebClient, private val tool: YouTubeTool)
 
         fun isChannelId(text: String) = channelId.matches(text)
         fun channelUrl(id: String) = "https://www.youtube.com/channel/$id"
-        fun invalid(input: String) = ChannelInputException("Not a channel URL, @handle or channel ID: $input")
-        fun notFound(input: String) = ChannelInputException("Channel not found: $input")
-        fun alreadyAdded(title: String) = ChannelInputException("$title is already added.")
+        fun invalid(input: String) = ChannelInputException(tr("Not a channel URL, @handle or channel ID: %s", input))
+        fun notFound(input: String) = ChannelInputException(tr("Channel not found: %s", input))
+        fun alreadyAdded(title: String) = ChannelInputException(tr("%s is already added.", title))
 
         /** Null when the input can't be a channel reference. */
         fun parse(input: String): ChannelReference? {

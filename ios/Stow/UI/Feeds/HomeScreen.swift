@@ -26,7 +26,7 @@ struct HomeScreen: View {
                 AccountBanners()
                 ChipRow {
                     // Another chip shows its feed at once, as on YouTube (no sliding cards).
-                    Chip(label: "All", selected: group == nil) { withoutAnimation { groupId = "" } }
+                    Chip(label: tr("All"), selected: group == nil) { withoutAnimation { groupId = "" } }
                     ForEach(groups) { g in
                         Chip(label: g.name, selected: group?.id == g.id) {
                             withoutAnimation {
@@ -35,13 +35,13 @@ struct HomeScreen: View {
                             }
                         }
                         .contextMenu {
-                            Button("Edit group", systemImage: "pencil") { shell.open(.group(g.id)) }
+                            Button(tr("Edit group"), systemImage: "pencil") { shell.open(.group(g.id)) }
                         }
                     }
-                    Chip(label: groups.isEmpty ? "New group" : "", selected: false, systemImage: "plus") {
+                    Chip(label: groups.isEmpty ? tr("New group") : "", selected: false, systemImage: "plus") {
                         shell.namingNewGroup = true
                     }
-                    .accessibilityLabel("New group")
+                    .accessibilityLabel(tr("New group"))
                 }
                 if let group {
                     groupFeed(group, videos: groupVideos, actions: actions)
@@ -63,7 +63,7 @@ struct HomeScreen: View {
         .prefetchesStreams()
         .background(colors.background)
         .refreshable { await shell.refresh() }
-        .navigationTitle("Home")
+        .navigationTitle(tr("Home"))
         .toolbar { TabToolbar(shell: shell) }
     }
 
@@ -75,7 +75,7 @@ struct HomeScreen: View {
             EmptyHome()
         } else {
             FeedVideos(items: videos, actions: actions)
-            Text(videos.isEmpty ? "Nothing new yet. Pull down to check your channels." : "That's everything for now. Pull up to check for new videos.")
+            Text(videos.isEmpty ? tr("Nothing new yet. Pull down to check your channels.") : tr("That's everything for now. Pull up to check for new videos."))
                 .font(.footnote)
                 .foregroundStyle(colors.secondaryText)
                 .multilineTextAlignment(.center)
@@ -92,13 +92,13 @@ struct HomeScreen: View {
 
     @ViewBuilder private func groupFeed(_ group: ChannelGroup, videos: [VideoItem], actions: VideoActions) -> some View {
         if group.channels.isEmpty {
-            EmptyState("“\(group.name)” has no channels yet.")
-            Button("Add channels") { shell.open(.group(group.id)) }
+            EmptyState(tr("“%@” has no channels yet.", group.name))
+            Button(tr("Add channels")) { shell.open(.group(group.id)) }
                 .font(.body.weight(.medium))
         } else {
             let watched = videos.filter(\.watched)
             FeedVideos(items: videos.filter { !$0.watched }, actions: actions)
-            CaughtUp(what: "That's everything new from \(group.name).", watchedCount: watched.count, showingWatched: showWatched) {
+            CaughtUp(what: tr("That's everything new from %@.", group.name), watchedCount: watched.count, showingWatched: showWatched) {
                 withAnimation(Motion.standard) { showWatched.toggle() }
             }
             if showWatched {
@@ -129,19 +129,19 @@ private struct CaughtUp: View {
                 .overlay { Image(systemName: "checkmark").font(.system(size: 26, weight: .bold)).foregroundStyle(.white) }
                 .padding(.bottom, 10)
                 .accessibilityHidden(true)
-            Text("You're all caught up")
+            Text(tr("You're all caught up"))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(colors.text)
             Text(what)
                 .font(.subheadline)
                 .foregroundStyle(colors.secondaryText)
                 .multilineTextAlignment(.center)
-            Button("Watched today: \(Format.minutes(seconds: todaySeconds))") { shell.open(.report) }
+            Button(tr("Watched today: %@", Format.minutes(seconds: todaySeconds))) { shell.open(.report) }
                 .font(.footnote)
                 .foregroundStyle(colors.secondaryText)
                 .padding(4)
             if watchedCount > 0 {
-                Button(showingWatched ? "Hide watched videos" : "Show watched videos (\(watchedCount))", action: onToggle)
+                Button(showingWatched ? tr("Hide watched videos") : tr("Show watched videos (%@)", watchedCount), action: onToggle)
                     .font(.body.weight(.medium))
                     .padding(.top, 8)
             }
@@ -164,13 +164,13 @@ private struct AccountBanners: View {
         if standalone.showsExpiredBanner {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.destructive)
-                Text("YouTube signed you out.")
+                Text(tr("YouTube signed you out."))
                     .font(.subheadline)
                     .foregroundStyle(colors.text)
                 Spacer(minLength: 4)
-                Button("Sign in") { shell.signingIn = true }
+                Button(tr("Sign in")) { shell.signingIn = true }
                     .font(.subheadline.weight(.semibold))
-                Button("Close", systemImage: "xmark") { withAnimation(Motion.standard) { standalone.closeExpiredBanner() } }
+                Button(tr("Close"), systemImage: "xmark") { withAnimation(Motion.standard) { standalone.closeExpiredBanner() } }
                     .labelStyle(.iconOnly)
                     .font(.subheadline)
                     .foregroundStyle(colors.secondaryText)
@@ -183,12 +183,12 @@ private struct AccountBanners: View {
             .motionTransition(.opacity.combined(with: .move(edge: .top)))
         } else if standalone.showsSignInPrompt {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Sign in to YouTube on this phone for Home, Subscriptions and members-only videos.")
+                Text(tr("Sign in to YouTube on this phone for Home, Subscriptions and members-only videos."))
                     .font(.subheadline)
                     .foregroundStyle(colors.text)
                 HStack(spacing: 10) {
-                    PillButton(label: "Sign in", filled: true) { shell.signingIn = true }
-                    PillButton(label: "Not now") { withAnimation(Motion.standard) { standalone.closeSignInPrompt() } }
+                    PillButton(label: tr("Sign in"), filled: true) { shell.signingIn = true }
+                    PillButton(label: tr("Not now")) { withAnimation(Motion.standard) { standalone.closeSignInPrompt() } }
                 }
             }
             .padding(16)
@@ -213,16 +213,16 @@ private struct EmptyHome: View {
                 .font(.system(size: 40))
                 .foregroundStyle(colors.secondaryText)
                 .accessibilityHidden(true)
-            Text("Follow channels to see their new videos here")
+            Text(tr("Follow channels to see their new videos here"))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
             VStack(spacing: 10) {
-                PillButton(label: "Add a channel", systemImage: "plus", filled: true) { shell.addingChannel = true }
+                PillButton(label: tr("Add a channel"), systemImage: "plus", filled: true) { shell.addingChannel = true }
                 if repository.standalone.isSignedIn {
-                    PillButton(label: "Import from YouTube", systemImage: "square.and.arrow.down") { shell.open(.importChannels) }
+                    PillButton(label: tr("Import from YouTube"), systemImage: "square.and.arrow.down") { shell.open(.importChannels) }
                 }
-                PillButton(label: "Search YouTube", systemImage: "magnifyingglass") { shell.open(.search) }
+                PillButton(label: tr("Search YouTube"), systemImage: "magnifyingglass") { shell.open(.search) }
             }
         }
         .frame(maxWidth: .infinity)

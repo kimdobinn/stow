@@ -1,5 +1,6 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
 import dev.stow.android.account.NetscapeCookies
 import dev.stow.android.data.Video
 import org.json.JSONArray
@@ -41,8 +42,8 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
         headers["Cookie"] = SubscriptionsImport.cookieHeader(cookies)
         val response = web.post(SubscriptionsImport.BROWSE_URL, body.toString(), headers)
         if (response.status == 401 || response.status == 403) throw SignedOutByYouTube()
-        if (response.isSlowDown) throw SlowDown("YouTube answered ${response.status}", response.status)
-        if (response.status !in 200..299) throw IOException("YouTube answered ${response.status}")
+        if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status), response.status)
+        if (response.status !in 200..299) throw IOException(tr("YouTube answered %s", response.status))
         val root = runCatching { JSONObject(response.body) }.getOrElse { throw IOException("YouTube's next page wasn't JSON") }
         val page = AccountFeedParser.parse(root, clock())
         return More(page.videos, page.avatars, page.next?.takeIf { it != next.token }?.let { Next(next.cookieText, next.config, it) })
@@ -51,11 +52,14 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
     private suspend fun page(url: String, cookieHeader: String): Pair<AccountFeedParser.Page, JSONObject> {
         val response = web.get(url, mapOf("Cookie" to cookieHeader))
         if ("accounts.google.com" in response.finalUrl) throw SignedOutByYouTube()
-        if (response.isSlowDown) throw SlowDown("YouTube answered ${response.status}", response.status)
-        if (response.status != 200) throw IOException("YouTube answered ${response.status}")
+        if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status), response.status)
+        if (response.status != 200) throw IOException(tr("YouTube answered %s", response.status))
         if (SIGNED_OUT in response.body) throw SignedOutByYouTube()
         val data = SubscriptionsImport.initialData(response.body) ?: throw IOException("YouTube's page had no videos")
-        return AccountFeedParser.parse(JSONObject(data), clock()) to clientConfig(SubscriptionsImport.config(response.body))
+        val config = clientConfig(SubscriptionsImport.config(response.body))
+        // Other requests for the account (a like) send the same settings.
+        YouTubeClient.config = config
+        return AccountFeedParser.parse(JSONObject(data), clock()) to config
     }
 
     /** The few settings of the page's `ytcfg` that a next-page request sends. */

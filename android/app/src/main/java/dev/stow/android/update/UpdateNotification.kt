@@ -1,5 +1,6 @@
 package dev.stow.android.update
 
+import dev.stow.android.i18n.tr
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -27,12 +28,12 @@ object UpdateNotification {
             if (state is Updater.Install.Downloading) manager.notify(PROGRESS_ID, progress(context, state)) else manager.cancel(PROGRESS_ID)
             val result = when (state) {
                 is Updater.Install.Confirm -> if (inFront) null else builder(context)
-                    .setContentTitle("Stow ${state.release.version} is ready")
-                    .setContentText("Tap to install it.")
+                    .setContentTitle(tr("Stow %s is ready", state.release.version))
+                    .setContentText(tr("Tap to install it."))
                     .setAutoCancel(true)
                     .build()
                 is Updater.Install.Failed -> if (inFront) null else builder(context)
-                    .setContentTitle("Couldn't update Stow")
+                    .setContentTitle(tr("Couldn't update Stow"))
                     .setContentText(state.message)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(state.message))
                     .setAutoCancel(true)
@@ -45,7 +46,7 @@ object UpdateNotification {
 
     /** The download's progress (0 % before it's known). */
     fun progress(context: Context, state: Updater.Install.Downloading?): Notification = builder(context)
-        .setContentTitle(state?.let { "Downloading Stow ${it.release.version}" } ?: "Downloading the update")
+        .setContentTitle(state?.let { tr("Downloading Stow %s", it.release.version) } ?: tr("Downloading the update"))
         .setProgress(100, state?.let(::percent) ?: 0, state == null)
         .setSubText(state?.let { "${percent(it)}%" })
         .setOngoing(true)
@@ -58,7 +59,7 @@ object UpdateNotification {
 
     private fun builder(context: Context): NotificationCompat.Builder {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Updates", NotificationManager.IMPORTANCE_DEFAULT))
+            NotificationChannel(CHANNEL, tr("Updates"), NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, RESULT_ID,
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

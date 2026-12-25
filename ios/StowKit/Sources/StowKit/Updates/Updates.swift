@@ -301,16 +301,16 @@ public final class UpdateChecker {
     static func message(for error: Error) -> String {
         if let error = error as? URLError {
             switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return "No internet connection"
-            case .timedOut: return "GitHub didn't answer"
-            default: return "Couldn't reach GitHub"
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return tr("No internet connection")
+            case .timedOut: return tr("GitHub didn't answer")
+            default: return tr("Couldn't reach GitHub")
             }
         }
         if case CheckError.http(let code) = error {
-            return code == 403 || code == 429 ? "GitHub is busy. Try again later" : "GitHub answered with error \(code)"
+            return code == 403 || code == 429 ? tr("GitHub is busy. Try again later") : tr("GitHub answered with error %@", code)
         }
-        if error is DecodingError { return "Couldn't read GitHub's answer" }
-        return "Couldn't check for updates"
+        if error is DecodingError { return tr("Couldn't read GitHub's answer") }
+        return tr("Couldn't check for updates")
     }
 
     enum Keys {

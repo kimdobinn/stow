@@ -1,5 +1,6 @@
 package dev.stow.android.sync
 
+import dev.stow.android.i18n.tr
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -93,7 +94,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }.getOrDefault(0)
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo("Downloading", 0)
+    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(tr("Downloading"), 0)
 
     private fun foregroundInfo(title: String, percent: Int) =
         ForegroundInfo(notificationId, notification(title, percent), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -102,7 +103,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         NotificationCompat.Builder(applicationContext, StowApplication.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_stat_stow)
             .setContentTitle(title)
-            .setContentText(if (percent > 0) "Downloading · $percent%" else "Starting download…")
+            .setContentText(if (percent > 0) tr("Downloading · %s%%", percent) else tr("Starting download…"))
             .setProgress(100, percent, percent == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

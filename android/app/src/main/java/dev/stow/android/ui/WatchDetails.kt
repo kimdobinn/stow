@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.animateContentSize
@@ -33,7 +34,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,14 +88,14 @@ fun SharePill(video: Video, positionOf: () -> Long?) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf<Long?>(null) }
     Box {
-        PillButton("Share", Icons.Outlined.Share, onClick = {
+        PillButton(tr("Share"), Icons.Outlined.Share, onClick = {
             val at = sharePosition(positionOf())
             if (at == null) shareVideo(context, video) else menu = at
         })
         DropdownMenu(expanded = menu != null, onDismissRequest = { menu = null }) {
             val at = menu ?: 0L
-            DropdownMenuItem(text = { Text("Share") }, onClick = { menu = null; shareVideo(context, video) })
-            DropdownMenuItem(text = { Text("Share from ${Format.duration(at)}") }, onClick = { menu = null; shareVideo(context, video, at) })
+            DropdownMenuItem(text = { Text(tr("Share")) }, onClick = { menu = null; shareVideo(context, video) })
+            DropdownMenuItem(text = { Text(tr("Share from %s", Format.duration(at))) }, onClick = { menu = null; shareVideo(context, video, at) })
         }
     }
 }
@@ -117,8 +118,8 @@ fun DescriptionCard(details: VideoDetails, onSeek: (Long) -> Unit) {
             .animateContentSize(tween(Motion.MEDIUM, easing = Motion.Standard))) {
         if (open) {
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                details.likeCount?.let { Stat(WatchText.exact(it), "Likes") }
-                details.viewCount?.let { Stat(WatchText.exact(it), "Views") }
+                details.likeCount?.let { Stat(WatchText.exact(it), tr("Likes")) }
+                details.viewCount?.let { Stat(WatchText.exact(it), tr("Views")) }
                 details.uploadedAt?.let { at ->
                     val day = WatchText.day(at)
                     Stat(day.substringBeforeLast(","), day.substringAfterLast(", "))
@@ -140,10 +141,10 @@ fun DescriptionCard(details: VideoDetails, onSeek: (Long) -> Unit) {
                 }
                 Text(text, style = StowType.subheadline, color = colors.text)
             }
-            Text("Show less", style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = colors.text,
+            Text(tr("Show less"), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = colors.text,
                  modifier = Modifier.padding(top = 10.dp).clickable { open = false }.padding(vertical = 4.dp))
         } else {
-            Text(details.description.ifEmpty { "No description" }, style = StowType.subheadline,
+            Text(details.description.ifEmpty { tr("No description") }, style = StowType.subheadline,
                  color = if (details.description.isEmpty()) colors.secondaryText else colors.text,
                  maxLines = 3, overflow = TextOverflow.Ellipsis)
             Text("…more", style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = colors.text,
@@ -195,7 +196,7 @@ fun ChaptersRow(chapters: List<Chapter>, positionMs: () -> Long, sheets: Storybo
     // The row follows along as the video moves into a new chapter.
     LaunchedEffect(playing) { if (playing !in list.layoutInfo.visibleItemsInfo.map { it.index }) list.animateScrollToItem(playing) }
     Column(Modifier.padding(top = 10.dp, bottom = 6.dp)) {
-        Text("Chapters", style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Stow.colors.text,
+        Text(tr("Chapters"), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Stow.colors.text,
              modifier = Modifier.padding(horizontal = 16.dp))
         Spacer(Modifier.height(8.dp))
         LazyRow(state = list, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -203,7 +204,7 @@ fun ChaptersRow(chapters: List<Chapter>, positionMs: () -> Long, sheets: Storybo
                 Column(Modifier.width(150.dp).clip(RoundedCornerShape(8.dp)).clickable { onSeek(chapter.startMs) }) {
                     ChapterPicture(chapter, sheets, 150.dp, current = i == playing)
                     Spacer(Modifier.height(6.dp))
-                    Text(chapter.title, style = StowType.footnote, fontWeight = if (i == playing) FontWeight.SemiBold else FontWeight.Normal,
+                    Text(plain(chapter.title), style = StowType.footnote, fontWeight = if (i == playing) FontWeight.SemiBold else FontWeight.Normal,
                          color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -219,7 +220,7 @@ fun ChaptersSheet(chapters: List<Chapter>, positionMs: Long, sheets: StoryboardS
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                      containerColor = Stow.colors.raised) {
         Column(Modifier.fillMaxWidth()) {
-            Text("Chapters", style = StowType.headline, color = Stow.colors.text, modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
+            Text(tr("Chapters"), style = StowType.headline, color = Stow.colors.text, modifier = Modifier.padding(start = 16.dp, bottom = 10.dp))
             HorizontalDivider(thickness = 0.5.dp, color = Stow.colors.divider)
             LazyColumn(state = rememberLazyListState(initialFirstVisibleItemIndex = (playing - 1).coerceAtLeast(0)),
                        modifier = Modifier.navigationBarsPadding()) {
@@ -230,7 +231,7 @@ fun ChaptersSheet(chapters: List<Chapter>, positionMs: Long, sheets: StoryboardS
                         ChapterPicture(chapter, sheets, 112.dp, current = false)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(chapter.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Stow.colors.text,
+                            Text(plain(chapter.title), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Stow.colors.text,
                                  maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(Format.duration(chapter.startMs), style = StowType.footnote, color = Stow.colors.secondaryText)
                         }

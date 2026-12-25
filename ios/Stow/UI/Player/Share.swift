@@ -58,12 +58,12 @@ private struct SharePillContent: View {
     var body: some View {
         if underWay {
             Menu {
-                Button("Share link", systemImage: "link") { Share.video(item.video) }
-                Button("Share from current time", systemImage: "clock") { Share.video(item.video, from: controller) }
+                Button(tr("Share link"), systemImage: "link") { Share.video(item.video) }
+                Button(tr("Share from current time"), systemImage: "clock") { Share.video(item.video, from: controller) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.and.arrow.up")
-                    Text("Share")
+                    Text(tr("Share"))
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(colors.text)
@@ -73,7 +73,7 @@ private struct SharePillContent: View {
                 .contentShape(Capsule())
             }
         } else {
-            PillButton(label: "Share", systemImage: "square.and.arrow.up") { Share.video(item.video) }
+            PillButton(label: tr("Share"), systemImage: "square.and.arrow.up") { Share.video(item.video) }
         }
     }
 }

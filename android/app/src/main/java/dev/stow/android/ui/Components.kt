@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -80,7 +81,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.layout.WindowInsets
@@ -171,10 +172,10 @@ fun DownloadDisc(item: VideoItem, actions: VideoActions, modifier: Modifier = Mo
     }
     val face = if (onMedia) Color.White else colors.text
     val label = when (state) {
-        DiscState.IDLE -> "Download"
-        DiscState.LOADING -> "Stop download"
-        DiscState.FAILED -> "Retry download"
-        DiscState.DONE -> "Downloaded"
+        DiscState.IDLE -> tr("Download")
+        DiscState.LOADING -> tr("Stop download")
+        DiscState.FAILED -> tr("Retry download")
+        DiscState.DONE -> tr("Downloaded")
     }
     val click: (() -> Unit)? = when (state) {
         DiscState.IDLE, DiscState.FAILED -> ({ actions.download(item) })
@@ -183,8 +184,8 @@ fun DownloadDisc(item: VideoItem, actions: VideoActions, modifier: Modifier = Mo
     }
     // 48 dp to touch, whatever the disc's drawn size.
     Box(modifier.size(maxOf(size, 48.dp)).then(
-            if (click != null) Modifier.clip(CircleShape).clickable(onClickLabel = label, role = Role.Button, onClick = click) else Modifier
-        ).semantics { contentDescription = label },
+            if (click != null) Modifier.clip(CircleShape).clickable(onClickLabel = tr(label), role = Role.Button, onClick = click) else Modifier
+        ).semantics { contentDescription = tr(label) },
         contentAlignment = Alignment.Center) {
         // A quick crossfade with a slight grow, like YouTube's download button; the size change to
         // the smaller "done" disc animates around the centre instead of jumping.
@@ -252,7 +253,7 @@ fun DownloadStatus(item: VideoItem) {
         DownloadState.DOWNLOADED -> Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text(listOfNotNull("Downloaded", local?.sizeBytes?.takeIf { it > 0 }?.let(Format::bytes)).joinToString(" · "),
+            Text(listOfNotNull(tr("Downloaded"), local?.sizeBytes?.takeIf { it > 0 }?.let(Format::bytes)).joinToString(" · "),
                  style = StowType.caption, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DownloadState.DOWNLOADING, DownloadState.QUEUED -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -267,9 +268,9 @@ fun DownloadStatus(item: VideoItem) {
             Spacer(Modifier.width(6.dp))
             Text(
                 when {
-                    item.state == DownloadState.DOWNLOADING -> "Downloading · $percent%"
-                    local?.error != null -> "Retrying soon"
-                    else -> "Waiting to download"
+                    item.state == DownloadState.DOWNLOADING -> tr("Downloading · %s%%", percent)
+                    local?.error != null -> tr("Retrying soon")
+                    else -> tr("Waiting to download")
                 },
                 style = StowType.caption, fontWeight = FontWeight.Medium, color = Stow.colors.accent,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -278,7 +279,7 @@ fun DownloadStatus(item: VideoItem) {
         DownloadState.FAILED -> Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("Download failed", style = StowType.caption, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(tr("Download failed"), style = StowType.caption, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         else -> {}
     }
@@ -335,52 +336,52 @@ private const val LOOK_AHEAD_DELAY_MS = 800L
 fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismiss: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         fun act(block: () -> Unit) = { onDismiss(); block() }
-        if (item.isPlayable) DropdownMenuItem(text = { Text("Play") }, onClick = act { actions.play(item) })
-        actions.playNext?.let { next -> DropdownMenuItem(text = { Text("Play next") }, onClick = act { next(item) }) }
-        actions.addToQueue?.let { add -> DropdownMenuItem(text = { Text("Add to queue") }, onClick = act { add(item) }) }
-        actions.removeFromQueue?.let { remove -> DropdownMenuItem(text = { Text("Remove from queue") }, onClick = act { remove(item) }) }
+        if (item.isPlayable) DropdownMenuItem(text = { Text(tr("Play")) }, onClick = act { actions.play(item) })
+        actions.playNext?.let { next -> DropdownMenuItem(text = { Text(tr("Play next")) }, onClick = act { next(item) }) }
+        actions.addToQueue?.let { add -> DropdownMenuItem(text = { Text(tr("Add to queue")) }, onClick = act { add(item) }) }
+        actions.removeFromQueue?.let { remove -> DropdownMenuItem(text = { Text(tr("Remove from queue")) }, onClick = act { remove(item) }) }
         when {
             item.isPlayable -> {}
             item.isDownloading -> {}
-            else -> DropdownMenuItem(text = { Text(if (item.state == DownloadState.FAILED) "Retry download" else "Download") },
+            else -> DropdownMenuItem(text = { Text(if (item.state == DownloadState.FAILED) tr("Retry download") else tr("Download")) },
                                      onClick = act { actions.download(item) })
         }
-        DropdownMenuItem(text = { Text("Save to playlist") }, onClick = act { actions.saveToPlaylist(item) })
+        DropdownMenuItem(text = { Text(tr("Save to playlist")) }, onClick = act { actions.saveToPlaylist(item) })
         val context = androidx.compose.ui.platform.LocalContext.current
-        DropdownMenuItem(text = { Text("Share") }, onClick = act { shareVideo(context, item.video) })
+        DropdownMenuItem(text = { Text(tr("Share")) }, onClick = act { shareVideo(context, item.video) })
         sharePosition(actions.positionOf(item.id))?.let { at ->
-            DropdownMenuItem(text = { Text("Share from ${Format.duration(at)}") }, onClick = act { shareVideo(context, item.video, at) })
+            DropdownMenuItem(text = { Text(tr("Share from %s", Format.duration(at))) }, onClick = act { shareVideo(context, item.video, at) })
         }
-        DropdownMenuItem(text = { Text(if (item.watched) "Mark as unwatched" else "Mark as watched") },
+        DropdownMenuItem(text = { Text(if (item.watched) tr("Mark as unwatched") else tr("Mark as watched")) },
                          onClick = act { actions.setWatched(item, !item.watched) })
         if (item.video.channelId.isNotEmpty()) {
-            DropdownMenuItem(text = { Text("Go to channel") }, onClick = act { actions.openChannel(item.video.channelId) })
+            DropdownMenuItem(text = { Text(tr("Go to channel")) }, onClick = act { actions.openChannel(item.video.channelId) })
         }
         actions.follow?.let { follow ->
             val channel = item.video.channelId
             if (channel.isNotEmpty() && channel !in actions.followed) {
-                DropdownMenuItem(text = { Text("Follow ${item.video.channelTitle.ifEmpty { "channel" }}", maxLines = 1,
+                DropdownMenuItem(text = { Text(item.video.channelTitle.let { if (it.isEmpty()) tr("Follow channel") else tr("Follow %s", it) }, maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis) }, onClick = act { follow(item) })
             }
         }
         actions.addToGroup?.let { add ->
-            if (item.video.channelId.isNotEmpty()) DropdownMenuItem(text = { Text("Add channel to a group") }, onClick = act { add(item) })
+            if (item.video.channelId.isNotEmpty()) DropdownMenuItem(text = { Text(tr("Add channel to a group")) }, onClick = act { add(item) })
         }
         actions.move?.let { move ->
-            DropdownMenuItem(text = { Text("Move up") }, onClick = act { move(item, -1) })
-            DropdownMenuItem(text = { Text("Move down") }, onClick = act { move(item, 1) })
+            DropdownMenuItem(text = { Text(tr("Move up")) }, onClick = act { move(item, -1) })
+            DropdownMenuItem(text = { Text(tr("Move down")) }, onClick = act { move(item, 1) })
         }
         actions.removeFromContinueWatching?.let { remove ->
-            DropdownMenuItem(text = { Text("Remove from Continue watching") }, onClick = act { remove(item) })
+            DropdownMenuItem(text = { Text(tr("Remove from Continue watching")) }, onClick = act { remove(item) })
         }
         actions.removeFromHistory?.let { remove ->
-            DropdownMenuItem(text = { Text("Remove from history") }, onClick = act { remove(item) })
+            DropdownMenuItem(text = { Text(tr("Remove from history")) }, onClick = act { remove(item) })
         }
         actions.removeFromPlaylist?.let { remove ->
-            DropdownMenuItem(text = { Text("Remove from playlist") }, onClick = act { remove(item) })
+            DropdownMenuItem(text = { Text(tr("Remove from playlist")) }, onClick = act { remove(item) })
         }
         if (item.isPlayable || item.isDownloading) {
-            DropdownMenuItem(text = { Text(if (item.isPlayable) "Delete from downloads" else "Cancel download") },
+            DropdownMenuItem(text = { Text(if (item.isPlayable) tr("Delete from downloads") else tr("Cancel download")) },
                              onClick = act { actions.delete(item) })
         }
     }
@@ -407,11 +408,11 @@ fun VideoCard(item: VideoItem, avatarUrl: String?, actions: VideoActions, modifi
             }
         }
         Row(Modifier.padding(top = 12.dp, bottom = if (calm) 12.dp else 20.dp)) {
-            ChannelAvatar(avatarUrl, 36.dp, Modifier.clickable(onClickLabel = "Go to channel") { actions.openChannel(item.video.channelId) },
+            ChannelAvatar(avatarUrl, 36.dp, Modifier.clickable(onClickLabel = tr("Go to channel")) { actions.openChannel(item.video.channelId) },
                           name = item.video.channelTitle)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.video.title, style = StowType.headline, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 2,
+                Text(plain(item.video.title), style = StowType.headline, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 2,
                      overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
                 Spacer(Modifier.height(3.dp))
                 Text(Format.meta(item, withDuration = calm), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1)
@@ -452,7 +453,7 @@ fun VideoTile(item: VideoItem, actions: VideoActions, modifier: Modifier = Modif
         }
         Row(Modifier.padding(top = 8.dp, bottom = 14.dp)) {
             Column(Modifier.weight(1f)) {
-                Text(item.video.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                Text(plain(item.video.title), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, maxLines = 2,
                      overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
                 Spacer(Modifier.height(2.dp))
                 Text(Format.meta(item, withDuration = calm), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2,
@@ -523,12 +524,12 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f).padding(top = 1.dp)) {
-            Text(item.video.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, maxLines = 2,
+            Text(plain(item.video.title), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, maxLines = 2,
                  overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
             Spacer(Modifier.height(3.dp))
             Text(if (showChannel) Format.meta(item, withDuration = calm)
                  else listOfNotNull(Format.whenText(item).ifEmpty { null }, item.durationMs.takeIf { calm && it > 0 }?.let(Format::duration),
-                                    "Members only".takeIf { item.video.isMembersOnly }).joinToString(" · "),
+                                    tr("Members only").takeIf { item.video.isMembersOnly }).joinToString(" · "),
                  style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             DownloadStatus(item)
@@ -562,7 +563,7 @@ fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier, onImage: Boo
         contentAlignment = Alignment.Center,
     ) {
         Appear(selected, enter = fadeIn(tween(120)) + scaleIn(tween(120), initialScale = 0.6f), exit = fadeOut(tween(100))) {
-            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Check, contentDescription = tr("Selected"), tint = Color.White, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -572,12 +573,12 @@ fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier, onImage: Boo
 private fun MoreButton(compact: Boolean = false, onClick: () -> Unit) {
     // Compact: beside a narrow card's title, where the usual 48 dp would take a third of its width.
     if (compact) {
-        Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClickLabel = "More", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClickLabel = tr("More"), role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("More"), tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
         }
     } else IconButton(onClick = onClick) {
-        Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Stow.colors.secondaryText, modifier = Modifier.size(22.dp))
+        Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("More"), tint = Stow.colors.secondaryText, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -640,18 +641,22 @@ fun StowSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
 
 /** A capsule button; `filled` is the screen's one primary action, in the accent. */
 @Composable
-fun PillButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit, filled: Boolean = false) {
+fun PillButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, onClick: () -> Unit, filled: Boolean = false,
+               /** The icon in another colour than the label (a like that's given). */
+               iconTint: Color? = null,
+               /** What the button is, for a screen reader, when its label is only a number. */
+               description: String? = null) {
     val colors = Stow.colors
     val content = if (filled) Color.White else colors.text
     val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier.heightIn(min = 40.dp).pressScale(interaction).clip(CircleShape).background(if (filled) colors.accent else colors.chip)
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClickLabel = description, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = description, tint = iconTint ?: content, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(label, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = content, maxLines = 1)
@@ -819,7 +824,7 @@ fun BoxWithConstraintsScope.SkipOverlay(run: SkipRun?) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 SeekChevrons(forward)
                 Spacer(Modifier.height(4.dp))
-                Text("${shown?.seconds ?: 0} seconds", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(tr("%s seconds", shown?.seconds ?: 0), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import dev.stow.android.data.Video
 import dev.stow.android.sync.VideoDetails
 import java.util.Date
@@ -8,13 +9,13 @@ import java.util.Date
 object WatchText {
     /** "No views", "1 view", "950 views", "1.2M views". */
     fun views(n: Long): String = when (n) {
-        0L -> "No views"
-        1L -> "1 view"
-        else -> "${Format.shortCount(n)} views"
+        0L -> tr("No views")
+        1L -> tr("1 view")
+        else -> tr("%s views", Format.shortCount(n))
     }
 
     /** "1 like", "45K likes". */
-    fun likes(n: Long): String = if (n == 1L) "1 like" else "${Format.shortCount(n)} likes"
+    fun likes(n: Long): String = if (n == 1L) tr("1 like") else tr("%s likes", Format.shortCount(n))
 
     /** 1234567 → "1,234,567" (the opened description's exact counts). */
     fun exact(n: Long): String = "%,d".format(java.util.Locale.US, n)
@@ -22,19 +23,19 @@ object WatchText {
     /** "3 years ago", or "Streamed 3 years ago" for a past live stream. */
     fun ago(video: Video, details: VideoDetails?, now: Long = System.currentTimeMillis()): String {
         val ago = Format.ago(details?.uploadedAt?.let(::Date) ?: video.publishedAt, now)
-        return if (video.isPastStream && ago.isNotEmpty()) "Streamed " + ago.replaceFirstChar { it.lowercase() } else ago
+        return if (video.isPastStream && ago.isNotEmpty()) tr("Streamed %s", ago.replaceFirstChar { it.lowercase() }) else ago
     }
 
     /** Under the title: "1.2M views · 45K likes · 3 years ago" (only what's known). */
     fun meta(video: Video, details: VideoDetails?, now: Long = System.currentTimeMillis()): String =
         listOfNotNull(details?.viewCount?.let(::views), details?.likeCount?.takeIf { it > 0 }?.let(::likes),
                       ago(video, details, now).takeIf { it.isNotEmpty() },
-                      "Members only".takeIf { video.isMembersOnly })
+                      tr("Members only").takeIf { video.isMembersOnly })
             .joinToString(" · ")
 
     /** The day it went up, as the opened description says it: "Mar 15, 2024". */
     fun day(epochMs: Long): String =
-        java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.US).format(Date(epochMs))
+        java.text.SimpleDateFormat(tr("MMM d, yyyy"), dev.stow.android.i18n.Strings.locale).format(Date(epochMs))
 }
 
 /** A description's text, cut into what's plain, what's a link, and what's a time in the video. */

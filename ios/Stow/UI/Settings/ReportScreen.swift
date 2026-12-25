@@ -28,14 +28,14 @@ struct ReportScreen: View {
                 DayBars(days: thisWeek)
                     .frame(height: 150)
                     .padding(.horizontal, 16)
-                Text("Minutes per day")
+                Text(tr("Minutes per day"))
                     .font(.caption)
                     .foregroundStyle(colors.secondaryText)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
-                SectionHeader("By channel")
+                SectionHeader(tr("By channel"))
                 if report.byChannel.isEmpty {
-                    EmptyState("Nothing watched this week yet.")
+                    EmptyState(tr("Nothing watched this week yet."))
                 }
                 ForEach(report.byChannel, id: \.channelId) { entry in
                     channelRow(entry, longest: report.channelMax)
@@ -44,12 +44,12 @@ struct ReportScreen: View {
             .padding(.bottom, 24)
         }
         .background(colors.background)
-        .navigationTitle("Your week")
+        .navigationTitle(tr("Your week"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private func channelRow(_ entry: WeekReport.ChannelTime, longest: Int) -> some View {
-        let title = repository.channelTitle(entry.channelId).nilIfBlank ?? "Other"
+        let title = repository.channelTitle(entry.channelId).nilIfBlank ?? tr("Other")
         let detail = [Format.minutes(seconds: entry.seconds), entry.finished > 0 ? Format.count(entry.finished, "video") : nil]
             .compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 6) {
@@ -113,9 +113,9 @@ struct WeekReport {
 
     /// Compared with the 7 days before.
     var change: String {
-        if previous == 0 { return "in the last 7 days" }
-        if total <= previous { return "\(Format.minutes(seconds: previous - total)) less than the week before" }
-        return "\(Format.minutes(seconds: total - previous)) more than the week before"
+        if previous == 0 { return tr("in the last 7 days") }
+        if total <= previous { return tr("%@ less than the week before", Format.minutes(seconds: previous - total)) }
+        return tr("%@ more than the week before", Format.minutes(seconds: total - previous))
     }
 
     /// The longest bar (at least a minute, so a few seconds don't fill it).
@@ -164,7 +164,7 @@ private struct DayBars: View {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3,
               let date = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "" }
-        return date.formatted(.dateTime.weekday(style))
+        return date.formatted(.dateTime.weekday(style).locale(AppLanguage.shared.locale))
     }
 }
 

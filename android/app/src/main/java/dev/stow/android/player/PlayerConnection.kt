@@ -1,5 +1,6 @@
 package dev.stow.android.player
 
+import dev.stow.android.i18n.tr
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
@@ -270,7 +271,7 @@ class PlayerConnection(private val context: Context, private val repository: Rep
                 // Where you left off, from what's saved now (the tapped item may be older).
                 load(id, from ?: (itemOf(id) ?: item).resumeMs)
             } catch (e: Exception) {
-                if (_resolving.value == id) _error.value = "Couldn't stream this video. ${e.message.orEmpty()}".trim()
+                if (_resolving.value == id) _error.value = tr("Couldn't stream this video. %s", e.message.orEmpty()).trim()
             } finally {
                 if (_resolving.value == id) _resolving.value = null
             }

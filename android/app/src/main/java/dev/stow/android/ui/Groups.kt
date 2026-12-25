@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,18 +62,18 @@ fun GroupPickerSheet(channel: GroupChannel, groups: List<ChannelGroup>, actions:
     var creating by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Stow.colors.raised) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Text("Add ${channel.title} to…", style = StowType.headline, color = Stow.colors.text,
+            Text(tr("Add %s to…", channel.title), style = StowType.headline, color = Stow.colors.text,
                  maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             groups.forEach { group ->
                 val included = group.channels.any { it.id == channel.id }
                 fun toggle(on: Boolean) {
                     actions.setChannel(group.id, channel, on)
-                    notify(if (on) "Added to ${group.name}" else "Removed from ${group.name}")
+                    notify(if (on) tr("Added to %s", group.name) else tr("Removed from %s", group.name))
                 }
                 Row(Modifier.fillMaxWidth().clickable { toggle(!included) }.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = included, onCheckedChange = ::toggle)
-                    Text(group.name, color = Stow.colors.text, style = StowType.body, modifier = Modifier.weight(1f))
+                    Text(plain(group.name), color = Stow.colors.text, style = StowType.body, modifier = Modifier.weight(1f))
                     Text(Format.count(group.channels.size, "channel"), color = Stow.colors.secondaryText, style = StowType.footnote,
                          modifier = Modifier.padding(end = 12.dp))
                 }
@@ -82,15 +83,15 @@ fun GroupPickerSheet(channel: GroupChannel, groups: List<ChannelGroup>, actions:
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Add, contentDescription = null, tint = Stow.colors.accent)
                 Spacer(Modifier.width(16.dp))
-                Text("New group", color = Stow.colors.accent, style = StowType.body, fontWeight = FontWeight.Medium)
+                Text(tr("New group"), color = Stow.colors.accent, style = StowType.body, fontWeight = FontWeight.Medium)
             }
-            Text("Home can show just a group's channels. A channel you don't follow yet gets followed.",
+            Text(tr("Home can show just a group's channels. A channel you don't follow yet gets followed."),
                  style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 20.dp))
         }
     }
-    if (creating) NameDialog("New group", "", onDismiss = { creating = false }) { name ->
+    if (creating) NameDialog(tr("New group"), "", onDismiss = { creating = false }) { name ->
         actions.create(name, channel)
-        notify("Added to $name")
+        notify(tr("Added to %s", name))
         creating = false
     }
 }
@@ -100,16 +101,16 @@ fun GroupPickerSheet(channel: GroupChannel, groups: List<ChannelGroup>, actions:
 fun GroupsScreen(groups: List<ChannelGroup>, actions: GroupActions, onOpen: (String) -> Unit, onBack: () -> Unit) {
     var creating by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
-        BackTopBar("Channel groups", onBack) {
-            IconButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, contentDescription = "New group", tint = Stow.colors.accent) }
+        BackTopBar(tr("Channel groups"), onBack) {
+            IconButton(onClick = { creating = true }) { Icon(Icons.Filled.Add, contentDescription = tr("New group"), tint = Stow.colors.accent) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item {
-                Text("Pick a group on Home to see only its channels, newest first.",
+                Text(tr("Pick a group on Home to see only its channels, newest first."),
                      style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
             }
             if (groups.isEmpty()) {
-                item { EmptyState("No groups yet. Tap + to make one, or use “Add channel to a group” on any video.") }
+                item { EmptyState(tr("No groups yet. Tap + to make one, or use “Add channel to a group” on any video.")) }
             } else {
                 // One card row per group, so groups coming and going slide the others.
                 itemsIndexed(groups, key = { _, group -> group.id }) { index, group ->
@@ -118,7 +119,7 @@ fun GroupsScreen(groups: List<ChannelGroup>, actions: GroupActions, onOpen: (Str
                                .background(Stow.colors.raised)) {
                             Row(Modifier.fillMaxWidth().clickable { onOpen(group.id) }.padding(start = 16.dp, end = 8.dp).height(52.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(group.name, style = StowType.body, color = Stow.colors.text, modifier = Modifier.weight(1f),
+                                Text(plain(group.name), style = StowType.body, color = Stow.colors.text, modifier = Modifier.weight(1f),
                                      maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(Format.count(group.channels.size, "channel"), style = StowType.subheadline, color = Stow.colors.secondaryText)
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Stow.colors.secondaryText)
@@ -129,7 +130,7 @@ fun GroupsScreen(groups: List<ChannelGroup>, actions: GroupActions, onOpen: (Str
             }
         }
     }
-    if (creating) NameDialog("New group", "", onDismiss = { creating = false }) { name ->
+    if (creating) NameDialog(tr("New group"), "", onDismiss = { creating = false }) { name ->
         val group = actions.create(name, null)
         creating = false
         onOpen(group.id)
@@ -144,8 +145,8 @@ fun GroupScreen(
 ) {
     if (group == null) {
         Column(Modifier.fillMaxSize()) {
-            BackTopBar("Group", onBack)
-            EmptyState("This group was deleted.")
+            BackTopBar(tr("Group"), onBack)
+            EmptyState(tr("This group was deleted."))
         }
         return
     }
@@ -154,10 +155,10 @@ fun GroupScreen(
     var deleting by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
         BackTopBar(group.name, onBack) {
-            TextButton(onClick = { renaming = true }) { Text("Rename", color = Stow.colors.accent) }
+            TextButton(onClick = { renaming = true }) { Text(tr("Rename"), color = Stow.colors.accent) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
-            item(key = "label") { SectionLabel("Channels") }
+            item(key = "label") { SectionLabel(tr("Channels")) }
             // One card row per channel: removing one collapses it and the rest slide up.
             itemsIndexed(group.channels, key = { _, channel -> "c-" + channel.id }) { index, channel ->
                 Column(itemMotion().padding(horizontal = 16.dp)
@@ -165,10 +166,10 @@ fun GroupScreen(
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                             ChannelAvatar(avatars[channel.id], 32.dp, name = channel.title)
                             Spacer(Modifier.width(12.dp))
-                            Text(channel.title, style = StowType.body, color = Stow.colors.text, modifier = Modifier.weight(1f),
+                            Text(plain(channel.title), style = StowType.body, color = Stow.colors.text, modifier = Modifier.weight(1f),
                                  maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { actions.setChannel(group.id, channel, false) }) {
-                                Icon(Icons.Rounded.RemoveCircle, contentDescription = "Remove ${channel.title}", tint = Color(0xFFFF3B30))
+                                Icon(Icons.Rounded.RemoveCircle, contentDescription = tr("Remove %s", channel.title), tint = Color(0xFFFF3B30))
                             }
                         }
                         HorizontalDivider(Modifier.padding(start = 60.dp), color = Stow.colors.divider)
@@ -181,12 +182,12 @@ fun GroupScreen(
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Add, contentDescription = null, tint = Stow.colors.accent)
                         Spacer(Modifier.width(12.dp))
-                        Text("Add channels", style = StowType.body, color = Stow.colors.accent)
+                        Text(tr("Add channels"), style = StowType.body, color = Stow.colors.accent)
                     }
                 }
             }
             item(key = "note") {
-                Text("Any video's ⋯ menu can add its channel too. Channels you don't follow yet get followed.",
+                Text(tr("Any video's ⋯ menu can add its channel too. Channels you don't follow yet get followed."),
                      style = StowType.footnote, color = Stow.colors.secondaryText, modifier = itemMotion().padding(horizontal = 32.dp, vertical = 8.dp))
             }
             item(key = "delete") {
@@ -196,29 +197,29 @@ fun GroupScreen(
                     Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Stow.colors.raised)
                             .clickable { deleting = true }.padding(horizontal = 16.dp).height(52.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("Delete group", style = StowType.body, color = Color(0xFFFF3B30))
+                        Text(tr("Delete group"), style = StowType.body, color = Color(0xFFFF3B30))
                     }
                     Spacer(Modifier.height(32.dp))
                 }
             }
         }
     }
-    if (renaming) NameDialog("Rename group", group.name, onDismiss = { renaming = false }) { actions.rename(group.id, it); renaming = false }
+    if (renaming) NameDialog(tr("Rename group"), group.name, onDismiss = { renaming = false }) { actions.rename(group.id, it); renaming = false }
     if (adding) AddChannelsSheet(group, knownChannels, avatars, actions, onDismiss = { adding = false })
     if (deleting) {
         AlertDialog(
             onDismissRequest = { deleting = false },
-            title = { Text("Delete “${group.name}”?") },
-            text = { Text("The channels stay; only the group goes.") },
-            confirmButton = { TextButton(onClick = { deleting = false; actions.delete(group.id); onBack() }) { Text("Delete", color = Color(0xFFFF3B30)) } },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+            title = { Text(tr("Delete “%s”?", group.name)) },
+            text = { Text(tr("The channels stay; only the group goes.")) },
+            confirmButton = { TextButton(onClick = { deleting = false; actions.delete(group.id); onBack() }) { Text(tr("Delete"), color = Color(0xFFFF3B30)) } },
+            dismissButton = { TextButton(onClick = { deleting = false }) { Text(tr("Cancel")) } },
         )
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text.uppercase(), style = StowType.footnote, color = Stow.colors.secondaryText,
+    Text(tr(text).uppercase(), style = StowType.footnote, color = Stow.colors.secondaryText,
          modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 6.dp))
 }
 
@@ -226,9 +227,9 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun AddChannelsSheet(group: ChannelGroup, known: List<GroupChannel>, avatars: Map<String, String?>, actions: GroupActions, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Stow.colors.raised) {
-        Text("Add to ${group.name}", style = StowType.headline, color = Stow.colors.text,
+        Text(tr("Add to %s", group.name), style = StowType.headline, color = Stow.colors.text,
              modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        if (known.isEmpty()) EmptyState("No channels yet: follow some, or sign in to YouTube for your feeds' channels.")
+        if (known.isEmpty()) EmptyState(tr("No channels yet: follow some, or sign in to YouTube for your feeds' channels."))
         LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             items(known, key = { it.id }) { channel ->
                 val included = group.channels.any { it.id == channel.id }
@@ -237,7 +238,7 @@ private fun AddChannelsSheet(group: ChannelGroup, known: List<GroupChannel>, ava
                     Checkbox(checked = included, onCheckedChange = { actions.setChannel(group.id, channel, it) })
                     ChannelAvatar(avatars[channel.id], 32.dp, name = channel.title)
                     Spacer(Modifier.width(12.dp))
-                    Text(channel.title, style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(plain(channel.title), style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                          modifier = Modifier.weight(1f))
                 }
             }
@@ -251,27 +252,27 @@ fun DownloadSizeDialog(title: String, durationMs: Long, sizeBytes: Long?, checki
     val size = when {
         sizeBytes != null -> Format.bytes(sizeBytes)
         checking -> null
-        else -> "about " + Format.bytes(dev.stow.android.data.Feeds.estimatedBytes(durationMs))
+        else -> tr("about %s", Format.bytes(dev.stow.android.data.Feeds.estimatedBytes(durationMs)))
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Download ${Format.duration(durationMs)} video?") },
+        title = { Text(tr("Download %s video?", Format.duration(durationMs))) },
         text = {
             Column {
-                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                Text(plain(title), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (size == null) {
                         androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("Checking the size…", fontSize = 15.sp)
+                        Text(tr("Checking the size…"), fontSize = 15.sp)
                     } else {
-                        Text("Size: $size (up to 1080p)", fontSize = 15.sp)
+                        Text(tr("Size: %s (up to 1080p)", size), fontSize = 15.sp)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDownload) { Text("Download", fontWeight = FontWeight.SemiBold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDownload) { Text(tr("Download"), fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }

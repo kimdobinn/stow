@@ -14,7 +14,7 @@ struct ContinueWatchingShelf: View {
         if !items.isEmpty {
             let actions = shell.actions.playing { shell.play(items, start: $0) }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Continue watching")
+                Text(tr("Continue watching"))
                     .font(.title3.weight(.bold))
                     .foregroundStyle(colors.text)
                     .padding(.horizontal, 16)
@@ -41,7 +41,7 @@ struct ContinueWatchingShelf: View {
 
     private func remove(_ item: VideoItem) {
         withAnimation(Motion.standard) { repository.removeFromContinueWatching(item.id) }
-        shell.notify("Removed from Continue watching")
+        shell.notify(tr("Removed from Continue watching"))
     }
 }
 
@@ -85,7 +85,7 @@ private struct ShelfCard: View {
                 }
                 .padding(.top, -8)
                 .padding(.trailing, -8)
-                .accessibilityLabel("More")
+                .accessibilityLabel(tr("More"))
             }
         }
         .frame(width: Self.width, alignment: .topLeading)
@@ -93,12 +93,12 @@ private struct ShelfCard: View {
         .onTapGesture { actions.play(item) }
         .contextMenu { menuItems }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Play") { actions.play(item) }
-        .accessibilityAction(named: "Remove from Continue watching", onRemove)
+        .accessibilityAction(named: tr("Play")) { actions.play(item) }
+        .accessibilityAction(named: tr("Remove from Continue watching"), onRemove)
     }
 
     @ViewBuilder private var menuItems: some View {
-        Button("Remove from Continue watching", systemImage: "xmark.circle", action: onRemove)
+        Button(tr("Remove from Continue watching"), systemImage: "xmark.circle", action: onRemove)
         VideoMenuItems(item: item, actions: actions)
     }
 }

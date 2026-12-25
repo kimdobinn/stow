@@ -102,10 +102,10 @@ struct DownloadDisc: View {
 
     private var label: String {
         switch state {
-        case .idle: "Download"
-        case .loading: "Stop download"
-        case .failed: "Retry download"
-        case .done: "Downloaded"
+        case .idle: tr("Download")
+        case .loading: tr("Stop download")
+        case .failed: tr("Retry download")
+        case .done: tr("Downloaded")
         }
     }
 
@@ -204,7 +204,7 @@ struct DownloadStatus: View {
         switch item.state {
         case .downloaded:
             Label {
-                Text(["Downloaded", (item.local?.sizeBytes ?? 0) > 0 ? Format.bytes(item.local!.sizeBytes) : nil]
+                Text([tr("Downloaded"), (item.local?.sizeBytes ?? 0) > 0 ? Format.bytes(item.local!.sizeBytes) : nil]
                     .compactMap { $0 }.joined(separator: " · "))
             } icon: {
                 Image(systemName: "checkmark.circle.fill")
@@ -226,14 +226,14 @@ struct DownloadStatus: View {
                         .frame(width: 12, height: 12)
                         .transition(.opacity)
                 }
-                Text(item.state == .downloading ? "Downloading · \(percent)%" : DownloadText.waiting(item, hold: hold))
+                Text(item.state == .downloading ? tr("Downloading · %@%", percent) : DownloadText.waiting(item, hold: hold))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(colors.accent)
                     .lineLimit(1)
             }
             .animation(Motion.fade, value: started)
         case .failed:
-            Label("Download failed", systemImage: "exclamationmark.circle")
+            Label(tr("Download failed"), systemImage: "exclamationmark.circle")
                 .labelStyle(StatusLabelStyle())
                 .font(.caption)
                 .foregroundStyle(colors.destructive)
@@ -278,53 +278,53 @@ struct VideoMenuItems: View {
 
     var body: some View {
         if item.isPlayable {
-            Button("Play", systemImage: "play") { actions.play(item) }
+            Button(tr("Play"), systemImage: "play") { actions.play(item) }
         }
         if !item.isPlayable && !item.isDownloading {
-            Button(item.state == .failed ? "Retry download" : "Download",
+            Button(item.state == .failed ? tr("Retry download") : tr("Download"),
                    systemImage: item.state == .failed ? "arrow.clockwise" : "arrow.down.circle") { actions.download(item) }
         }
         // Not on the video playing: it's already on.
         if player?.currentId != item.id {
             if let playNext = actions.playNext {
-                Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { playNext(item) }
+                Button(tr("Play next"), systemImage: "text.line.first.and.arrowtriangle.forward") { playNext(item) }
             }
             if let addToQueue = actions.addToQueue {
-                Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue(item) }
+                Button(tr("Add to queue"), systemImage: "text.line.last.and.arrowtriangle.forward") { addToQueue(item) }
             }
         }
         if let removeFromQueue = actions.removeFromQueue {
-            Button("Remove from queue", systemImage: "minus.circle") { removeFromQueue(item) }
+            Button(tr("Remove from queue"), systemImage: "minus.circle") { removeFromQueue(item) }
         }
-        Button("Save to playlist", systemImage: "text.badge.plus") { actions.saveToPlaylist(item) }
-        Button("Share", systemImage: "square.and.arrow.up") { Share.video(item.video) }
+        Button(tr("Save to playlist"), systemImage: "text.badge.plus") { actions.saveToPlaylist(item) }
+        Button(tr("Share"), systemImage: "square.and.arrow.up") { Share.video(item.video) }
         // Only which video is playing is read here, so the menus don't redraw as it plays.
         if let player, player.currentId == item.id {
-            Button("Share from current time", systemImage: "clock") { Share.video(item.video, from: player) }
+            Button(tr("Share from current time"), systemImage: "clock") { Share.video(item.video, from: player) }
         }
-        Button(item.watched ? "Mark as unwatched" : "Mark as watched",
+        Button(item.watched ? tr("Mark as unwatched") : tr("Mark as watched"),
                systemImage: item.watched ? "eye.slash" : "eye") { actions.setWatched(item, !item.watched) }
         if !item.video.channelId.isEmpty {
-            Button("Go to channel", systemImage: "person.crop.square") { actions.openChannel(item.video.channelId) }
+            Button(tr("Go to channel"), systemImage: "person.crop.square") { actions.openChannel(item.video.channelId) }
             if let follow = actions.follow, !actions.isFollowing(item.video.channelId) {
-                Button("Follow \(item.video.channelTitle.isEmpty ? "channel" : item.video.channelTitle)", systemImage: "plus.circle") { follow(item) }
+                Button(tr("Follow %@", item.video.channelTitle.isEmpty ? tr("channel") : item.video.channelTitle), systemImage: "plus.circle") { follow(item) }
             }
             if let add = actions.addToGroup {
-                Button("Add channel to a group", systemImage: "square.stack") { add(item) }
+                Button(tr("Add channel to a group"), systemImage: "square.stack") { add(item) }
             }
         }
         if let move = actions.move {
-            Button("Move up", systemImage: "arrow.up") { move(item, -1) }
-            Button("Move down", systemImage: "arrow.down") { move(item, 1) }
+            Button(tr("Move up"), systemImage: "arrow.up") { move(item, -1) }
+            Button(tr("Move down"), systemImage: "arrow.down") { move(item, 1) }
         }
         if let remove = actions.removeFromPlaylist {
-            Button("Remove from playlist", systemImage: "minus.circle") { remove(item) }
+            Button(tr("Remove from playlist"), systemImage: "minus.circle") { remove(item) }
         }
         if let remove = actions.removeFromHistory {
-            Button("Remove from history", systemImage: "xmark.circle") { remove(item) }
+            Button(tr("Remove from history"), systemImage: "xmark.circle") { remove(item) }
         }
         if item.isPlayable || item.isDownloading {
-            Button(item.isPlayable ? "Delete from downloads" : "Cancel download",
+            Button(item.isPlayable ? tr("Delete from downloads") : tr("Cancel download"),
                    systemImage: item.isPlayable ? "trash" : "xmark.circle", role: .destructive) { actions.delete(item) }
         }
     }
@@ -346,7 +346,7 @@ struct VideoMoreButton: View {
                 .frame(width: 40, height: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("More")
+        .accessibilityLabel(tr("More"))
     }
 }
 
@@ -371,7 +371,7 @@ struct VideoCard: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(item.video.channelId.isEmpty)
-                .accessibilityLabel("Go to \(item.video.channelTitle)")
+                .accessibilityLabel(tr("Go to %@", item.video.channelTitle))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.video.title)
                         .font(.callout.weight(.semibold))
@@ -401,7 +401,7 @@ struct VideoCard: View {
         .onTapGesture { actions.play(item) }
         .contextMenu { VideoMenuItems(item: item, actions: actions) }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Play") { actions.play(item) }
+        .accessibilityAction(named: tr("Play")) { actions.play(item) }
         .prefetchPlace(item.id)
     }
 }
@@ -468,7 +468,7 @@ struct VideoRow: View {
         }
         .modifier(RowLongPress(item: item, actions: actions, selection: selection))
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: selecting ? "Select" : "Play") {
+        .accessibilityAction(named: selecting ? tr("Select") : tr("Play")) {
             if selecting { selection!.toggle() } else { actions.play(item) }
         }
         .prefetchPlace(item.id)
@@ -545,7 +545,7 @@ struct SelectionMark: View {
             .overlay { if selected { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white) } }
             .frame(width: 24, height: 24)
             .animation(Motion.quick, value: selected)
-            .accessibilityLabel(selected ? "Selected" : "Not selected")
+            .accessibilityLabel(selected ? tr("Selected") : tr("Not selected"))
     }
 
     /// Coming in with selection mode: a small pop from nothing, like Photos.

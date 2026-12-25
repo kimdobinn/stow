@@ -30,7 +30,7 @@ struct SignInScreen: View {
                 if verifying {
                     VStack(spacing: 12) {
                         ProgressView().controlSize(.large)
-                        Text("Checking the sign-in with YouTube…").foregroundStyle(colors.secondaryText)
+                        Text(tr("Checking the sign-in with YouTube…")).foregroundStyle(colors.secondaryText)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(colors.background.opacity(0.92))
@@ -41,20 +41,20 @@ struct SignInScreen: View {
             .animation(Motion.fade, value: verifying)
             .safeAreaInset(edge: .bottom) {
                 Button { useFile() } label: {
-                    Text("Trouble signing in? Use a cookies.txt file instead")
+                    Text(tr("Trouble signing in? Use a cookies.txt file instead"))
                         .font(.footnote.weight(.medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                 }
                 .background(colors.raised)
             }
-            .navigationTitle("Sign in to YouTube")
+            .navigationTitle(tr("Sign in to YouTube"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
             }
-            .alert("Couldn't sign in", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) {}
+            .alert(tr("Couldn't sign in"), isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+                Button(tr("OK"), role: .cancel) {}
             } message: {
                 Text(failure ?? "")
             }
@@ -77,11 +77,11 @@ struct SignInScreen: View {
             do {
                 try await repository.standalone.signIn(cookies: cookies, source: .web)
                 dismiss()
-                shell.notify("Signed in to YouTube")
+                shell.notify(tr("Signed in to YouTube"))
             } catch is CancellationError {
                 restart += 1
             } catch {
-                failure = (error as? LocalizedError)?.errorDescription ?? "YouTube didn't accept this sign-in."
+                failure = (error as? LocalizedError)?.errorDescription ?? tr("YouTube didn't accept this sign-in.")
                 // A fresh login behind the alert, so signing in again works without leaving.
                 blocked = false
                 restart += 1
@@ -97,10 +97,10 @@ private struct BlockedBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Google won't sign in inside apps on this phone. Use a cookies.txt file instead.")
+            Text(tr("Google won't sign in inside apps on this phone. Use a cookies.txt file instead."))
                 .font(.subheadline)
                 .foregroundStyle(colors.text)
-            PillButton(label: "Use a cookies.txt file", systemImage: "doc.text", filled: true, action: useFile)
+            PillButton(label: tr("Use a cookies.txt file"), systemImage: "doc.text", filled: true, action: useFile)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

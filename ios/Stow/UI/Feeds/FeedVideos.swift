@@ -116,7 +116,7 @@ struct CompactVideoCard: View {
         .onTapGesture { actions.play(item) }
         .contextMenu { VideoMenuItems(item: item, actions: actions) }
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Play") { actions.play(item) }
+        .accessibilityAction(named: tr("Play")) { actions.play(item) }
         .prefetchPlace(item.id)
     }
 }
@@ -129,11 +129,11 @@ struct FeedPlaceholders: View {
     var body: some View {
         switch repository.prefs.videoSize {
         case .large:
-            ForEach(0..<3, id: \.self) { PlaceholderVideo(card: true, label: $0 == 0 ? "Loading" : nil).feedRow(inList) }
+            ForEach(0..<3, id: \.self) { PlaceholderVideo(card: true, label: $0 == 0 ? tr("Loading") : nil).feedRow(inList) }
         case .medium:
-            ForEach(0..<3, id: \.self) { CompactPlaceholderRow(label: $0 == 0 ? "Loading" : nil).feedRow(inList) }
+            ForEach(0..<3, id: \.self) { CompactPlaceholderRow(label: $0 == 0 ? tr("Loading") : nil).feedRow(inList) }
         case .small:
-            ForEach(0..<6, id: \.self) { PlaceholderVideo(label: $0 == 0 ? "Loading" : nil).feedRow(inList) }
+            ForEach(0..<6, id: \.self) { PlaceholderVideo(label: $0 == 0 ? tr("Loading") : nil).feedRow(inList) }
         }
     }
 }

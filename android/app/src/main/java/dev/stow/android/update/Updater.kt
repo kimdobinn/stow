@@ -1,5 +1,6 @@
 package dev.stow.android.update
 
+import dev.stow.android.i18n.tr
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -158,8 +159,8 @@ class Updater(private val context: Context, private val prefs: Prefs) {
             when (val code = connection.responseCode) {
                 200 -> Release.parse(connection.inputStream.bufferedReader().use { it.readText() })
                 404 -> null // No release yet.
-                403, 429 -> throw IOException("GitHub is limiting checks for now (it lifts within an hour).")
-                else -> throw IOException("GitHub answered with error $code.")
+                403, 429 -> throw IOException(tr("GitHub is limiting checks for now (it lifts within an hour)."))
+                else -> throw IOException(tr("GitHub answered with error %s.", code))
             }
         } finally {
             connection.disconnect()
@@ -242,7 +243,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         this.connection = connection
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("The download failed (error $code).")
+            if (code !in 200..299) throw IOException(tr("The download failed (error %s).", code))
             var bytes = 0L
             var shown = 0L
             connection.inputStream.use { input ->
@@ -254,7 +255,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
                         if (n < 0) break
                         output.write(buffer, 0, n)
                         bytes += n
-                        if (bytes > release.apkSize) throw IOException("The download is bigger than GitHub said.")
+                        if (bytes > release.apkSize) throw IOException(tr("The download is bigger than GitHub said."))
                         // About every half percent, so the progress bar doesn't redraw for every packet.
                         if (bytes - shown >= release.apkSize / 200) {
                             shown = bytes
@@ -263,7 +264,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
                     }
                 }
             }
-            if (file.length() != release.apkSize) throw IOException("The download stopped before the end.")
+            if (file.length() != release.apkSize) throw IOException(tr("The download stopped before the end."))
             _install.value = Install.Downloading(release, bytes)
             return file
         } finally {
@@ -277,8 +278,8 @@ class Updater(private val context: Context, private val prefs: Prefs) {
     private fun verify(apk: File, release: Release) {
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
-            ?: throw IOException("The download isn't an app Android can read.")
-        if (archive.packageName != context.packageName) throw IOException("The download for ${release.version} isn't Stow.")
+            ?: throw IOException(tr("The download isn't an app Android can read."))
+        if (archive.packageName != context.packageName) throw IOException(tr("The download for %s isn't Stow.", release.version))
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         val theirs = signers(archive)
         val ours = signers(installed)
@@ -341,7 +342,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         _install.value = when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { Install.Confirm(release, it) }
-                    ?: Install.Failed(release, "Android didn't show its install screen.")
+                    ?: Install.Failed(release, tr("Android didn't show its install screen."))
             PackageInstaller.STATUS_SUCCESS -> Install.Idle
             // You tapped Cancel on Android's screen.
             PackageInstaller.STATUS_FAILURE_ABORTED -> Install.Idle
@@ -354,10 +355,10 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         return when {
             status == PackageInstaller.STATUS_FAILURE_CONFLICT && (detail.contains("signature", ignoreCase = true) || detail.contains("UPDATE_INCOMPATIBLE")) ->
                 SIGNATURE_MISMATCH
-            detail.contains("DOWNGRADE") -> "The download is an older version than the one installed."
-            status == PackageInstaller.STATUS_FAILURE_STORAGE -> "Not enough free space to install the update."
-            status == PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android blocked the update."
-            else -> "Android couldn't install the update" + (if (detail.isNotBlank()) ": $detail" else ".")
+            detail.contains("DOWNGRADE") -> tr("The download is an older version than the one installed.")
+            status == PackageInstaller.STATUS_FAILURE_STORAGE -> tr("Not enough free space to install the update.")
+            status == PackageInstaller.STATUS_FAILURE_BLOCKED -> tr("Android blocked the update.")
+            else -> tr("Android couldn't install the update") + (if (detail.isNotBlank()) ": $detail" else ".")
         }
     }
 
@@ -370,10 +371,10 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         }
 
     private fun describe(e: Exception): String = when (e) {
-        is UnknownHostException -> "No connection."
-        is java.net.SocketTimeoutException -> "GitHub didn't answer."
-        is IOException -> e.message?.takeIf { it.endsWith(".") } ?: "Couldn't reach GitHub."
-        else -> e.message?.takeIf { it.isNotBlank() } ?: "Something went wrong."
+        is UnknownHostException -> tr("No connection.")
+        is java.net.SocketTimeoutException -> tr("GitHub didn't answer.")
+        is IOException -> e.message?.takeIf { it.endsWith(".") } ?: tr("Couldn't reach GitHub.")
+        else -> e.message?.takeIf { it.isNotBlank() } ?: tr("Something went wrong.")
     }
 
     private fun kotlin.coroutines.CoroutineContext.isActiveJob() = this[Job]?.isActive != false

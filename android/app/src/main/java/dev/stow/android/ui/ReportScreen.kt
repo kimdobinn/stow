@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,15 +55,15 @@ fun ReportScreen(
     LaunchedEffect(Unit) { grow.animateTo(1f, tween(450, easing = Motion.EmphasizedDecelerate)) }
 
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("Your week", onBack)
+        BackTopBar(tr("Your week"), onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             item {
                 Column(Modifier.padding(16.dp)) {
                     Text(Format.minutes(total), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
                     val change = when {
-                        previous == 0L -> "in the last 7 days"
-                        total <= previous -> "${Format.minutes(previous - total)} less than the week before"
-                        else -> "${Format.minutes(total - previous)} more than the week before"
+                        previous == 0L -> tr("in the last 7 days")
+                        total <= previous -> tr("%s less than the week before", Format.minutes(previous - total))
+                        else -> tr("%s more than the week before", Format.minutes(total - previous))
                     }
                     Text(change, fontSize = 14.sp, color = Stow.colors.secondaryText)
                 }
@@ -86,16 +87,16 @@ fun ReportScreen(
                         }
                     }
                 }
-                Text("Minutes per day", fontSize = 11.sp, color = Stow.colors.secondaryText, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
-                SectionHeader("By channel")
-                if (byChannel.isEmpty()) EmptyState("Nothing watched this week yet.")
+                Text(tr("Minutes per day"), fontSize = 11.sp, color = Stow.colors.secondaryText, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+                SectionHeader(tr("By channel"))
+                if (byChannel.isEmpty()) EmptyState(tr("Nothing watched this week yet."))
             }
             items(byChannel, key = { it.key }) { (channelId, seconds) ->
                 Column(itemMotion().fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ChannelAvatar(LocalChannelAvatars.current[channelId], 28.dp, name = titles[channelId].orEmpty())
                         Spacer(Modifier.width(10.dp))
-                        Text(titles[channelId] ?: "Other", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, modifier = Modifier.weight(1f))
+                        Text(titles[channelId] ?: tr("Other"), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, modifier = Modifier.weight(1f))
                         Text(listOfNotNull(Format.minutes(seconds), finished[channelId]?.let { Format.count(it, "video") }).joinToString(" · "),
                              fontSize = 13.sp, color = Stow.colors.secondaryText)
                     }

@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -21,7 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +50,7 @@ import dev.stow.android.data.VideoItem
 fun ContinueWatchingShelf(videos: List<VideoItem>, actions: VideoActions, onRemove: (VideoItem) -> Unit, modifier: Modifier = Modifier) {
     val shelfActions = actions.copy(removeFromContinueWatching = onRemove)
     Column(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp)) {
-        Text("Continue watching", style = StowType.title3, fontWeight = FontWeight.Bold, color = Stow.colors.text,
+        Text(tr("Continue watching"), style = StowType.title3, fontWeight = FontWeight.Bold, color = Stow.colors.text,
              modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp))
         LazyRow(state = rememberShelfState(videos.firstOrNull()?.id), contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -89,7 +90,7 @@ internal fun ShelfCard(item: VideoItem, actions: VideoActions, detail: String?, 
         // reached into them, and a letter hanging left at its start (the j of "jawed") was cut off.
         Row(Modifier.padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f).padding(start = 2.dp)) {
-                Text(item.video.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp,
+                Text(plain(item.video.title), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp,
                      maxLines = 2, overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
                 Spacer(Modifier.height(2.dp))
                 Text(listOfNotNull(item.video.channelTitle.takeIf { it.isNotEmpty() }, detail).joinToString(" · "),
@@ -97,7 +98,7 @@ internal fun ShelfCard(item: VideoItem, actions: VideoActions, detail: String?, 
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.MoreVert, contentDescription = tr("More"), tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
                 }
                 VideoMenu(item, actions, menu) { menu = false }
             }
@@ -120,7 +121,7 @@ internal fun rememberShelfState(firstId: String?): androidx.compose.foundation.l
 /** "12 min left". */
 private fun left(item: VideoItem): String? {
     val place = ContinueWatching.place(item) ?: return null
-    return Format.minutes(((place.durationMs - place.positionMs) / 1000).coerceAtLeast(1)) + " left"
+    return tr("%s left", Format.minutes(((place.durationMs - place.positionMs) / 1000).coerceAtLeast(1)))
 }
 
 private val CARD_WIDTH = 240.dp

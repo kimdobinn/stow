@@ -21,7 +21,7 @@ public enum StreamQuality: String, Codable, Sendable, CaseIterable, Identifiable
         }
     }
 
-    public var label: String { height.map(Self.name(height:)) ?? "Auto" }
+    public var label: String { height.map(Self.name(height:)) ?? tr("Auto") }
 
     /// For `AVPlayerItem.preferredMaximumResolution`. A square as wide as the quality's 16:9 width,
     /// so an upright video (720×1280) counts as 720p like a wide one (1280×720) instead of being

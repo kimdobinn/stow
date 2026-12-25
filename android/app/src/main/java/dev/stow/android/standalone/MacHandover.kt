@@ -1,5 +1,6 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -147,7 +148,7 @@ class MacHandover(private val source: Source, private val target: Target) {
 
         private fun groups(doc: DocumentSnapshot): List<ChannelGroup> = maps(doc.get("groups")).mapNotNull { group ->
             val id = group["id"] as? String ?: return@mapNotNull null
-            ChannelGroup(id, group["name"] as? String ?: "Group", maps(group["channels"]).mapNotNull { channel ->
+            ChannelGroup(id, group["name"] as? String ?: tr("Group"), maps(group["channels"]).mapNotNull { channel ->
                 val channelId = channel["id"] as? String ?: return@mapNotNull null
                 GroupChannel(channelId, channel["title"] as? String ?: channelId)
             })

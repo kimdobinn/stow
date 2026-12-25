@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,7 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -175,7 +176,7 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
             when (val result = standalone.signIn(text, Standalone.SOURCE_WEB)) {
                 Standalone.SignInResult.Done -> {
                     finished = true
-                    onDone("Signed in to YouTube")
+                    onDone(tr("Signed in to YouTube"))
                 }
                 is Standalone.SignInResult.Failed -> {
                     failure = result.message
@@ -197,8 +198,8 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
 
     Column(Modifier.fillMaxSize().background(Stow.colors.background)) {
         Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp)) {
-            TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterStart)) { Text("Cancel", color = Stow.colors.accent) }
-            Text("Sign in to YouTube", style = StowType.headline, color = Stow.colors.text, modifier = Modifier.align(Alignment.Center))
+            TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterStart)) { Text(tr("Cancel"), color = Stow.colors.accent) }
+            Text(tr("Sign in to YouTube"), style = StowType.headline, color = Stow.colors.text, modifier = Modifier.align(Alignment.Center))
         }
         HorizontalDivider(thickness = 0.5.dp, color = Stow.colors.divider)
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -247,9 +248,9 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
                    enter = fadeIn(tween(Motion.SHORT)) + slideInVertically(Motion.enter()) { -it / 2 }, exit = fadeOut(tween(Motion.SHORT))) {
                 Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(14.dp))
                            .background(Stow.colors.raised).padding(16.dp)) {
-                    Text("Google won't sign in inside apps on this phone. Use a cookies.txt file instead.",
+                    Text(tr("Google won't sign in inside apps on this phone. Use a cookies.txt file instead."),
                          style = StowType.subheadline, color = Stow.colors.text)
-                    TextButton(onClick = onImportFile) { Text("Use a cookies.txt file", color = Stow.colors.accent, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = onImportFile) { Text(tr("Use a cookies.txt file"), color = Stow.colors.accent, fontWeight = FontWeight.SemiBold) }
                 }
             }
             Appear(saving, Modifier.fillMaxSize(), enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(Motion.SHORT))) {
@@ -257,7 +258,7 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Stow.colors.accent)
                         Spacer(Modifier.size(12.dp))
-                        Text("Checking with YouTube…", style = StowType.subheadline, color = Stow.colors.secondaryText)
+                        Text(tr("Checking with YouTube…"), style = StowType.subheadline, color = Stow.colors.secondaryText)
                     }
                 }
             }
@@ -265,12 +266,12 @@ fun SignInScreen(standalone: Standalone, onImportFile: () -> Unit, onDone: (Stri
         HorizontalDivider(thickness = 0.5.dp, color = Stow.colors.divider)
         Row(Modifier.fillMaxWidth().clickable(onClick = onImportFile).navigationBarsPadding().padding(16.dp),
             horizontalArrangement = Arrangement.Center) {
-            Text("Trouble signing in? ", style = StowType.footnote, color = Stow.colors.secondaryText)
-            Text("Use a cookies.txt file instead", style = StowType.footnote, color = Stow.colors.accent, fontWeight = FontWeight.SemiBold)
+            Text(tr("Trouble signing in? "), style = StowType.footnote, color = Stow.colors.secondaryText)
+            Text(tr("Use a cookies.txt file instead"), style = StowType.footnote, color = Stow.colors.accent, fontWeight = FontWeight.SemiBold)
         }
     }
     failure?.let { message ->
-        AlertDialog(onDismissRequest = { failure = null }, title = { Text("Not signed in") }, text = { Text(message) },
+        AlertDialog(onDismissRequest = { failure = null }, title = { Text(tr("Not signed in")) }, text = { Text(message) },
                     confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } })
     }
 }
@@ -297,12 +298,12 @@ fun rememberCookiesImport(standalone: Standalone, notify: (String) -> Unit, onSi
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
                 }
             }.getOrNull()
-            val result = if (text == null) Standalone.SignInResult.Failed("Couldn't read that file.")
+            val result = if (text == null) Standalone.SignInResult.Failed(tr("Couldn't read that file."))
                          else standalone.signIn(text, Standalone.SOURCE_FILE)
             checking = false
             when (result) {
                 Standalone.SignInResult.Done -> {
-                    notify("Signed in to YouTube")
+                    notify(tr("Signed in to YouTube"))
                     onSignedIn()
                 }
                 is Standalone.SignInResult.Failed -> failure = result.message
@@ -312,12 +313,12 @@ fun rememberCookiesImport(standalone: Standalone, notify: (String) -> Unit, onSi
     if (explaining) {
         AlertDialog(
             onDismissRequest = { explaining = false },
-            title = { Text("Use a cookies.txt file") },
+            title = { Text(tr("Use a cookies.txt file")) },
             text = { Text(SignInRules.HELP) },
             confirmButton = {
-                TextButton(onClick = { explaining = false; picker.launch(arrayOf("text/plain", "*/*")) }) { Text("Choose File") }
+                TextButton(onClick = { explaining = false; picker.launch(arrayOf("text/plain", "*/*")) }) { Text(tr("Choose File")) }
             },
-            dismissButton = { TextButton(onClick = { explaining = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { explaining = false }) { Text(tr("Cancel")) } },
         )
     }
     if (checking) {
@@ -327,14 +328,14 @@ fun rememberCookiesImport(standalone: Standalone, notify: (String) -> Unit, onSi
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Stow.colors.accent)
                     Spacer(Modifier.width(12.dp))
-                    Text("Checking with YouTube…")
+                    Text(tr("Checking with YouTube…"))
                 }
             },
             confirmButton = {},
         )
     }
     failure?.let { message ->
-        AlertDialog(onDismissRequest = { failure = null }, title = { Text("Not signed in") },
+        AlertDialog(onDismissRequest = { failure = null }, title = { Text(tr("Not signed in")) },
                     text = { Text(message, textAlign = TextAlign.Start) },
                     confirmButton = { TextButton(onClick = { failure = null }) { Text("OK") } })
     }

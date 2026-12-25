@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import kotlinx.coroutines.flow.first
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -49,7 +50,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -156,7 +157,7 @@ fun CommentsCard(comments: CommentsHolder) {
             }
             .padding(horizontal = 14.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Comments", style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Stow.colors.text)
+            Text(tr("Comments"), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Stow.colors.text)
             (current as? CommentsState.Loaded)?.page?.shownCount?.let {
                 Spacer(Modifier.width(6.dp))
                 Text(Format.shortCount(it), style = StowType.subheadline, color = Stow.colors.secondaryText)
@@ -173,18 +174,18 @@ fun CommentsCard(comments: CommentsHolder) {
                 CommentsState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Stow.colors.secondaryText)
                     Spacer(Modifier.width(8.dp))
-                    Text("Loading comments…", style = StowType.footnote, color = Stow.colors.secondaryText)
+                    Text(tr("Loading comments…"), style = StowType.footnote, color = Stow.colors.secondaryText)
                 }
                 CommentsState.Failed ->
-                    Text("Couldn't load the comments. Tap to try again.", style = StowType.footnote, color = Stow.colors.secondaryText)
+                    Text(tr("Couldn't load the comments. Tap to try again."), style = StowType.footnote, color = Stow.colors.secondaryText)
                 is CommentsState.Loaded -> {
                     val top = shown.page.threads.firstOrNull()
                     if (top == null) {
-                        Text("No comments yet, or they're turned off.", style = StowType.footnote, color = Stow.colors.secondaryText)
+                        Text(tr("No comments yet, or they're turned off."), style = StowType.footnote, color = Stow.colors.secondaryText)
                     } else Row(verticalAlignment = Alignment.CenterVertically) {
                         ChannelAvatar(top.authorThumbnail, 24.dp, name = top.author.removePrefix("@"))
                         Spacer(Modifier.width(10.dp))
-                        Text(top.text, style = StowType.footnote, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(plain(top.text), style = StowType.footnote, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -272,18 +273,18 @@ fun CommentsPanel(comments: CommentsHolder, onOpenChannel: (String) -> Unit, mod
                         .background(Stow.colors.secondaryText.copy(alpha = 0.4f)).align(Alignment.CenterHorizontally))
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("Comments", style = StowType.headline, color = Stow.colors.text)
+                    Text(tr("Comments"), style = StowType.headline, color = Stow.colors.text)
                     Spacer(Modifier.width(8.dp))
-                    Text(page.shownCount?.let(Format::shortCount) ?: "Top", style = StowType.subheadline,
+                    Text(page.shownCount?.let(Format::shortCount) ?: tr("Top"), style = StowType.subheadline,
                          color = Stow.colors.secondaryText, modifier = Modifier.weight(1f))
                     if (comments.refreshing) {
                         CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(18.dp), strokeWidth = 2.dp,
                                                   color = Stow.colors.secondaryText)
                     } else IconButton(onClick = { comments.refresh() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Stow.colors.text)
+                        Icon(Icons.Rounded.Refresh, contentDescription = tr("Refresh"), tint = Stow.colors.text)
                     }
                     IconButton(onClick = { comments.open = false }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = Stow.colors.text)
+                        Icon(Icons.Rounded.Close, contentDescription = tr("Close comments"), tint = Stow.colors.text)
                     }
                 }
             }
@@ -309,7 +310,7 @@ private fun CommentThread(thread: Comment, onOpenChannel: (String) -> Unit) {
                     .padding(vertical = 4.dp, horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (showReplies) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null,
                      tint = Stow.colors.accent, modifier = Modifier.size(20.dp))
-                Text(if (thread.replies.size == 1) "1 reply" else "${thread.replies.size} replies", style = StowType.footnote,
+                Text(if (thread.replies.size == 1) tr("1 reply") else tr("%s replies", thread.replies.size), style = StowType.footnote,
                      fontWeight = FontWeight.SemiBold, color = Stow.colors.accent)
             }
             // The thread opens downward and the replies fade in as it grows (and fold away the same way).
@@ -329,7 +330,7 @@ private fun CommentRow(comment: Comment, avatar: Int, onOpenChannel: (String) ->
     Row {
         // Their picture and name go to their channel, as on YouTube.
         val toChannel = comment.authorId?.let { id ->
-            Modifier.clickable(onClickLabel = "Go to channel") {
+            Modifier.clickable(onClickLabel = tr("Go to channel")) {
                 ChannelHints.remember(id, comment.author, comment.authorThumbnail)
                 onOpenChannel(id)
             }
@@ -342,32 +343,32 @@ private fun CommentRow(comment: Comment, avatar: Int, onOpenChannel: (String) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.PushPin, contentDescription = null, tint = Stow.colors.secondaryText, modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Pinned", style = StowType.caption, color = Stow.colors.secondaryText)
+                    Text(tr("Pinned"), style = StowType.caption, color = Stow.colors.secondaryText)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val name = toChannel.then(if (comment.byUploader) Modifier.clip12().background(Stow.colors.chip).padding(horizontal = 6.dp) else Modifier)
-                Text(comment.author, style = StowType.caption, fontWeight = FontWeight.SemiBold, color = Stow.colors.text, modifier = name)
+                Text(plain(comment.author), style = StowType.caption, fontWeight = FontWeight.SemiBold, color = Stow.colors.text, modifier = name)
                 comment.postedAt?.let {
                     Text("  ·  " + Format.ago(java.util.Date(it * 1000)), style = StowType.caption, color = Stow.colors.secondaryText)
                 }
             }
             Spacer(Modifier.height(2.dp))
-            Text(comment.text, style = StowType.subheadline, color = Stow.colors.text,
+            Text(plain(comment.text), style = StowType.subheadline, color = Stow.colors.text,
                  maxLines = if (long && !showAll) 5 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             if (long) {
-                Text(if (showAll) "Show less" else "Read more", style = StowType.footnote, fontWeight = FontWeight.SemiBold,
+                Text(if (showAll) tr("Show less") else tr("Read more"), style = StowType.footnote, fontWeight = FontWeight.SemiBold,
                      color = Stow.colors.secondaryText, modifier = Modifier.clickable { showAll = !showAll }.padding(vertical = 3.dp))
             }
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ThumbUp, contentDescription = "Likes", tint = Stow.colors.secondaryText, modifier = Modifier.size(14.dp))
+                Icon(Icons.Outlined.ThumbUp, contentDescription = tr("Likes"), tint = Stow.colors.secondaryText, modifier = Modifier.size(14.dp))
                 if (comment.likes > 0) {
                     Spacer(Modifier.width(5.dp))
                     Text(Format.shortCount(comment.likes), style = StowType.caption, color = Stow.colors.secondaryText)
                 }
                 if (comment.isHearted) {
                     Spacer(Modifier.width(12.dp))
-                    Icon(Icons.Rounded.Favorite, contentDescription = "Hearted by the channel", tint = Color(0xFFFF3B30), modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.Favorite, contentDescription = tr("Hearted by the channel"), tint = Color(0xFFFF3B30), modifier = Modifier.size(14.dp))
                 }
             }
         }

@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,7 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,25 +79,25 @@ fun ManageChannelsScreen(
     onAdd: () -> Unit, onImport: () -> Unit, onBack: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
-        BackTopBar("Your channels", onBack) {
-            if (signedIn) TextButton(onClick = onImport) { Text("Import", color = Stow.colors.accent) }
-            IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Add a channel", tint = Stow.colors.accent) }
+        BackTopBar(tr("Your channels"), onBack) {
+            if (signedIn) TextButton(onClick = onImport) { Text(tr("Import"), color = Stow.colors.accent) }
+            IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = tr("Add a channel"), tint = Stow.colors.accent) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
             if (channels.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyState("No channels yet. Add one by its URL or @handle, follow one from its page, or import your YouTube subscriptions.")
-                        PillButton("Add a channel", Icons.Filled.Add, onAdd, filled = true)
+                        EmptyState(tr("No channels yet. Add one by its URL or @handle, follow one from its page, or import your YouTube subscriptions."))
+                        PillButton(tr("Add a channel"), Icons.Filled.Add, onAdd, filled = true)
                         if (signedIn) {
                             Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = onImport) { Text("Import from YouTube", color = Stow.colors.accent) }
+                            TextButton(onClick = onImport) { Text(tr("Import from YouTube"), color = Stow.colors.accent) }
                         }
                     }
                 }
             } else {
                 item {
-                    Text("Stow checks these for new videos. The order here is the order everywhere.",
+                    Text(tr("Stow checks these for new videos. The order here is the order everywhere."),
                          style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
                 }
                 // Each channel is its own row of the card, so Move up / down and Remove slide the rows.
@@ -111,7 +112,7 @@ fun ManageChannelsScreen(
                                 ChannelAvatar(channel.avatarUrl, 40.dp, name = channel.title)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(channel.title, style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(plain(channel.title), style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val error = errors[channel.id]
                                     Text(error ?: listOfNotNull(channel.handle, Format.count(channel.recent.size, "recent video")).joinToString(" · "),
                                          style = StowType.footnote, color = if (error != null) Color(0xFFFF3B30) else Stow.colors.secondaryText,
@@ -119,13 +120,13 @@ fun ManageChannelsScreen(
                                 }
                                 Box {
                                     IconButton(onClick = { menu = true }) {
-                                        Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Stow.colors.secondaryText)
+                                        Icon(Icons.Rounded.MoreHoriz, contentDescription = tr("More"), tint = Stow.colors.secondaryText)
                                     }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                        if (index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { menu = false; onMove(channel.id, -1) })
-                                        if (index < channels.lastIndex) DropdownMenuItem(text = { Text("Move down") }, onClick = { menu = false; onMove(channel.id, 1) })
-                                        DropdownMenuItem(text = { Text("Add to a group") }, onClick = { menu = false; onGroups(GroupChannel(channel.id, channel.title)) })
-                                        DropdownMenuItem(text = { Text("Remove channel", color = Color(0xFFFF3B30)) }, onClick = { menu = false; onRemove(channel.id) })
+                                        if (index > 0) DropdownMenuItem(text = { Text(tr("Move up")) }, onClick = { menu = false; onMove(channel.id, -1) })
+                                        if (index < channels.lastIndex) DropdownMenuItem(text = { Text(tr("Move down")) }, onClick = { menu = false; onMove(channel.id, 1) })
+                                        DropdownMenuItem(text = { Text(tr("Add to a group")) }, onClick = { menu = false; onGroups(GroupChannel(channel.id, channel.title)) })
+                                        DropdownMenuItem(text = { Text(tr("Remove channel"), color = Color(0xFFFF3B30)) }, onClick = { menu = false; onRemove(channel.id) })
                                     }
                                 }
                             }
@@ -158,7 +159,7 @@ fun AddChannelDialog(onAdd: suspend (String) -> String, onAdded: (String) -> Uni
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message?.lineSequence()?.firstOrNull()?.removePrefix("ERROR: ") ?: "Check the connection and try again."
+                error = e.message?.lineSequence()?.firstOrNull()?.removePrefix("ERROR: ") ?: tr("Check the connection and try again.")
             } finally {
                 adding = false
             }
@@ -166,12 +167,12 @@ fun AddChannelDialog(onAdd: suspend (String) -> String, onAdded: (String) -> Uni
     }
     AlertDialog(
         onDismissRequest = { if (!adding) onDismiss() },
-        title = { Text("Add a channel") },
+        title = { Text(tr("Add a channel")) },
         text = {
             Column {
                 OutlinedTextField(
                     value = text, onValueChange = { text = it; error = null }, singleLine = true, enabled = !adding,
-                    placeholder = { Text("Channel URL, @handle or channel ID") },
+                    placeholder = { Text(tr("Channel URL, @handle or channel ID")) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -180,14 +181,14 @@ fun AddChannelDialog(onAdd: suspend (String) -> String, onAdded: (String) -> Uni
                     adding -> Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Stow.colors.accent)
                         Spacer(Modifier.width(8.dp))
-                        Text("Looking it up…", fontSize = 14.sp, color = Stow.colors.secondaryText)
+                        Text(tr("Looking it up…"), fontSize = 14.sp, color = Stow.colors.secondaryText)
                     }
                     error != null -> Text(error.orEmpty(), fontSize = 14.sp, color = Color(0xFFFF3B30), modifier = Modifier.padding(top = 8.dp))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::add, enabled = text.isNotBlank() && !adding) { Text("Add") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !adding) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = ::add, enabled = text.isNotBlank() && !adding) { Text(tr("Add")) } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !adding) { Text(tr("Cancel")) } },
     )
 }
 
@@ -215,34 +216,34 @@ fun ImportChannelsScreen(
         } catch (e: SignedOutByYouTube) {
             signedOut = true
         } catch (e: Exception) {
-            error = e.message ?: "Check the connection and try again."
+            error = e.message ?: tr("Check the connection and try again.")
         }
     }
     val all = channels.orEmpty()
     val shown = all.filter { c -> query.isBlank() || query.trim().lowercase().split(" ").all { w -> w in (c.title + " " + c.handle.orEmpty()).lowercase() } }
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
-        BackTopBar("Import from YouTube", onBack) {
+        BackTopBar(tr("Import from YouTube"), onBack) {
             if (all.isNotEmpty()) {
                 val allPicked = all.any { it.id !in followed } && all.filter { it.id !in followed }.all { selection.isPicked(it.id) }
                 TextButton(onClick = { selection = if (allPicked) selection.selectNone() else selection.selectAll(all, followed) }) {
-                    Text(if (allPicked) "Select none" else "Select all", color = Stow.colors.accent)
+                    Text(if (allPicked) tr("Select none") else tr("Select all"), color = Stow.colors.accent)
                 }
             }
         }
         when {
             signedOut -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState("YouTube signed you out. Sign in again to see your subscriptions.")
-                PillButton("Sign in", null, onSignIn, filled = true)
+                EmptyState(tr("YouTube signed you out. Sign in again to see your subscriptions."))
+                PillButton(tr("Sign in"), null, onSignIn, filled = true)
             }
             error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Couldn't get your subscriptions from YouTube.", style = StowType.subheadline, color = Stow.colors.text, textAlign = TextAlign.Center)
+                Text(tr("Couldn't get your subscriptions from YouTube."), style = StowType.subheadline, color = Stow.colors.text, textAlign = TextAlign.Center)
                 Text(error.orEmpty(), style = StowType.footnote, color = Stow.colors.secondaryText, textAlign = TextAlign.Center,
                      maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                TextButton(onClick = { attempt++ }) { Text("Try Again", color = Stow.colors.accent) }
+                TextButton(onClick = { attempt++ }) { Text(tr("Try Again"), color = Stow.colors.accent) }
             }
             // Grey rows shaped like the channels while YouTube answers.
             channels == null -> Column(Modifier.padding(top = 8.dp)) { repeat(6) { PlaceholderChannelRow() } }
-            all.isEmpty() -> EmptyState("No subscriptions on this YouTube account.")
+            all.isEmpty() -> EmptyState(tr("No subscriptions on this YouTube account."))
             else -> {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Stow.colors.chip)
                         .padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -252,7 +253,7 @@ fun ImportChannelsScreen(
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(Stow.colors.text),
                         modifier = Modifier.weight(1f),
                         decorationBox = { inner ->
-                            if (query.isEmpty()) Text("Search your subscriptions", color = Stow.colors.secondaryText, fontSize = 16.sp)
+                            if (query.isEmpty()) Text(tr("Search your subscriptions"), color = Stow.colors.secondaryText, fontSize = 16.sp)
                             inner()
                         },
                     )
@@ -268,8 +269,8 @@ fun ImportChannelsScreen(
                             ChannelAvatar(channel.avatarUrl, 36.dp, name = channel.title)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(channel.title, style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val detail = listOfNotNull(channel.handle, "Added".takeIf { added }).joinToString(" · ")
+                                Text(plain(channel.title), style = StowType.body, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val detail = listOfNotNull(channel.handle, tr("Added").takeIf { added }).joinToString(" · ")
                                 if (detail.isNotEmpty()) Text(detail, style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1)
                             }
                         }
@@ -287,7 +288,7 @@ fun ImportChannelsScreen(
                             .drawBehind { drawRect(fill) }
                             .clickable(enabled = enabled) { onAdd(selection.chosen(all)) },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-                        Text(if (count == 1) "Add 1 channel" else "Add $count channels", style = StowType.headline, color = label)
+                        Text(if (count == 1) tr("Add 1 channel") else tr("Add %s channels", count), style = StowType.headline, color = label)
                     }
                 }
             }

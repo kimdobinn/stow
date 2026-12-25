@@ -32,10 +32,10 @@ struct SubscriptionsScreen: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 8)
                         }
-                        Button("All") { shell.open(.channelsManage) }
+                        Button(tr("All")) { shell.open(.channelsManage) }
                             .font(.body.weight(.medium))
                             .padding(.horizontal, 14)
-                            .accessibilityLabel("All channels")
+                            .accessibilityLabel(tr("All channels"))
                     }
                 }
                 if !selected.isEmpty {
@@ -45,17 +45,17 @@ struct SubscriptionsScreen: View {
                             .foregroundStyle(colors.text)
                             .lineLimit(1)
                         Spacer()
-                        Button("View channel") { shell.openChannel(selected) }
+                        Button(tr("View channel")) { shell.openChannel(selected) }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
                 }
                 if shown.isEmpty {
-                    EmptyState("No videos yet. Follow channels, or pull down to check them.")
+                    EmptyState(tr("No videos yet. Follow channels, or pull down to check them."))
                 }
                 FeedVideos(items: shown, actions: actions)
                 if !shown.isEmpty {
-                    Text("That's everything for now. Pull up for new videos.")
+                    Text(tr("That's everything for now. Pull up for new videos."))
                         .font(.footnote)
                         .foregroundStyle(colors.secondaryText)
                         .multilineTextAlignment(.center)
@@ -69,7 +69,7 @@ struct SubscriptionsScreen: View {
         .prefetchesStreams()
         .background(colors.background)
         .refreshable { await shell.refresh() }
-        .navigationTitle("Subscriptions")
+        .navigationTitle(tr("Subscriptions"))
         .toolbar { TabToolbar(shell: shell) }
         .onChange(of: channels.map(\.id)) { _, ids in
             if !selected.isEmpty, !ids.contains(selected) { selected = "" }

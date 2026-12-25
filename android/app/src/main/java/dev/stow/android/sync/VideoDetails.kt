@@ -1,5 +1,6 @@
 package dev.stow.android.sync
 
+import dev.stow.android.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,7 +41,7 @@ object Chapters {
         return raw.mapIndexed { i, chapter ->
             val next = raw.getOrNull(i + 1)?.startMs ?: durationMs.takeIf { it > 0 } ?: chapter.endMs
             chapter.copy(endMs = if (chapter.endMs > chapter.startMs) chapter.endMs else next,
-                         title = chapter.title.ifEmpty { "Chapter ${i + 1}" })
+                         title = chapter.title.ifEmpty { tr("Chapter %s", i + 1) })
         }
     }
 }

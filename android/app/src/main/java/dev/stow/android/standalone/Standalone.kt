@@ -1,5 +1,6 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
 import dev.stow.android.account.NetscapeCookies
 import dev.stow.android.account.SecretStore
 import dev.stow.android.data.Channel
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -417,7 +419,7 @@ class Standalone(
             for (kind in fetch.sources.keys) fetchedAt = fetchedAt.with(kind, now)
             if (fetch.noMembersPlaylist) fetchedAt = fetchedAt.with(FeedKind.MEMBERS, now)
             val errors = when {
-                fetch.notFound -> s.channelErrors + (channel.id to "Channel not found")
+                fetch.notFound -> s.channelErrors + (channel.id to tr("Channel not found"))
                 FeedKind.UPLOADS in asked && FeedKind.UPLOADS in fetch.sources -> s.channelErrors - channel.id
                 else -> s.channelErrors
             }
@@ -622,13 +624,13 @@ class Standalone(
             _watchSyncError.value = null
         } catch (e: SignedOutByYouTube) {
             markExpired()
-            _watchSyncError.value = "YouTube signed you out."
+            _watchSyncError.value = tr("YouTube signed you out.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (e is ToolFailure && e.kind == YouTubeFailure.Kind.AUTH) markExpired()
             Logs.w("Couldn't sync watched videos with YouTube: ${e.message}")
-            _watchSyncError.value = e.message ?: "Couldn't reach YouTube."
+            _watchSyncError.value = e.message ?: tr("Couldn't reach YouTube.")
         }
     }
 
@@ -709,7 +711,7 @@ class Standalone(
         val now = clock()
         val cookies = NetscapeCookies.parse(cookiesText)
         if (!NetscapeCookies.isSignedIn(cookies, now)) {
-            return SignInResult.Failed(if (source == SOURCE_FILE) NO_SIGN_IN_IN_FILE else "YouTube didn't sign you in. Try again.")
+            return SignInResult.Failed(if (source == SOURCE_FILE) NO_SIGN_IN_IN_FILE else tr("YouTube didn't sign you in. Try again."))
         }
         val text = NetscapeCookies.format(cookies, now)
         if (verify) {
@@ -854,6 +856,32 @@ class Standalone(
             markExpired()
             throw e
         }
+    }
+
+    // Likes
+
+    private val likes = VideoLikes(web, clock)
+
+    /** Whether the account likes `videoId`, asked of YouTube; null when not signed in. Throws as [VideoLikes.read]. */
+    suspend fun like(videoId: String): VideoLikes.Page? {
+        if (_state.value.account.state != AccountState.SIGNED_IN) return null
+        val text = cookies() ?: return null
+        return withContext(io) { signedIn { likes.read(videoId, text) } }
+    }
+
+    /** Likes `videoId` on YouTube, or takes the like back. Throws [SignedOutByYouTube] when not signed in, else as [VideoLikes.set]. */
+    suspend fun setLiked(videoId: String, liked: Boolean, page: VideoLikes.Page?) {
+        if (_state.value.account.state != AccountState.SIGNED_IN) throw SignedOutByYouTube()
+        val text = cookies() ?: throw SignedOutByYouTube()
+        withContext(io) { signedIn { likes.set(videoId, liked, text, page) } }
+    }
+
+    /** `block`, and the account marked as signed out by YouTube when that's what it finds. */
+    private suspend fun <T> signedIn(block: suspend () -> T): T = try {
+        block()
+    } catch (e: SignedOutByYouTube) {
+        markExpired()
+        throw e
     }
 
     // Groups (stored here instead of Firestore)

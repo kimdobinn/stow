@@ -46,7 +46,7 @@ public struct CheckStatus: Equatable, Sendable {
     /// "Checks are failing: …" once three checks in a row had errors.
     public var failingMessage: String? {
         guard failedCheckStreak >= Self.failureStreak, let first = lastCheck?.errors.first else { return nil }
-        return "Checks are failing: \(first)"
+        return tr("Checks are failing: %@", first)
     }
 }
 
@@ -71,6 +71,8 @@ public final class StandaloneEngine {
     @ObservationIgnored public let youtube: YouTubeTool
     @ObservationIgnored let checker: ChannelChecker
     @ObservationIgnored let feedReader: AccountFeedReader
+    /// The settings YouTube's pages came with, for the requests made for the account.
+    @ObservationIgnored let client = YouTubeClient()
     @ObservationIgnored let prefs: Prefs
     /// Downloads and other videos the phone knows, for the history rule (the Repository sets it).
     @ObservationIgnored public var knownVideoIds: () -> Set<String> = { [] }
@@ -119,7 +121,7 @@ public final class StandaloneEngine {
         self.youtube = youtube
         self.prefs = prefs
         checker = ChannelChecker(web: web, youtube: youtube)
-        feedReader = AccountFeedReader(web: web)
+        feedReader = AccountFeedReader(web: web, client: client)
         let hasVaultItem = account.cookiesText != nil
         if state.account.hasCookies, !hasVaultItem {
             // The vault went (a restore elsewhere): signed out, not "signed in" without cookies.
@@ -391,7 +393,7 @@ public final class StandaloneEngine {
             } catch is CancellationError {
             } catch {
                 if ChannelChecker.isRateLimit(error) { rateLimited = true }
-                errors.append("\(feed.title) failed: \(YouTubeFailure.message(error))")
+                errors.append(tr("%@ failed: %@", feed.title, YouTubeFailure.message(error)))
             }
         }
         if rateLimited { backOff(unlessSince: backoffs) }
@@ -442,7 +444,7 @@ public final class StandaloneEngine {
         state.fetchedAt[id] = times
         if result.noMembersPlaylist { state.noMembersPlaylist[id] = now }
         if result.notFound {
-            state.channelErrors[id] = "Channel not found"
+            state.channelErrors[id] = tr("Channel not found")
         } else if result.sources[.uploads] != nil {
             state.channelErrors[id] = nil
         }
@@ -693,7 +695,7 @@ public final class StandaloneEngine {
         if verify {
             let url = FileManager.default.temporaryDirectory.appending(path: "cookies-\(UUID().uuidString).txt")
             guard FileManager.default.createFile(atPath: url.path, contents: Data(normalized.utf8), attributes: [.posixPermissions: 0o600]) else {
-                throw StandaloneError.other("Couldn't save the sign-in.")
+                throw StandaloneError.other(tr("Couldn't save the sign-in."))
             }
             defer { try? FileManager.default.removeItem(at: url) }
             do {
@@ -713,7 +715,7 @@ public final class StandaloneEngine {
             try account.store(normalized)
         } catch {
             log.error("Couldn't keep the sign-in: \(error.localizedDescription, privacy: .public)")
-            throw StandaloneError.other("Couldn't keep the sign-in on this phone. Try again.")
+            throw StandaloneError.other(tr("Couldn't keep the sign-in on this phone. Try again."))
         }
         authGeneration += 1
         cancelFeedReads()
@@ -942,6 +944,34 @@ public final class StandaloneEngine {
         guard state.account.state == .signedIn else { throw StandaloneError.auth }
         do {
             return try await SubscriptionsImport(web: web).fetch(cookies: account.cookies, now: now())
+        } catch StandaloneError.auth {
+            markExpired()
+            throw StandaloneError.auth
+        }
+    }
+
+    // Likes
+
+    /// Whether the account likes the video, asked of YouTube; nil when not signed in. Throws as
+    /// `VideoLikes.read`; a sign-in YouTube no longer accepts is marked so.
+    public func like(videoId: String) async throws -> VideoLikes.Page? {
+        guard state.account.state == .signedIn else { return nil }
+        let cookies = account.cookies
+        guard !cookies.isEmpty else { return nil }
+        do {
+            return try await VideoLikes(web: web, client: client).read(videoId: videoId, cookies: cookies, now: now())
+        } catch StandaloneError.auth {
+            markExpired()
+            throw StandaloneError.auth
+        }
+    }
+
+    /// Likes the video on YouTube, or takes the like back. Throws `.auth` when not signed in,
+    /// else as `VideoLikes.set`.
+    public func setLiked(videoId: String, liked: Bool, page: VideoLikes.Page?) async throws {
+        guard state.account.state == .signedIn else { throw StandaloneError.auth }
+        do {
+            try await VideoLikes(web: web, client: client).set(videoId: videoId, liked: liked, cookies: account.cookies, page: page, now: now())
         } catch StandaloneError.auth {
             markExpired()
             throw StandaloneError.auth

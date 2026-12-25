@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +24,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -69,7 +70,7 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
             title = { Text("Stow ${release.version}") },
             text = {
                 Column {
-                    Text("You have ${updater.currentVersion}. The download is ${Format.bytes(release.apkSize)}.",
+                    Text(tr("You have %s. The download is %s.", updater.currentVersion, Format.bytes(release.apkSize)),
                          style = StowType.footnote, color = Stow.colors.secondaryText)
                     if (release.notes.isNotBlank()) {
                         Spacer(Modifier.height(12.dp))
@@ -78,24 +79,24 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { updater.update(release) }) { Text("Update", fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+            confirmButton = { TextButton(onClick = { updater.update(release) }) { Text(tr("Update"), fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Not now")) } },
         )
         is Updater.Install.NeedsPermission -> AlertDialog(
             onDismissRequest = close,
-            title = { Text("Allow updates") },
-            text = { Text("Turn on “Allow from this source” for Stow, then come back here to install.") },
+            title = { Text(tr("Allow updates")) },
+            text = { Text(tr("Turn on “Allow from this source” for Stow, then come back here to install.")) },
             confirmButton = {
                 TextButton(onClick = { context.startActivity(updater.allowInstallsIntent()) }) {
-                    Text("Open settings", fontWeight = FontWeight.SemiBold)
+                    Text(tr("Open settings"), fontWeight = FontWeight.SemiBold)
                 }
             },
-            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
         )
         is Updater.Install.Downloading -> AlertDialog(
             // Closing it (Hide, back, a tap outside) leaves the download going; only Cancel stops it.
             onDismissRequest = onHide,
-            title = { Text("Downloading ${state.release.version}") },
+            title = { Text(tr("Downloading %s", state.release.version)) },
             text = {
                 Column {
                     // Fills steadily between the download's updates instead of stepping.
@@ -107,28 +108,28 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
                         drawStopIndicator = {},
                     )
                     Spacer(Modifier.height(10.dp))
-                    Text("${Format.bytes(state.bytes)} of ${Format.bytes(state.release.apkSize)}",
+                    Text(tr("%s of %s", Format.bytes(state.bytes), Format.bytes(state.release.apkSize)),
                          style = StowType.footnote, color = Stow.colors.secondaryText)
                     Spacer(Modifier.height(10.dp))
-                    Text("You can keep using Stow. It installs when the download is done.",
+                    Text(tr("You can keep using Stow. It installs when the download is done."),
                          style = StowType.footnote, color = Stow.colors.secondaryText)
                 }
             },
-            confirmButton = { TextButton(onClick = onHide) { Text("Hide", fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = { updater.cancel() }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = onHide) { Text(tr("Hide"), fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = { updater.cancel() }) { Text(tr("Cancel")) } },
         )
         is Updater.Install.Installing, is Updater.Install.Confirm -> AlertDialog(
             onDismissRequest = close,
-            title = { Text("Installing ${state.release?.version.orEmpty()}") },
-            text = { Text("Confirm on Android's screen. Stow closes to update; open it again when it's done.") },
-            confirmButton = { TextButton(onClick = close) { Text("Close") } },
+            title = { Text(tr("Installing %s", state.release?.version.orEmpty())) },
+            text = { Text(tr("Confirm on Android's screen. Stow closes to update; open it again when it's done.")) },
+            confirmButton = { TextButton(onClick = close) { Text(tr("Close")) } },
         )
         is Updater.Install.Failed -> AlertDialog(
             onDismissRequest = close,
-            title = { Text("Couldn't update") },
+            title = { Text(tr("Couldn't update")) },
             text = { Text(state.message) },
-            confirmButton = { TextButton(onClick = { updater.update(state.release) }) { Text("Try again", fontWeight = FontWeight.SemiBold) } },
-            dismissButton = { TextButton(onClick = close) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { updater.update(state.release) }) { Text(tr("Try again"), fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = close) { Text(tr("Close")) } },
         )
     }
 }
@@ -141,11 +142,11 @@ fun UpdateBanner(version: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Stow.colors.accent, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
-        Text("Stow $version is out", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text,
+        Text(tr("Stow %s is out", version), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text,
              maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text("See what's new", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.accent, maxLines = 1)
-        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "Hide", onClick = onDismiss), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, contentDescription = "Hide", tint = Stow.colors.secondaryText, modifier = Modifier.size(18.dp))
+        Text(tr("See what's new"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.accent, maxLines = 1)
+        Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = tr("Hide"), onClick = onDismiss), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Close, contentDescription = tr("Hide"), tint = Stow.colors.secondaryText, modifier = Modifier.size(18.dp))
         }
     }
 }

@@ -1,5 +1,6 @@
 package dev.stow.android.account
 
+import dev.stow.android.i18n.tr
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -20,7 +21,7 @@ object AccountNotification {
 
     fun createChannel(context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "YouTube sign-in", NotificationManager.IMPORTANCE_DEFAULT))
+            NotificationChannel(CHANNEL, tr("YouTube sign-in"), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     /** Once per expiry: tapping it opens Settings. */
@@ -30,9 +31,9 @@ object AccountNotification {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_stow)
-            .setContentTitle("YouTube signed you out of Stow")
-            .setContentText("Sign in again in Settings for Home, Subscriptions and members-only videos.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Sign in again in Settings for Home, Subscriptions and members-only videos."))
+            .setContentTitle(tr("YouTube signed you out of Stow"))
+            .setContentText(tr("Sign in again in Settings for Home, Subscriptions and members-only videos."))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(tr("Sign in again in Settings for Home, Subscriptions and members-only videos.")))
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

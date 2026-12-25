@@ -1,181 +1,268 @@
 import StowKit
 import SwiftUI
 
-/// Look, watching, downloads, the downloader, the YouTube account and the channels, as rows in iOS Settings' style.
+/// Settings' tabs: one group of rows shows at a time, instead of one long scroll.
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case general, account, playback, downloads, about
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .general: tr("General")
+        case .account: tr("Account")
+        case .playback: tr("Playback")
+        case .downloads: tr("Downloads")
+        case .about: tr("About")
+        }
+    }
+}
+
+/// Settings, as rows in iOS Settings' style under a row of tabs: General (language and look),
+/// Account (the YouTube sign-in, channels and groups), Playback, Downloads and About.
 struct SettingsScreen: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
     @Environment(UpdateChecker.self) private var updates
     @Environment(\.stowColors) private var colors
+    /// The tab showing: General when Settings opens, unless something asked for another (the
+    /// account's shortcuts open Account). It stays while Settings is open.
+    @State private var tab: SettingsTab
     @State private var storage: Int64?
     @State private var ytDlpVersion: String?
     @State private var confirmDeleteWatched = false
     @State private var confirmDeleteAll = false
 
+    init(tab: SettingsTab = .general) {
+        _tab = State(initialValue: tab)
+    }
+
     var body: some View {
-        @Bindable var prefs = repository.prefs
-        ScrollViewReader { proxy in
         List {
-            Section("Appearance") {
-                ThemePicker(selected: prefs.theme) { theme in
-                    // No SwiftUI animation: the whole screen cross-fades once (WindowStyle.crossfade).
-                    prefs.theme = theme
-                }
-                .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8))
-                NavigationLink(value: Route.videoSize) {
-                    SettingValueLabel(SettingLabel("Video size", "In Home, Subscriptions and search",
-                                                   icon: "rectangle.grid.2x2.fill", color: .pink)) {
-                        Text(prefs.videoSize.label)
-                    }
-                }
+            switch tab {
+            case .general: general
+            case .account: account
+            case .playback: playback
+            case .downloads: downloads
+            case .about: about
             }
-            .listRowBackground(colors.raised)
-
-            Section("Watching") {
-                NavigationLink(value: Route.report) {
-                    SettingLabel("Your week", "Time watched per day and channel", icon: "chart.bar.fill", color: .purple)
-                }
-                NavigationLink(value: Route.groups) {
-                    SettingLabel("Channel groups", repository.groups.isEmpty ? "Home can show just the channels you pick"
-                                                                              : Format.count(repository.groups.count, "group"),
-                                 icon: "folder.fill", color: .orange)
-                }
-                Toggle(isOn: $prefs.autoplay) {
-                    SettingLabel("Autoplay next video", prefs.autoplay ? "Plays the next video in the list" : "Stops at the end of each video",
-                                 icon: "play.fill", color: .blue)
-                }
-                NavigationLink {
-                    StreamQualityScreen()
-                } label: {
-                    SettingValueLabel(SettingLabel("Streaming quality", "For videos that aren't downloaded",
-                                                   icon: "antenna.radiowaves.left.and.right", color: .indigo)) {
-                        Text(prefs.streamQuality.label)
-                    }
-                }
-                Toggle(isOn: $prefs.calm) {
-                    SettingLabel("Calm mode", "Titles only, no thumbnails", icon: "text.alignleft", color: .teal)
-                }
-                Toggle(isOn: $prefs.grayscale) {
-                    SettingLabel("Black and white", "The app in grayscale (videos stay in color)",
-                                 icon: "circle.lefthalf.filled", color: .gray)
-                }
-            }
-            .toggleStyle(.switch)
-            .tint(.green)
-            .listRowBackground(colors.raised)
-
-            Section {
-                Toggle(isOn: Binding(get: { prefs.wifiOnly }, set: { repository.setWifiOnly($0) })) {
-                    SettingLabel("Download on Wi-Fi only", prefs.wifiOnly ? "Waits for Wi-Fi" : "Also uses mobile data",
-                                 icon: "wifi", color: .blue)
-                }
-                .tint(.green)
-                NavigationLink {
-                    QualityScreen()
-                } label: {
-                    SettingValueLabel(SettingLabel("Quality", "The highest a download takes", icon: "film", color: .purple)) {
-                        Text(prefs.downloadQuality.label)
-                    }
-                }
-                .id("downloads")
-                SettingValueLabel(SettingLabel("Storage used", "Downloads on this phone", icon: "internaldrive.fill", color: .gray)) {
-                    Text(storage.map(Format.bytes) ?? "…")
-                }
-                .accessibilityElement(children: .combine)
-                // A menu whose choice sits on the right, like Quality's (a menu Picker puts it
-                // on a line of its own under a label this long).
-                Menu {
-                    Picker("Delete watched downloads after", selection: $prefs.deleteWatchedAfter) {
-                        ForEach(WatchedCleanup.allCases, id: \.self) { Text($0.label).tag($0) }
-                    }
-                } label: {
-                    SettingValueLabel(SettingLabel("Delete watched downloads after",
-                                                   prefs.deleteWatchedAfter == .never ? "Watched videos stay until you delete them"
-                                                                                      : "Frees space by itself; videos stay in your lists",
-                                                   icon: "clock.arrow.circlepath", color: .orange)) {
-                        HStack(spacing: 4) {
-                            Text(prefs.deleteWatchedAfter.label)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
-                        }
-                    }
-                    .multilineTextAlignment(.leading)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityValue(prefs.deleteWatchedAfter.label)
-                Button { confirmDeleteWatched = true } label: {
-                    SettingLabel("Delete watched downloads", "Frees space; videos stay in your lists", icon: "trash.fill", color: .orange)
-                }
-                .disabled(watchedDownloads.isEmpty)
-                Button { confirmDeleteAll = true } label: {
-                    SettingLabel("Delete all downloads", "Every video on this phone, watched or not",
-                                 icon: "trash.fill", color: .red, destructive: true)
-                }
-                .disabled(repository.downloadIds().isEmpty)
-            } header: {
-                Text("Downloads")
-            } footer: {
-                Text("Videos download when you tap the download button."
-                     + (prefs.deleteWatchedAfter == .never ? ""
-                        : " Watched downloads go \(prefs.deleteWatchedAfter.label) after you last watched them, checked when Stow opens and in the background."))
-            }
-            .listRowBackground(colors.raised)
-
-            Section {
-                NavigationLink(value: Route.ytdlp) {
-                    SettingLabel("yt-dlp", "Version \(ytDlpVersion ?? "…") · updates with the app",
-                                 icon: "arrow.down.app.fill", color: .green)
-                }
-            } header: {
-                Text("Downloader")
-            } footer: {
-                Text("Stow finds, plays and downloads videos with yt-dlp, on this phone. Tap to check that it works.")
-            }
-            .listRowBackground(colors.raised)
-
-            AccountSection()
-                .listRowBackground(colors.raised)
-                .id("account")
-            ChannelsSection()
-                .listRowBackground(colors.raised)
-
-            Section {
-                updateRow
-                    .id("about")
-            } header: {
-                Text("About")
-            } footer: {
-                Text("Stow looks for a new version on GitHub once a day.")
-            }
-            .listRowBackground(colors.raised)
         }
-        .launchScroll(to: "about", with: proxy)
+        // The tabs stay put above the rows.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            SettingsTabBar(tab: $tab)
+                .background(colors.groupedBackground)
         }
         .tint(colors.accent)
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
-        .navigationTitle("Settings")
+        .navigationTitle(tr("Settings"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: repository.downloadIds().count) { storage = await repository.storageUsed() }
         .task { ytDlpVersion = (try? await YtDlp.shared.version())?.ytDlp ?? "unknown" }
-        .alert("Delete watched downloads?", isPresented: $confirmDeleteWatched) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { delete(watchedDownloads) }
+        .alert(tr("Delete watched downloads?"), isPresented: $confirmDeleteWatched) {
+            Button(tr("Cancel"), role: .cancel) {}
+            Button(tr("Delete"), role: .destructive) { delete(watchedDownloads) }
         } message: {
             Text(deleteMessage(watchedDownloads))
         }
-        .alert("Delete all downloads?", isPresented: $confirmDeleteAll) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete all", role: .destructive) {
+        .alert(tr("Delete all downloads?"), isPresented: $confirmDeleteAll) {
+            Button(tr("Cancel"), role: .cancel) {}
+            Button(tr("Delete all"), role: .destructive) {
                 let count = repository.downloadIds().count
                 shell.closePlayer()
                 repository.deleteAllDownloads()
                 Task { storage = await repository.storageUsed() }
-                shell.notify(count == 1 ? "Deleted 1 video" : "Deleted \(count) videos")
+                shell.notify(count == 1 ? tr("Deleted 1 video") : tr("Deleted %@ videos", count))
             }
         } message: {
             let count = repository.downloadIds().count
-            Text("Deletes \(Format.count(count, "video")) (\(storage.map(Format.bytes) ?? "…")) from this phone and stops downloads under way. Videos stay in your lists; they aren't downloaded again unless you ask.")
+            Text(tr("Deletes %@ (%@) from this phone and stops downloads under way. Videos stay in your lists; they aren't downloaded again unless you ask.", Format.count(count, "video"), storage.map(Format.bytes) ?? "…"))
         }
+    }
+
+    // MARK: - General
+
+    @ViewBuilder private var general: some View {
+        @Bindable var prefs = repository.prefs
+        Section {
+            // A menu whose choice sits on the right. Its title is in both languages, so it can
+            // be found from the wrong one.
+            Menu {
+                Picker("Language · 언어", selection: $prefs.language) {
+                    ForEach(LanguageChoice.allCases) { Text($0.label).tag($0) }
+                }
+            } label: {
+                SettingValueLabel(SettingLabel("Language · 언어", tr("The app's own text; videos stay as they are"),
+                                               icon: "globe", color: .blue)) {
+                    HStack(spacing: 4) {
+                        Text(prefs.language.label)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityValue(prefs.language.label)
+        }
+        .listRowBackground(colors.raised)
+
+        Section(tr("Appearance")) {
+            ThemePicker(selected: prefs.theme) { theme in
+                // No SwiftUI animation: the whole screen cross-fades once (WindowStyle.crossfade).
+                prefs.theme = theme
+            }
+            .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8))
+            NavigationLink(value: Route.videoSize) {
+                SettingValueLabel(SettingLabel(tr("Video size"), tr("In Home, Subscriptions and search"),
+                                               icon: "rectangle.grid.2x2.fill", color: .pink)) {
+                    Text(prefs.videoSize.label)
+                }
+            }
+            Toggle(isOn: $prefs.calm) {
+                SettingLabel(tr("Calm mode"), tr("Titles only, no thumbnails"), icon: "text.alignleft", color: .teal)
+            }
+            Toggle(isOn: $prefs.grayscale) {
+                SettingLabel(tr("Black and white"), tr("The app in grayscale (videos stay in color)"),
+                             icon: "circle.lefthalf.filled", color: .gray)
+            }
+        }
+        .toggleStyle(.switch)
+        .tint(.green)
+        .listRowBackground(colors.raised)
+    }
+
+    // MARK: - Account
+
+    @ViewBuilder private var account: some View {
+        AccountSection()
+            .listRowBackground(colors.raised)
+        ChannelsSection()
+            .listRowBackground(colors.raised)
+        Section {
+            NavigationLink(value: Route.groups) {
+                SettingLabel(tr("Channel groups"), repository.groups.isEmpty ? tr("Home can show just the channels you pick")
+                                                                          : Format.count(repository.groups.count, "group"),
+                             icon: "folder.fill", color: .orange)
+            }
+        }
+        .listRowBackground(colors.raised)
+    }
+
+    // MARK: - Playback
+
+    @ViewBuilder private var playback: some View {
+        @Bindable var prefs = repository.prefs
+        Section {
+            Toggle(isOn: $prefs.autoplay) {
+                SettingLabel(tr("Autoplay next video"), prefs.autoplay ? tr("Plays the next video in the list") : tr("Stops at the end of each video"),
+                             icon: "play.fill", color: .blue)
+            }
+            NavigationLink {
+                StreamQualityScreen()
+            } label: {
+                SettingValueLabel(SettingLabel(tr("Streaming quality"), tr("For videos that aren't downloaded"),
+                                               icon: "antenna.radiowaves.left.and.right", color: .indigo)) {
+                    Text(prefs.streamQuality.label)
+                }
+            }
+        }
+        .toggleStyle(.switch)
+        .tint(.green)
+        .listRowBackground(colors.raised)
+
+        Section {
+            NavigationLink(value: Route.report) {
+                SettingLabel(tr("Your week"), tr("Time watched per day and channel"), icon: "chart.bar.fill", color: .purple)
+            }
+        }
+        .listRowBackground(colors.raised)
+    }
+
+    // MARK: - Downloads
+
+    @ViewBuilder private var downloads: some View {
+        @Bindable var prefs = repository.prefs
+        Section {
+            Toggle(isOn: Binding(get: { prefs.wifiOnly }, set: { repository.setWifiOnly($0) })) {
+                SettingLabel(tr("Download on Wi-Fi only"), prefs.wifiOnly ? tr("Waits for Wi-Fi") : tr("Also uses mobile data"),
+                             icon: "wifi", color: .blue)
+            }
+            .tint(.green)
+            NavigationLink {
+                QualityScreen()
+            } label: {
+                SettingValueLabel(SettingLabel(tr("Quality"), tr("The highest a download takes"), icon: "film", color: .purple)) {
+                    Text(prefs.downloadQuality.label)
+                }
+            }
+            SettingValueLabel(SettingLabel(tr("Storage used"), tr("Downloads on this phone"), icon: "internaldrive.fill", color: .gray)) {
+                Text(storage.map(Format.bytes) ?? "…")
+            }
+            .accessibilityElement(children: .combine)
+        } footer: {
+            Text(tr("Videos download when you tap the download button."))
+        }
+        .listRowBackground(colors.raised)
+
+        Section {
+            // A menu whose choice sits on the right, like Quality's (a menu Picker puts it
+            // on a line of its own under a label this long).
+            Menu {
+                Picker(tr("Delete watched downloads after"), selection: $prefs.deleteWatchedAfter) {
+                    ForEach(WatchedCleanup.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            } label: {
+                SettingValueLabel(SettingLabel(tr("Delete watched downloads after"),
+                                               prefs.deleteWatchedAfter == .never ? tr("Watched videos stay until you delete them")
+                                                                                  : tr("Frees space by itself; videos stay in your lists"),
+                                               icon: "clock.arrow.circlepath", color: .orange)) {
+                    HStack(spacing: 4) {
+                        Text(prefs.deleteWatchedAfter.label)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .contentShape(Rectangle())
+            }
+            .accessibilityValue(prefs.deleteWatchedAfter.label)
+            Button { confirmDeleteWatched = true } label: {
+                SettingLabel(tr("Delete watched downloads"), tr("Frees space; videos stay in your lists"), icon: "trash.fill", color: .orange)
+            }
+            .disabled(watchedDownloads.isEmpty)
+            Button { confirmDeleteAll = true } label: {
+                SettingLabel(tr("Delete all downloads"), tr("Every video on this phone, watched or not"),
+                             icon: "trash.fill", color: .red, destructive: true)
+            }
+            .disabled(repository.downloadIds().isEmpty)
+        } footer: {
+            if prefs.deleteWatchedAfter != .never {
+                Text(tr("Watched downloads go %@ after you last watched them, checked when Stow opens and in the background.", prefs.deleteWatchedAfter.label))
+            }
+        }
+        .listRowBackground(colors.raised)
+    }
+
+    // MARK: - About
+
+    @ViewBuilder private var about: some View {
+        Section {
+            updateRow
+        } footer: {
+            Text(tr("Stow looks for a new version on GitHub once a day."))
+        }
+        .listRowBackground(colors.raised)
+
+        Section {
+            NavigationLink(value: Route.ytdlp) {
+                SettingLabel("yt-dlp", tr("Version %@ · updates with the app", ytDlpVersion ?? "…"),
+                             icon: "arrow.down.app.fill", color: .green)
+            }
+        } header: {
+            Text(tr("Downloader"))
+        } footer: {
+            Text(tr("Stow finds, plays and downloads videos with yt-dlp, on this phone. Tap to check that it works."))
+        }
+        .listRowBackground(colors.raised)
     }
 
     /// "Stow 0.1.0 · Up to date", "Update to 0.1.1" (opens the release notes), "Checking…", or
@@ -190,30 +277,30 @@ struct SettingsScreen: View {
         } label: {
             HStack {
                 if updates.status == .checking {
-                    SettingLabel("Stow \(updates.currentVersion)", "Checking…", icon: "arrow.triangle.2.circlepath", color: .gray)
+                    SettingLabel(tr("Stow %@", updates.currentVersion), tr("Checking…"), icon: "arrow.triangle.2.circlepath", color: .gray)
                     Spacer()
                     ProgressView()
                 } else if let update = updates.available {
-                    SettingLabel("Update to \(update.version)", "You have \(updates.currentVersion) · see what's new",
+                    SettingLabel(tr("Update to %@", update.version), tr("You have %@ · see what's new", updates.currentVersion),
                                  icon: "arrow.down.circle.fill", color: colors.accent)
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(colors.secondaryText.opacity(0.6))
                 } else if case .failed(let message) = updates.status {
-                    SettingLabel("Stow \(updates.currentVersion)", "\(message). Tap to try again",
+                    SettingLabel(tr("Stow %@", updates.currentVersion), tr("%@. Tap to try again", message),
                                  icon: "exclamationmark.triangle.fill", color: .orange)
                 } else if let checked = updates.lastChecked {
-                    SettingLabel("Stow \(updates.currentVersion)", "Up to date · checked " + Self.lowercasedFirst(Format.ago(checked)),
+                    SettingLabel(tr("Stow %@", updates.currentVersion), tr("Up to date · checked %@", Self.lowercasedFirst(Format.ago(checked))),
                                  icon: "checkmark.seal.fill", color: .green)
                 } else {
-                    SettingLabel("Stow \(updates.currentVersion)", "Tap to look for an update", icon: "arrow.triangle.2.circlepath", color: .gray)
+                    SettingLabel(tr("Stow %@", updates.currentVersion), tr("Tap to look for an update"), icon: "arrow.triangle.2.circlepath", color: .gray)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint(updates.available == nil ? "Looks for a new version" : "Shows what's new")
+        .accessibilityHint(updates.available == nil ? tr("Looks for a new version") : tr("Shows what's new"))
     }
 
     private static func lowercasedFirst(_ text: String) -> String {
@@ -227,14 +314,14 @@ struct SettingsScreen: View {
     private func deleteMessage(_ items: [VideoItem]) -> String {
         let bytes = items.reduce(Int64(0)) { $0 + ($1.local?.sizeBytes ?? 0) }
         let size = bytes > 0 ? " (\(Format.bytes(bytes)))" : ""
-        return "Deletes \(Format.count(items.count, "video"))\(size) from this phone. They stay in your lists."
+        return tr("Deletes %@%@ from this phone. They stay in your lists.", Format.count(items.count, "video"), size)
     }
 
     private func delete(_ items: [VideoItem]) {
         if items.contains(where: { $0.id == shell.player?.currentId }) { shell.closePlayer() }
         items.forEach { repository.deleteDownload($0.id) }
         Task { storage = await repository.storageUsed() }
-        shell.notify(items.count == 1 ? "Deleted 1 video" : "Deleted \(items.count) videos")
+        shell.notify(items.count == 1 ? tr("Deleted 1 video") : tr("Deleted %@ videos", items.count))
     }
 }
 
@@ -253,7 +340,7 @@ private struct QualityScreen: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(quality == .p1080 ? "1080p (default)" : quality.label)
+                                Text(quality == .p1080 ? tr("1080p (default)") : quality.label)
                                     .foregroundStyle(colors.text)
                                 Text(quality.detail)
                                     .font(.footnote)
@@ -270,13 +357,13 @@ private struct QualityScreen: View {
                     .accessibilityAddTraits(prefs.downloadQuality == quality ? .isSelected : [])
                 }
             } footer: {
-                Text("The highest a download takes. Videos without it download at the next best. Videos already downloaded stay as they are.\n\nOn iPhone, downloads stop at 1080p: the phone saves YouTube's H.264 video as it is, and YouTube has none above 1080p.")
+                Text(tr("The highest a download takes. Videos without it download at the next best. Videos already downloaded stay as they are.\n\nOn iPhone, downloads stop at 1080p: the phone saves YouTube's H.264 video as it is, and YouTube has none above 1080p."))
             }
             .listRowBackground(colors.raised)
         }
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
-        .navigationTitle("Download quality")
+        .navigationTitle(tr("Download quality"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -296,7 +383,7 @@ private struct StreamQualityScreen: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(quality == .auto ? "Auto (default)" : quality.label)
+                                Text(quality == .auto ? tr("Auto (default)") : quality.label)
                                     .foregroundStyle(colors.text)
                                 Text(Self.detail(quality))
                                     .font(.footnote)
@@ -313,23 +400,23 @@ private struct StreamQualityScreen: View {
                     .accessibilityAddTraits(prefs.streamQuality == quality ? .isSelected : [])
                 }
             } footer: {
-                Text("The most a video plays at when it isn't downloaded. Videos without it play at the next best. To change it for the video playing, tap the gear on the video.")
+                Text(tr("The most a video plays at when it isn't downloaded. Videos without it play at the next best. To change it for the video playing, tap the gear on the video."))
             }
             .listRowBackground(colors.raised)
         }
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
-        .navigationTitle("Streaming quality")
+        .navigationTitle(tr("Streaming quality"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private static func detail(_ quality: StreamQuality) -> String {
         switch quality {
-        case .auto: "Starts quickly and gets sharper as your connection allows, up to 1080p"
-        case .p1080: "Full HD; uses the most data"
-        case .p720: "Sharp on a phone; about half the data of 1080p"
-        case .p480: "Uses less data"
-        case .p360: "Uses the least data; fine for talks and podcasts"
+        case .auto: tr("Starts quickly and gets sharper as your connection allows, up to 1080p")
+        case .p1080: tr("Full HD; uses the most data")
+        case .p720: tr("Sharp on a phone; about half the data of 1080p")
+        case .p480: tr("Uses less data")
+        case .p360: tr("Uses the least data; fine for talks and podcasts")
         }
     }
 }
@@ -465,5 +552,31 @@ private struct MiniScreen: View {
         .padding(7)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(colors.background)
+    }
+}
+
+/// Settings' tabs, as chips in a row that stays above the list. The row scrolls sideways where
+/// it doesn't fit, and brings the picked tab into view.
+private struct SettingsTabBar: View {
+    @Binding var tab: SettingsTab
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(SettingsTab.allCases) { option in
+                        // The rows change at once, as a feed does under its chips.
+                        Chip(label: option.label, selected: tab == option) { withoutAnimation { tab = option } }
+                            .id(option)
+                            .accessibilityAddTraits(tab == option ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .onChange(of: tab, initial: true) { _, picked in
+                withAnimation(Motion.quick) { proxy.scrollTo(picked, anchor: .center) }
+            }
+        }
     }
 }

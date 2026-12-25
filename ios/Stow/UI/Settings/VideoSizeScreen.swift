@@ -58,7 +58,7 @@ struct VideoSizeScreen: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     .accessibilityElement()
-                    .accessibilityLabel("Preview: \(prefs.videoSize.detail)")
+                    .accessibilityLabel(tr("Preview: %@", prefs.videoSize.detail))
             }
             Section {
                 ForEach(VideoSize.allCases) { size in
@@ -67,7 +67,7 @@ struct VideoSizeScreen: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(size == .large ? "Large (default)" : size.label)
+                                Text(size == .large ? tr("Large (default)") : size.label)
                                     .foregroundStyle(colors.text)
                                 Text(size.detail)
                                     .font(.footnote)
@@ -84,13 +84,13 @@ struct VideoSizeScreen: View {
                     .accessibilityAddTraits(prefs.videoSize == size ? .isSelected : [])
                 }
             } footer: {
-                Text("How big videos are in Home, Subscriptions and search results. Smaller fits more on a screen.")
+                Text(tr("How big videos are in Home, Subscriptions and search results. Smaller fits more on a screen."))
             }
             .listRowBackground(colors.raised)
         }
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
-        .navigationTitle("Video size")
+        .navigationTitle(tr("Video size"))
         .navigationBarTitleDisplayMode(.inline)
         .onGeometryChange(for: FeedPreviewRules.self) { proxy in
             let insets = proxy.safeAreaInsets

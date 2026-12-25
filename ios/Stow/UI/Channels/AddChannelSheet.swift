@@ -17,7 +17,7 @@ struct AddChannelSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Channel URL, @handle or channel ID", text: $input)
+                    TextField(tr("Channel URL, @handle or channel ID"), text: $input)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -29,22 +29,22 @@ struct AddChannelSheet: View {
                     if let failure {
                         Text(failure).foregroundStyle(colors.destructive)
                     } else {
-                        Text("For example @NASA, youtube.com/@NASA, or a link to one of its videos.")
+                        Text(tr("For example @NASA, youtube.com/@NASA, or a link to one of its videos."))
                     }
                 }
                 .listRowBackground(colors.raised)
             }
             .scrollContentBackground(.hidden)
             .background(colors.groupedBackground)
-            .navigationTitle("Add a channel")
+            .navigationTitle(tr("Add a channel"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if adding {
                         ProgressView()
                     } else {
-                        Button("Add", action: add).disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button(tr("Add"), action: add).disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
@@ -63,9 +63,9 @@ struct AddChannelSheet: View {
             do {
                 let channel = try await repository.standalone.addChannel(input: text)
                 dismiss()
-                shell.notify("Following \(channel.title)")
+                shell.notify(tr("Following %@", channel.title))
             } catch {
-                failure = (error as? LocalizedError)?.errorDescription ?? "Couldn't add that channel."
+                failure = (error as? LocalizedError)?.errorDescription ?? tr("Couldn't add that channel.")
             }
         }
     }

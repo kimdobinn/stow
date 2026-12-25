@@ -19,8 +19,7 @@ object SignInRules {
     const val PASSIVE_TRIES = 2
     /** Where the exported cookies are read from: www before m, so www's copy wins. */
     val EXPORT_URLS = listOf("https://www.youtube.com", "https://m.youtube.com", "https://accounts.google.com", "https://www.google.com")
-    const val HELP = "Export cookies.txt for youtube.com from a desktop browser, ideally from a private window you then close, " +
-        "so YouTube doesn't rotate them. Stow keeps only the youtube.com and google.com cookies."
+    const val HELP = "Export cookies.txt for youtube.com from a desktop browser, ideally from a private window you then close, so YouTube doesn't rotate them. Stow keeps only the youtube.com and google.com cookies."
 
     /** WebView's own user agent without the tokens Google flags embedded browsers by ("; wv", "Version/4.0"): it reads as Chrome for Android. */
     fun userAgent(webViewDefault: String): String = webViewDefault.replace("; wv", "").replace(" Version/4.0", "")

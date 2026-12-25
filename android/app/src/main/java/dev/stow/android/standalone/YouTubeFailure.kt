@@ -1,5 +1,7 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
+
 /** What went wrong in a yt-dlp run, from its output (a port of the Mac's `YTDLP.classify`). */
 object YouTubeFailure {
     enum class Kind {
@@ -58,4 +60,4 @@ class ToolFailure(val stderr: String, output: String = stderr) :
 class SlowDown(message: String, val status: Int = 429) : Exception(message)
 
 /** YouTube no longer accepts the saved sign-in. */
-class SignedOutByYouTube : Exception("YouTube signed you out.")
+class SignedOutByYouTube : Exception(tr("YouTube signed you out."))

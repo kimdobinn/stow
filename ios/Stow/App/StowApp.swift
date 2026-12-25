@@ -45,14 +45,14 @@ struct YtDlpDebugView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Solve YouTube's challenges", isOn: $javaScript)
+                Toggle(tr("Solve YouTube's challenges"), isOn: $javaScript)
                     .tint(.green)
-                Button(selfTest.running ? "Checking…" : "Check yt-dlp") {
+                Button(selfTest.running ? tr("Checking…") : tr("Check yt-dlp")) {
                     Task { await selfTest.run(javaScript: javaScript) }
                 }
                 .disabled(selfTest.running)
             } footer: {
-                Text("Plays and downloads a few public videos.")
+                Text(tr("Plays and downloads a few public videos."))
             }
             .listRowBackground(colors.raised)
             Section {

@@ -1,5 +1,6 @@
 package dev.stow.android.data
 
+import dev.stow.android.i18n.tr
 import java.util.Date
 import org.json.JSONObject
 
@@ -113,7 +114,7 @@ enum class DownloadSort(val label: String) {
     TITLE("Title (A–Z)"),
 }
 
-enum class WatchFilter(val label: String) { ALL("All"), UNWATCHED("Unwatched"), WATCHED("Watched") }
+enum class WatchFilter(val label: String) { ALL(tr("All")), UNWATCHED(tr("Unwatched")), WATCHED(tr("Watched")) }
 
 /** What YouTube itself shows the account: its Home recommendations and the Subscriptions feed, in YouTube's order. */
 data class YouTubeFeeds(

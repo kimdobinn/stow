@@ -68,6 +68,16 @@ class Prefs(context: Context) {
         _streamQuality.value = quality
     }
 
+    private val _language = MutableStateFlow(
+        runCatching { dev.stow.android.i18n.AppLanguage.valueOf(prefs.getString(KEY_LANGUAGE, null) ?: "") }.getOrDefault(dev.stow.android.i18n.AppLanguage.SYSTEM))
+    /** The language the app writes in: the phone's unless one is picked. Applied as it's set. */
+    val language: StateFlow<dev.stow.android.i18n.AppLanguage> = _language.asStateFlow()
+    fun setLanguage(language: dev.stow.android.i18n.AppLanguage) {
+        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+        _language.value = language
+        dev.stow.android.i18n.Strings.use(language)
+    }
+
     private val _videoSize = MutableStateFlow(
         runCatching { VideoSize.valueOf(prefs.getString(KEY_VIDEO_SIZE, null) ?: "") }.getOrDefault(VideoSize.LARGE))
     /** How big videos are drawn in Home, Subscriptions and search results. */
@@ -201,6 +211,7 @@ class Prefs(context: Context) {
         const val KEY_QUALITY = "downloadQuality"
         const val KEY_STREAM_QUALITY = "streamQuality"
         const val KEY_VIDEO_SIZE = "videoSize"
+        const val KEY_LANGUAGE = "language"
         const val KEY_RECENT_SEARCHES = "recentSearches"
         const val KEY_SIGN_IN_PROMPT = "signInPrompt"
         const val KEY_EXPIRED_DISMISSED = "expiredBannerDismissed"

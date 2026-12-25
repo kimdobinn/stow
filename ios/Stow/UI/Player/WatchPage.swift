@@ -41,8 +41,8 @@ struct WatchPage: View {
         }
         .onAppear { Orientation.allowLandscape(true) }
         .onDisappear { Orientation.allowLandscape(false) }
-        .confirmationDialog("Delete from downloads?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
+        .confirmationDialog(tr("Delete from downloads?"), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(tr("Delete"), role: .destructive) {
                 if let item = controller.current { shell.actions.delete(item) }
             }
         }
@@ -101,12 +101,12 @@ struct WatchPage: View {
                     // What you queued plays first, then the rest of the list.
                     let queued = controller.queuedUpNext
                     if !queued.isEmpty {
-                        SectionHeader(text: "Queue · \(queued.count)") { clearQueueButton }
+                        SectionHeader(text: tr("Queue · %@", queued.count)) { clearQueueButton }
                         ForEach(queued) { VideoRow(item: $0, actions: queueActions(actions)) }
                     }
                     let later = controller.laterUpNext
                     if !later.isEmpty {
-                        SectionHeader("Up next")
+                        SectionHeader(tr("Up next"))
                         ForEach(later) { VideoRow(item: $0, actions: actions) }
                     }
                 }
@@ -131,9 +131,9 @@ struct WatchPage: View {
     private var clearQueueButton: some View {
         Button {
             controller.clearQueue()
-            shell.notify("Queue cleared")
+            shell.notify(tr("Queue cleared"))
         } label: {
-            Text("Clear")
+            Text(tr("Clear"))
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(colors.text)
                 .padding(.horizontal, 8)
@@ -141,7 +141,7 @@ struct WatchPage: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("Clear the queue")
+        .accessibilityLabel(tr("Clear the queue"))
     }
 
     private func header(_ item: VideoItem) -> some View {
@@ -194,7 +194,9 @@ struct WatchPage: View {
     private func actionPills(_ item: VideoItem) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                PillButton(label: item.watched ? "Watched" : "Mark watched", systemImage: item.watched ? "checkmark" : nil) {
+                // Only with an account to like with.
+                if repository.canLike { LikePill(item: item) }
+                PillButton(label: item.watched ? tr("Watched") : tr("Mark watched"), systemImage: item.watched ? "checkmark" : nil) {
                     shell.actions.setWatched(item, !item.watched)
                 }
                 if item.isDownloading {
@@ -204,18 +206,18 @@ struct WatchPage: View {
                     // The percent ticks up instead of jumping.
                     .contentTransition(.numericText())
                     .animation(Motion.quick, value: item.local?.progress)
-                    .accessibilityHint("Stops the download")
+                    .accessibilityHint(tr("Stops the download"))
                 } else if !item.isPlayable {
-                    PillButton(label: item.state == .failed ? "Retry download" : "Download", systemImage: "arrow.down.to.line", filled: true) {
+                    PillButton(label: item.state == .failed ? tr("Retry download") : tr("Download"), systemImage: "arrow.down.to.line", filled: true) {
                         shell.actions.download(item)
                     }
                 }
-                PillButton(label: "Save", systemImage: "text.badge.plus") { shell.actions.saveToPlaylist(item) }
+                PillButton(label: tr("Save"), systemImage: "text.badge.plus") { shell.actions.saveToPlaylist(item) }
                 SharePill(item: item, controller: controller)
                 SpeedMenu(controller: controller, isOpen: .constant(false)) {
                     HStack(spacing: 6) {
                         Image(systemName: "gauge.with.dots.needle.67percent")
-                        Text(controller.speed == 1 ? "Speed" : SpeedMenu<EmptyView>.name(controller.speed))
+                        Text(controller.speed == 1 ? tr("Speed") : SpeedMenu<EmptyView>.name(controller.speed))
                     }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(colors.text)
@@ -224,7 +226,7 @@ struct WatchPage: View {
                     .background(colors.chip, in: Capsule())
                 }
                 if item.isPlayable {
-                    PillButton(label: "Delete", systemImage: "trash") { confirmDelete = true }
+                    PillButton(label: tr("Delete"), systemImage: "trash") { confirmDelete = true }
                 }
             }
             .padding(.horizontal, 16)
@@ -237,7 +239,7 @@ struct WatchPage: View {
     }
 
     private func downloadingLabel(_ item: VideoItem) -> String {
-        item.state == .downloading ? "Downloading \(item.local?.progress ?? 0)%" : DownloadText.waiting(item, hold: repository.downloads.hold)
+        item.state == .downloading ? tr("Downloading %@%", item.local?.progress ?? 0) : DownloadText.waiting(item, hold: repository.downloads.hold)
     }
 }
 
@@ -265,5 +267,34 @@ private struct PullFade: ViewModifier {
 
     func body(content: Content) -> some View {
         content.opacity(MotionRules.detailsOpacity(pull: drag.pull))
+    }
+}
+
+/// YouTube's thumb, first among the watch page's actions: the number of likes when the video's
+/// details have it, filled in once you've given yours. Whether it's liked is asked of YouTube once
+/// the video plays (so it doesn't hold up its start); a tap shows at once and goes back if YouTube
+/// didn't take it.
+private struct LikePill: View {
+    let item: VideoItem
+    @Environment(Repository.self) private var repository
+    @Environment(Shell.self) private var shell
+    @Environment(PlaybackController.self) private var playback
+    @Environment(\.stowColors) private var colors
+
+    /// The video has started (or isn't streamed, or failed): the lookup goes before this.
+    private var started: Bool { !playback.isStreaming || playback.hasFirstFrame || playback.error != nil }
+
+    var body: some View {
+        let liked = repository.likes[item.id] == .liked
+        let count = playback.current?.id == item.id ? playback.details?.likeCount ?? 0 : 0
+        PillButton(label: count > 0 ? Format.shortCount(count) : tr("Like"), systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                   imageTint: liked ? colors.accent : nil) {
+            shell.setLiked(item, !liked)
+        }
+        .accessibilityLabel(liked ? tr("Liked") : tr("Like"))
+        .animation(Motion.brisk, value: liked)
+        .task(id: "\(item.id)/\(started)") {
+            if started { repository.loadLike(item.id) }
+        }
     }
 }

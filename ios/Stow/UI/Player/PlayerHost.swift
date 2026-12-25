@@ -215,7 +215,7 @@ struct MiniPlayer: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
+            .accessibilityLabel(controller.isPlaying ? tr("Pause") : tr("Play"))
             Button {
                 shell.closePlayer()
             } label: {
@@ -227,7 +227,7 @@ struct MiniPlayer: View {
             }
             .buttonStyle(.plain)
             .padding(.trailing, 4)
-            .accessibilityLabel("Close")
+            .accessibilityLabel(tr("Close"))
         }
         .frame(height: Self.barHeight)
         .background(colors.raised)
@@ -264,7 +264,7 @@ struct MiniPlayer: View {
         // and goes down to, the bottom.
         .motionTransition(swipe != 0 ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Open player") { expand() }
+        .accessibilityAction(named: tr("Open player")) { expand() }
     }
 
     private func released(_ value: DragGesture.Value) {

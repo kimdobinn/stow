@@ -36,13 +36,13 @@ struct ManageChannelsScreen: View {
                         }
                     }
                     .swipeActions {
-                        Button("Remove", role: .destructive) { shell.unfollow(channel.id) }
+                        Button(tr("Remove"), role: .destructive) { shell.unfollow(channel.id) }
                     }
                     .contextMenu {
-                        Button("Add to a group", systemImage: "square.stack") {
+                        Button(tr("Add to a group"), systemImage: "square.stack") {
                             shell.grouping = GroupChannel(id: channel.id, title: channel.title)
                         }
-                        Button("Remove channel", systemImage: "minus.circle", role: .destructive) { shell.unfollow(channel.id) }
+                        Button(tr("Remove channel"), systemImage: "minus.circle", role: .destructive) { shell.unfollow(channel.id) }
                     }
                 }
                 .onMove { source, destination in
@@ -52,16 +52,16 @@ struct ManageChannelsScreen: View {
                 Button {
                     shell.addingChannel = true
                 } label: {
-                    Label("Add a channel", systemImage: "plus")
+                    Label(tr("Add a channel"), systemImage: "plus")
                 }
                 if standalone.isSignedIn {
                     NavigationLink(value: Route.importChannels) {
-                        Label("Import from YouTube", systemImage: "square.and.arrow.down")
+                        Label(tr("Import from YouTube"), systemImage: "square.and.arrow.down")
                     }
                 }
             } footer: {
-                Text(channels.isEmpty ? "Follow channels to see their new videos on Home and Subscriptions."
-                                      : "Their newest videos show on Home and Subscriptions. Removing a channel keeps its downloads.")
+                Text(channels.isEmpty ? tr("Follow channels to see their new videos on Home and Subscriptions.")
+                                      : tr("Their newest videos show on Home and Subscriptions. Removing a channel keeps its downloads."))
             }
             .listRowBackground(colors.raised)
         }
@@ -69,12 +69,12 @@ struct ManageChannelsScreen: View {
         .animation(Motion.standard, value: channels.map(\.id))
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
-        .navigationTitle("Your channels")
+        .navigationTitle(tr("Your channels"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !channels.isEmpty { EditButton() }
-                Button("Add a channel", systemImage: "plus") { shell.addingChannel = true }
+                Button(tr("Add a channel"), systemImage: "plus") { shell.addingChannel = true }
             }
         }
     }

@@ -1,5 +1,6 @@
 package dev.stow.android.data
 
+import dev.stow.android.i18n.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,11 +68,11 @@ class WatchHistory(private val file: File) {
             val day = java.time.Instant.ofEpochMilli(watchedAt).atZone(zone).toLocalDate()
             val daysAgo = java.time.temporal.ChronoUnit.DAYS.between(day, today)
             return when {
-                daysAgo <= 0L -> "Today"
-                daysAgo == 1L -> "Yesterday"
-                daysAgo < 7 -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
-                day.year == today.year -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.getDefault()))
-                else -> day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.getDefault()))
+                daysAgo <= 0L -> tr("Today")
+                daysAgo == 1L -> tr("Yesterday")
+                daysAgo < 7 -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, dev.stow.android.i18n.Strings.locale)
+                day.year == today.year -> day.format(java.time.format.DateTimeFormatter.ofPattern(tr("d MMMM"), dev.stow.android.i18n.Strings.locale))
+                else -> day.format(java.time.format.DateTimeFormatter.ofPattern(tr("d MMMM yyyy"), dev.stow.android.i18n.Strings.locale))
             }
         }
     }

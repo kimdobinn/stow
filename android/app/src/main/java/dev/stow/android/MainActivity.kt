@@ -1,5 +1,6 @@
 package dev.stow.android
 
+import dev.stow.android.i18n.tr
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
@@ -45,7 +46,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -115,6 +116,8 @@ class MainActivity : ComponentActivity() {
     private val repository get() = app.repository
     /** A screen to open from an intent (a notification), taken by the NavHost. */
     private var openRoute by mutableStateOf<String?>(null)
+    /** The tab Settings opens on when it's opened for something ("account"); null: its first. */
+    private var settingsTab by mutableStateOf<String?>(null)
     /**
      * The entry a tab switch just showed (the tab's root, or what was left open over it): the
      * switch is instant, as in YouTube, rather than sliding like a push or a back. Cleared by the
@@ -185,12 +188,15 @@ class MainActivity : ComponentActivity() {
     /** The sign-in notification's tap. */
     private fun handle(intent: Intent?) {
         if (intent?.action == ACTION_OPEN_SETTINGS) {
+            // The sign-in notification: straight to the account.
+            settingsTab = "account"
             openRoute = "settings"
             // Not again when the activity is recreated with the same intent.
             intent.action = null
         }
         // Debug builds: `--es stow.route settings|account|channels|import|search` opens that screen.
         if (BuildConfig.DEBUG) intent?.getStringExtra(EXTRA_ROUTE)?.let { route ->
+            settingsTab = route.takeIf { it == "account" }
             openRoute = when (route) {
                 "settings", "account" -> "settings"
                 "channels" -> "channels-manage"
@@ -257,13 +263,15 @@ class MainActivity : ComponentActivity() {
         val todaySeconds = remember(statsVersion) { repository.stats.day(java.time.LocalDate.now()).seconds }
         val history by repository.history.collectAsStateWithLifecycle()
         var saving by remember { mutableStateOf<VideoItem?>(null) }
-        var storage by remember { mutableStateOf("") }
+        var storageBytes by remember { mutableStateOf<Long?>(null) }
+        // Put into words here, so it's in the language picked even when that changes.
+        val storage = storageBytes?.let { tr("%s used on this phone", Format.bytes(it)) }.orEmpty()
         val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         fun notify(message: String) {
             scope.launch {
                 snackbar.currentSnackbarData?.dismiss()
-                snackbar.showSnackbar(message, duration = androidx.compose.material3.SnackbarDuration.Short)
+                snackbar.showSnackbar(dev.stow.android.i18n.Strings.tr(message), duration = androidx.compose.material3.SnackbarDuration.Short)
             }
         }
 
@@ -312,6 +320,7 @@ class MainActivity : ComponentActivity() {
         val engine = repository.standalone
         val followedIds by engine.followedIds.collectAsStateWithLifecycle()
         val account by engine.account.collectAsStateWithLifecycle()
+        val likes by repository.likes.collectAsStateWithLifecycle()
         val checkStatus by engine.checkStatus.collectAsStateWithLifecycle()
         val signInPrompt by repository.prefs.signInPrompt.collectAsStateWithLifecycle()
         val expiredDismissed by repository.prefs.expiredBannerDismissed.collectAsStateWithLifecycle()
@@ -319,16 +328,16 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { repository.messages.collect { notify(it) } }
         val refresh: suspend () -> Unit = {
             when (repository.refresh()) {
-                dev.stow.android.data.Repository.RefreshResult.DONE -> notify("Up to date")
-                dev.stow.android.data.Repository.RefreshResult.YOUTUBE_FAILED -> notify("Couldn't reach YouTube. Check the connection.")
-                dev.stow.android.data.Repository.RefreshResult.SLOWED_DOWN -> notify("YouTube asked Stow to slow down. It'll try again later.")
+                dev.stow.android.data.Repository.RefreshResult.DONE -> notify(tr("Up to date"))
+                dev.stow.android.data.Repository.RefreshResult.YOUTUBE_FAILED -> notify(tr("Couldn't reach YouTube. Check the connection."))
+                dev.stow.android.data.Repository.RefreshResult.SLOWED_DOWN -> notify(tr("YouTube asked Stow to slow down. It'll try again later."))
             }
         }
         val cookiesImport = dev.stow.android.ui.rememberCookiesImport(engine, ::notify) {
             if (route == "account-signin") nav.popBackStack()
         }
         LaunchedEffect(all.count { it.isPlayable }) {
-            storage = withContext(Dispatchers.IO) { "${Format.bytes(repository.storageUsedBytes())} used on this phone" }
+            storageBytes = withContext(Dispatchers.IO) { repository.storageUsedBytes() }
         }
 
         val sheet = dev.stow.android.ui.rememberPlayerSheetState()
@@ -346,10 +355,10 @@ class MainActivity : ComponentActivity() {
             positionOf = player::positionOf,
             // The player's queue, like YouTube's: a short note says where it went.
             playNext = { item ->
-                if (item.id == current) notify("Playing now") else if (player.playNext(item)) notify("Will play next")
+                if (item.id == current) notify(tr("Playing now")) else if (player.playNext(item)) notify(tr("Will play next"))
             },
             addToQueue = { item ->
-                if (item.id == current) notify("Playing now") else if (player.addToQueue(item)) notify("Added to queue")
+                if (item.id == current) notify(tr("Playing now")) else if (player.addToQueue(item)) notify(tr("Added to queue"))
             },
             play = { item ->
                 // Plays within the list you're looking at: the rest of it becomes Up next.
@@ -367,17 +376,17 @@ class MainActivity : ComponentActivity() {
                     sizing = item
                 } else {
                     repository.download(item)
-                    notify(if (item.state == dev.stow.android.data.DownloadState.FAILED) "Retrying download" else "Downloading")
+                    notify(if (item.state == dev.stow.android.data.DownloadState.FAILED) tr("Retrying download") else tr("Downloading"))
                 }
             },
             delete = { item ->
                 if (item.id == current) player.stop()
                 repository.deleteDownload(item.id)
-                notify(if (item.isPlayable) "Deleted from downloads" else "Download canceled")
+                notify(if (item.isPlayable) tr("Deleted from downloads") else tr("Download canceled"))
             },
             setWatched = { item, watched ->
                 repository.setWatched(item.id, watched)
-                notify(if (watched) "Marked as watched" else "Marked as unwatched")
+                notify(if (watched) tr("Marked as watched") else tr("Marked as unwatched"))
             },
             saveToPlaylist = { saving = it },
             openChannel = { id -> if (id.isNotEmpty()) nav.push("channel/$id") },
@@ -399,10 +408,10 @@ class MainActivity : ComponentActivity() {
         )
 
         val tabs = listOf(
-            Tab("home", "Home", Icons.Filled.Home, Icons.Outlined.Home),
-            Tab("subscriptions", "Subscriptions", Icons.Filled.Subscriptions, Icons.Outlined.Subscriptions),
-            Tab("downloads", "Downloads", Icons.Filled.Download, Icons.Outlined.Download),
-            Tab("you", "You", Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle),
+            Tab("home", tr("Home"), Icons.Filled.Home, Icons.Outlined.Home),
+            Tab("subscriptions", tr("Subscriptions"), Icons.Filled.Subscriptions, Icons.Outlined.Subscriptions),
+            Tab("downloads", tr("Downloads"), Icons.Filled.Download, Icons.Outlined.Download),
+            Tab("you", tr("You"), Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle),
         )
         val fullScreen = route == "account-signin"
 
@@ -461,7 +470,7 @@ class MainActivity : ComponentActivity() {
                                    continueWatching = continueWatching,
                                    onRemoveFromContinueWatching = { item ->
                                        repository.removeFromContinueWatching(item.id)
-                                       notify("Removed from Continue watching")
+                                       notify(tr("Removed from Continue watching"))
                                    },
                                    more = morePages(dev.stow.android.standalone.FeedPages.Feed.HOME))
                     }
@@ -470,8 +479,8 @@ class MainActivity : ComponentActivity() {
                                             onAllChannels = { nav.push("channels-manage") },
                                             onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                                             onRefresh = refresh,
-                                            emptyText = if (followedIds.isEmpty()) "Sign in to YouTube or follow channels to see their new videos here."
-                                                        else "No videos yet. Pull down to check your channels.",
+                                            emptyText = if (followedIds.isEmpty()) tr("Sign in to YouTube or follow channels to see their new videos here.")
+                                                        else tr("No videos yet. Pull down to check your channels."),
                                             more = morePages(dev.stow.android.standalone.FeedPages.Feed.SUBSCRIPTIONS))
                     }
                     screen("groups") {
@@ -488,12 +497,12 @@ class MainActivity : ComponentActivity() {
                             sort = sort, groupByChannel = group, storageText = storage, actions = actions,
                             onSort = repository.prefs::setDownloadSort, onGroup = repository.prefs::setGroupByChannel,
                             onOpenPlaylist = { nav.push("playlist/$it") },
-                            onNewPlaylist = { repository.createPlaylist(it); notify("Created “$it”") },
+                            onNewPlaylist = { repository.createPlaylist(it); notify(tr("Created “%s”", it)) },
                             onSettings = { nav.push("settings") },
                             onDeleteMany = { items ->
                                 if (items.any { it.id == current }) player.stop()
                                 items.forEach { repository.deleteDownload(it.id) }
-                                notify(if (items.size == 1) "Deleted from downloads" else "Deleted ${items.size} videos from downloads")
+                                notify(if (items.size == 1) tr("Deleted from downloads") else tr("Deleted %s videos from downloads", items.size))
                             },
                             backEnabled = !sheet.isExpanded,
                         )
@@ -521,7 +530,7 @@ class MainActivity : ComponentActivity() {
                                 throw e
                             } catch (e: Exception) {
                                 loadError = e.message?.lineSequence()?.firstOrNull()?.removePrefix("ERROR: ")?.takeIf { it.isNotBlank() }
-                                    ?: "Check the connection and try again."
+                                    ?: tr("Check the connection and try again.")
                             } finally {
                                 loading = false
                             }
@@ -559,7 +568,7 @@ class MainActivity : ComponentActivity() {
                             actions = actions.copy(
                                 play = { item -> play(videos, item) },
                                 removeFromPlaylist = { item ->
-                                    playlist?.let { repository.playlistStore.remove(it.id, item.id); notify("Removed from ${it.name}") }
+                                    playlist?.let { repository.playlistStore.remove(it.id, item.id); notify(tr("Removed from %s", it.name)) }
                                 },
                                 move = { item, by -> playlist?.let { repository.playlistStore.move(it.id, item.id, by) } },
                             ),
@@ -569,7 +578,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onRename = { name -> playlist?.let { repository.playlistStore.rename(it.id, name) } },
                             onDelete = {
-                                playlist?.let { repository.playlistStore.delete(it.id); notify("Deleted “${it.name}”") }
+                                playlist?.let { repository.playlistStore.delete(it.id); notify(tr("Deleted “%s”", it.name)) }
                                 nav.popBackStack()
                             },
                             onBack = { nav.back() },
@@ -589,6 +598,7 @@ class MainActivity : ComponentActivity() {
                                        onUpdate = { showUpdate = true }, onBack = { nav.back() },
                                        onSignIn = { nav.push("account-signin") }, onManageChannels = { nav.push("channels-manage") },
                                        onImport = { nav.push("import") }, notify = ::notify,
+                                       initialTab = remember { settingsTab.also { settingsTab = null } },
                                        previewThumbnails = remember(recommended, everything) {
                                            recommended.ifEmpty { everything }.take(24).map { it.video.thumbnailUrl }
                                        })
@@ -611,7 +621,7 @@ class MainActivity : ComponentActivity() {
                             followedIds, load = engine::loadSubscriptions,
                             onAdd = { picked ->
                                 val added = engine.addChannels(picked)
-                                notify(if (added == 1) "Added 1 channel" else "Added $added channels")
+                                notify(if (added == 1) tr("Added 1 channel") else tr("Added %s channels", added))
                                 nav.popBackStack()
                             },
                             onSignIn = { nav.push("account-signin") }, onBack = { nav.back() })
@@ -624,14 +634,14 @@ class MainActivity : ComponentActivity() {
                             signedIn = signedIn,
                             history = historyItems, playlists = playlists, byId = itemsById,
                             downloadsText = listOf(Format.count(saved.size, "video"), storage).filter { it.isNotEmpty() }.joinToString(" · "),
-                            channelsText = Format.count(channels.size, "channel") + " followed",
-                            watchedToday = Format.minutes(todaySeconds) + " today",
+                            channelsText = tr("%s followed", Format.count(channels.size, "channel")),
+                            watchedToday = tr("%s today", Format.minutes(todaySeconds)),
                             actions = actions.copy(play = { item -> play(historyItems, item) }),
                             onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                             onSignIn = { nav.push("account-signin") }, onHistory = { nav.push("history") },
-                            onRemoveFromHistory = { item -> repository.removeFromHistory(item.id); notify("Removed from history") },
+                            onRemoveFromHistory = { item -> repository.removeFromHistory(item.id); notify(tr("Removed from history")) },
                             onOpenPlaylist = { nav.push("playlist/$it") },
-                            onNewPlaylist = { repository.createPlaylist(it); notify("Created “$it”") },
+                            onNewPlaylist = { repository.createPlaylist(it); notify(tr("Created “%s”", it)) },
                             onDownloads = {
                                 tabSwitchEntry = nav.selectTab("downloads", toRoot = true)?.id
                             },
@@ -643,8 +653,8 @@ class MainActivity : ComponentActivity() {
                         val historyItems = remember(history) { history.map { it.first } }
                         dev.stow.android.ui.HistoryScreen(
                             history, actions.copy(play = { item -> play(historyItems, item) }),
-                            onRemove = { item -> repository.removeFromHistory(item.id); notify("Removed from history") },
-                            onClear = { repository.clearHistory(); notify("History cleared") },
+                            onRemove = { item -> repository.removeFromHistory(item.id); notify(tr("Removed from history")) },
+                            onClear = { repository.clearHistory(); notify(tr("History cleared")) },
                             onBack = { nav.back() })
                     }
                     screen("report") {
@@ -698,6 +708,10 @@ class MainActivity : ComponentActivity() {
                 ),
                 sheet = sheet, bottomInset = bottomBarHeight,
                 loadComments = { video, fresh -> repository.comments(video, fresh) },
+                // Only with an account to like with (demo mode pretends).
+                like = if (account.state == dev.stow.android.standalone.AccountState.SIGNED_IN || repository.demo) {
+                    dev.stow.android.ui.LikeControl(likes[playing.id], load = { repository.loadLike(playing.id) }, set = { repository.setLiked(playing.id, it) })
+                } else null,
             )
         }
         }
@@ -714,7 +728,7 @@ class MainActivity : ComponentActivity() {
             dev.stow.android.ui.UpdateDialog(updater, release, onDismiss = { showUpdate = false }, onHide = {
                 updateHidden = true
                 showUpdate = false
-                notify("Downloading the update. It installs when it's done.")
+                notify(tr("Downloading the update. It installs when it's done."))
             })
         }
         grouping?.let { channel ->
@@ -723,12 +737,12 @@ class MainActivity : ComponentActivity() {
         if (addingChannel) {
             dev.stow.android.ui.AddChannelDialog(
                 onAdd = { input -> engine.addChannel(input).title },
-                onAdded = { title -> addingChannel = false; notify("Following $title") },
+                onAdded = { title -> addingChannel = false; notify(tr("Following %s", title)) },
                 onDismiss = { addingChannel = false },
             )
         }
         if (newGroup) {
-            dev.stow.android.ui.NameDialog("New group", "", onDismiss = { newGroup = false }) { name ->
+            dev.stow.android.ui.NameDialog(tr("New group"), "", onDismiss = { newGroup = false }) { name ->
                 newGroup = false
                 val group = repository.createGroup(name)
                 nav.push("group/${group.id}")
@@ -748,7 +762,7 @@ class MainActivity : ComponentActivity() {
                 onDownload = {
                     sizing = null
                     repository.download(item)
-                    notify("Downloading")
+                    notify(tr("Downloading"))
                 },
                 onDismiss = { sizing = null },
             )
@@ -758,9 +772,9 @@ class MainActivity : ComponentActivity() {
                 item = itemsById[item.id] ?: item, playlists = playlists,
                 onToggle = { playlist, add ->
                     if (add) repository.addToPlaylist(playlist.id, item) else repository.playlistStore.remove(playlist.id, item.id)
-                    notify(if (add) "Saved to ${playlist.name}" else "Removed from ${playlist.name}")
+                    notify(if (add) tr("Saved to %s", playlist.name) else tr("Removed from %s", playlist.name))
                 },
-                onCreate = { name -> repository.createPlaylist(name, item); notify("Saved to $name") },
+                onCreate = { name -> repository.createPlaylist(name, item); notify(tr("Saved to %s", name)) },
                 onDismiss = { saving = null },
             )
         }

@@ -1,5 +1,6 @@
 package dev.stow.android.sync
 
+import dev.stow.android.i18n.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -44,7 +45,7 @@ object DirectLookup {
         val status = connection.responseCode
         if (status != 200) {
             connection.disconnect()
-            throw IOException("YouTube answered $status")
+            throw IOException(tr("YouTube answered %s", status))
         }
         val text = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
         parse(JSONObject(text), videoId)

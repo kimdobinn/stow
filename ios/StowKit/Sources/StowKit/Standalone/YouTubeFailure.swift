@@ -85,14 +85,14 @@ public enum StandaloneError: Error, Equatable, Sendable, LocalizedError {
 
     public var message: String {
         switch self {
-        case .invalidInput(let input): "Not a channel URL, @handle or channel ID: \(input)"
-        case .notFound(let input): "Channel not found: \(input)"
-        case .alreadyAdded(let title): "\(title) is already added."
-        case .auth: "YouTube signed you out. Sign in again."
-        case .noSignIn: "This file has no YouTube sign-in."
-        case .rejected: "YouTube didn't accept this sign-in."
-        case .rateLimited: "YouTube asked Stow to slow down. It'll try again later."
-        case .server(let status): "YouTube answered HTTP \(status)."
+        case .invalidInput(let input): tr("Not a channel URL, @handle or channel ID: %@", input)
+        case .notFound(let input): tr("Channel not found: %@", input)
+        case .alreadyAdded(let title): tr("%@ is already added.", title)
+        case .auth: tr("YouTube signed you out. Sign in again.")
+        case .noSignIn: tr("This file has no YouTube sign-in.")
+        case .rejected: tr("YouTube didn't accept this sign-in.")
+        case .rateLimited: tr("YouTube asked Stow to slow down. It'll try again later.")
+        case .server(let status): tr("YouTube answered HTTP %@.", status)
         case .network(let message), .other(let message): message
         }
     }

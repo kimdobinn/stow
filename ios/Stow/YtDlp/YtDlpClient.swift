@@ -176,7 +176,7 @@ nonisolated final class YtDlp: YtDlpService {
 
     static func parseStream(_ data: Data, videoID: String) throws -> YtDlpStream {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw YtDlpError.failed("unexpected answer from yt-dlp")
+            throw YtDlpError.failed(tr("Unexpected answer from yt-dlp"))
         }
         func url(_ key: String) -> URL? { (object[key] as? String).flatMap(URL.init(string:)) }
         let hls = url("hls")

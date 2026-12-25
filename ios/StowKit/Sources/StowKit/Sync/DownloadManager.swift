@@ -235,7 +235,7 @@ public final class DownloadManager {
             local.update(id) { existing in
                 guard var gone = existing, gone.state == .queued || gone.state == .downloading else { return existing }
                 gone.state = .failed
-                gone.error = "Stow doesn't know this video any more. Search for it to download it again."
+                gone.error = tr("Stow doesn't know this video any more. Search for it to download it again.")
                 return gone
             }
             finish(id)
@@ -321,7 +321,7 @@ public final class DownloadManager {
 
     /// The tool may have left the file elsewhere (a temporary folder): it belongs in the downloads folder.
     private func moveIntoFolder(_ file: URL, id: String, folder: URL) throws -> URL {
-        guard FileManager.default.fileExists(atPath: file.path) else { throw StowError.server("The download finished but no file was found") }
+        guard FileManager.default.fileExists(atPath: file.path) else { throw StowError.server(tr("The download finished but no file was found")) }
         if file.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path { return file }
         let ext = file.pathExtension.isEmpty ? "mp4" : file.pathExtension
         let target = folder.appending(path: "\(id).\(ext)")

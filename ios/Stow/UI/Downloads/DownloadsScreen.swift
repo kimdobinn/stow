@@ -38,23 +38,23 @@ struct DownloadsScreen: View {
                     bannerRow(banner)
                 }
                 if !searching {
-                    SectionHeader("Playlists").tabTapGoesToTop(.downloads).plainRow()
+                    SectionHeader(tr("Playlists")).tabTapGoesToTop(.downloads).plainRow()
                     playlistsRow(playable: playable).plainRow()
                 }
                 if !downloading.isEmpty {
-                    SectionHeader("Downloading · \(downloading.count)").plainRow()
+                    SectionHeader(tr("Downloading · %@", downloading.count)).plainRow()
                     ForEach(downloading) { item in
                         VideoRow(item: item, actions: shell.actions)
                             .plainRow()
                             .swipeActions(edge: .trailing) {
-                                Button(item.isDownloading ? "Cancel" : "Remove", systemImage: "xmark", role: .destructive) {
+                                Button(item.isDownloading ? tr("Cancel") : tr("Remove"), systemImage: "xmark", role: .destructive) {
                                     shell.actions.delete(item)
                                 }
                             }
                     }
                 }
             }
-            SectionHeader(text: "Downloaded · \(found.count)") { sortMenu }.plainRow()
+            SectionHeader(text: tr("Downloaded · %@", found.count)) { sortMenu }.plainRow()
             ChipRow {
                 ForEach(WatchFilter.allCases, id: \.self) { option in
                     Chip(label: option.label, selected: filter == option) { withoutAnimation { filter = option } }
@@ -62,9 +62,9 @@ struct DownloadsScreen: View {
             }
             .plainRow()
             if downloaded.isEmpty {
-                EmptyState(playable.isEmpty ? "No downloads yet. Tap the arrow on any video to download it."
-                           : found.isEmpty ? "No downloads match “\(query.trimmingCharacters(in: .whitespaces))”."
-                           : "Nothing matches this filter.").plainRow()
+                EmptyState(playable.isEmpty ? tr("No downloads yet. Tap the arrow on any video to download it.")
+                           : found.isEmpty ? tr("No downloads match “%@”.", query.trimmingCharacters(in: .whitespaces))
+                           : tr("Nothing matches this filter.")).plainRow()
             } else if let groups {
                 ForEach(groups, id: \.channelId) { group in
                     channelHeader(group.channelId, group.items).plainRow()
@@ -84,11 +84,11 @@ struct DownloadsScreen: View {
         .scrollContentBackground(.hidden)
         .background(colors.background)
         .environment(\.defaultMinListRowHeight, 0)
-        .navigationTitle(selecting ? (picked.isEmpty ? "Select videos" : "\(picked.count) selected") : "Downloads")
+        .navigationTitle(selecting ? (picked.isEmpty ? tr("Select videos") : tr("%@ selected", picked.count)) : tr("Downloads"))
         // One display mode either way: switching it made the bar jump as Select came and went.
         .navigationBarTitleDisplayMode(.automatic)
         .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .automatic),
-                    prompt: "Search downloads")
+                    prompt: tr("Search downloads"))
         .toolbar {
             if selecting {
                 selectionToolbar(downloaded)
@@ -96,7 +96,7 @@ struct DownloadsScreen: View {
                 TabToolbar(shell: shell) { searching = true }
                 if !playable.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Select") { withAnimation(Motion.standard) { selecting = true } }.tint(colors.text)
+                        Button(tr("Select")) { withAnimation(Motion.standard) { selecting = true } }.tint(colors.text)
                     }
                 }
             }
@@ -111,11 +111,11 @@ struct DownloadsScreen: View {
         // Tapping Downloads again, or going to another tab, ends a selection under way.
         .onChange(of: shell.downloadsReset) { if selecting { stopSelecting() } }
         .confirmationDialog(deleteTitle(playable), isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { deletePicked(playable) }
+            Button(tr("Delete"), role: .destructive) { deletePicked(playable) }
         } message: {
             Text(deleteMessage(playable))
         }
-        .nameAlert("New playlist", isPresented: $namingPlaylist, confirm: "Create") { name in
+        .nameAlert(tr("New playlist"), isPresented: $namingPlaylist, confirm: tr("Create")) { name in
             let playlist = repository.createPlaylist(name)
             shell.open(.playlist(playlist.id))
         }
@@ -129,12 +129,12 @@ struct DownloadsScreen: View {
             .plainRow()
             .swipeActions(edge: .trailing) {
                 if !selecting {
-                    Button("Delete", systemImage: "trash", role: .destructive) { shell.actions.delete(item) }
+                    Button(tr("Delete"), systemImage: "trash", role: .destructive) { shell.actions.delete(item) }
                 }
             }
             .swipeActions(edge: .leading) {
                 if !selecting {
-                    Button(item.watched ? "Unwatched" : "Watched", systemImage: item.watched ? "eye.slash" : "eye") {
+                    Button(item.watched ? tr("Unwatched") : tr("Watched"), systemImage: item.watched ? "eye.slash" : "eye") {
                         shell.actions.setWatched(item, !item.watched)
                     }
                     .tint(colors.accent)
@@ -182,7 +182,7 @@ struct DownloadsScreen: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let storage { FootnoteText("\(Format.bytes(storage)) used on this phone") }
+            if let storage { FootnoteText(tr("%@ used on this phone", Format.bytes(storage))) }
             FootnoteText(DownloadText.backgroundNote)
         }
         .padding(16)
@@ -192,11 +192,11 @@ struct DownloadsScreen: View {
     private var sortMenu: some View {
         @Bindable var prefs = repository.prefs
         return Menu {
-            Picker("Sort by", selection: $prefs.downloadSort) {
+            Picker(tr("Sort by"), selection: $prefs.downloadSort) {
                 ForEach(DownloadSort.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             Divider()
-            Toggle("Group by channel", isOn: $prefs.groupByChannel)
+            Toggle(tr("Group by channel"), isOn: $prefs.groupByChannel)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "line.3.horizontal.decrease")
@@ -233,11 +233,11 @@ struct DownloadsScreen: View {
     private func selectionToolbar(_ shown: [VideoItem]) -> some ToolbarContent {
         let allPicked = !shown.isEmpty && shown.allSatisfy { picked.contains($0.id) }
         ToolbarItem(placement: .topBarLeading) {
-            Button("Done") { stopSelecting() }.fontWeight(.semibold)
+            Button(tr("Done")) { stopSelecting() }.fontWeight(.semibold)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button(allPicked ? "Deselect all" : "Select all") { toggle(shown.map(\.id), on: !allPicked) }
-            Button("Delete", systemImage: "trash") { confirmDelete = true }
+            Button(allPicked ? tr("Deselect all") : tr("Select all")) { toggle(shown.map(\.id), on: !allPicked) }
+            Button(tr("Delete"), systemImage: "trash") { confirmDelete = true }
                 .tint(colors.destructive)
                 .disabled(picked.isEmpty)
         }
@@ -261,19 +261,19 @@ struct DownloadsScreen: View {
     }
 
     private func deleteTitle(_ playable: [VideoItem]) -> String {
-        "Delete \(Format.count(pickedItems(playable).count, "video"))?"
+        tr("Delete %@?", Format.count(pickedItems(playable).count, "video"))
     }
 
     private func deleteMessage(_ playable: [VideoItem]) -> String {
         let bytes = pickedItems(playable).reduce(Int64(0)) { $0 + ($1.local?.sizeBytes ?? 0) }
-        return bytes > 0 ? "Frees \(Format.bytes(bytes)) on this phone." : "They're removed from this phone."
+        return bytes > 0 ? tr("Frees %@ on this phone.", Format.bytes(bytes)) : tr("They're removed from this phone.")
     }
 
     private func deletePicked(_ playable: [VideoItem]) {
         let items = pickedItems(playable)
         if items.contains(where: { $0.id == shell.player?.currentId }) { shell.closePlayer() }
         items.forEach { repository.deleteDownload($0.id) }
-        shell.notify(items.count == 1 ? "Deleted from downloads" : "Deleted \(items.count) videos")
+        shell.notify(items.count == 1 ? tr("Deleted from downloads") : tr("Deleted %@ videos", items.count))
         stopSelecting()
     }
 
@@ -297,7 +297,7 @@ struct NewPlaylistCard: View {
                     .fill(colors.chip)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .overlay { Image(systemName: "plus").font(.system(size: 28, weight: .medium)).foregroundStyle(colors.text) }
-                Text("New playlist").font(.footnote.weight(.medium)).foregroundStyle(colors.text)
+                Text(tr("New playlist")).font(.footnote.weight(.medium)).foregroundStyle(colors.text)
             }
             .frame(width: 150)
         }

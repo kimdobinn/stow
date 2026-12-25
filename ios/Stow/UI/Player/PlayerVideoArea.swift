@@ -194,7 +194,7 @@ struct PlayerVideoArea: View {
             Color.black.opacity(0.45).allowsHitTesting(false)
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
-                    VideoButton(fullScreen ? "chevron.down" : "chevron.down", label: "Minimize") {
+                    VideoButton(fullScreen ? "chevron.down" : "chevron.down", label: tr("Minimize")) {
                         if fullScreen { onFullScreen(false) } else { onCollapse() }
                     }
                     // In full screen the watch page's title is hidden, so it goes up here, as on YouTube.
@@ -205,7 +205,7 @@ struct PlayerVideoArea: View {
                     }
                     // Listening there's no picture to float.
                     if controller.pictureInPicture.isSupported, !controller.isListening {
-                        VideoButton("pip.enter", label: "Picture in Picture") { controller.pictureInPicture.toggle() }
+                        VideoButton("pip.enter", label: tr("Picture in Picture")) { controller.pictureInPicture.toggle() }
                     }
                     VideoSettingsMenu(controller: controller, isOpen: $menuOpen) {
                         Image(systemName: "gearshape")
@@ -214,7 +214,7 @@ struct PlayerVideoArea: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel(controller.isStreaming ? "Settings" : "Playback speed")
+                    .accessibilityLabel(controller.isStreaming ? tr("Settings") : tr("Playback speed"))
                 }
                 .padding(.horizontal, fullScreen ? 16 : 4)
                 .padding(.top, fullScreen ? 8 : 2)
@@ -229,7 +229,7 @@ struct PlayerVideoArea: View {
                     }
                     Spacer(minLength: 8)
                     VideoButton(fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                label: fullScreen ? "Exit full screen" : "Full screen") {
+                                label: fullScreen ? tr("Exit full screen") : tr("Full screen")) {
                         onFullScreen(!fullScreen)
                     }
                 }
@@ -238,15 +238,15 @@ struct PlayerVideoArea: View {
                 .padding(.bottom, fullScreen ? 34 : 10)
             }
             HStack(spacing: 40) {
-                RoundControl("backward.end.fill", label: "Previous", size: 46, enabled: controller.hasPrevious) {
+                RoundControl("backward.end.fill", label: tr("Previous"), size: 46, enabled: controller.hasPrevious) {
                     controller.previous()
                     touched()
                 }
-                RoundControl(controller.isPlaying ? "pause.fill" : "play.fill", label: controller.isPlaying ? "Pause" : "Play", size: 64) {
+                RoundControl(controller.isPlaying ? "pause.fill" : "play.fill", label: controller.isPlaying ? tr("Pause") : tr("Play"), size: 64) {
                     controller.togglePlay()
                     touched()
                 }
-                RoundControl("forward.end.fill", label: "Next", size: 46, enabled: controller.hasNext) {
+                RoundControl("forward.end.fill", label: tr("Next"), size: 46, enabled: controller.hasNext) {
                     controller.next()
                     touched()
                 }
@@ -281,7 +281,7 @@ struct PlayerVideoArea: View {
         } label: {
             HStack(spacing: 3) {
                 Text("·")
-                Text(chapter.title.isEmpty ? "Chapters" : chapter.title).lineLimit(1)
+                Text(chapter.title.isEmpty ? tr("Chapters") : chapter.title).lineLimit(1)
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
             }
             .font(.caption.weight(.medium))
@@ -291,8 +291,8 @@ struct PlayerVideoArea: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("Chapter: \(chapter.title)")
-        .accessibilityHint("Shows the chapters")
+        .accessibilityLabel(tr("Chapter: %@", chapter.title))
+        .accessibilityHint(tr("Shows the chapters"))
     }
 
     private var statusOverlay: some View {
@@ -304,17 +304,17 @@ struct PlayerVideoArea: View {
                         .foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                         .lineLimit(4)
-                    DarkPill("Try again", systemImage: "arrow.clockwise") { controller.retry() }
+                    DarkPill(tr("Try again"), systemImage: "arrow.clockwise") { controller.retry() }
                 } else {
                     ProgressView().controlSize(.large).tint(.white)
-                    Text("Getting the video from YouTube…")
+                    Text(tr("Getting the video from YouTube…"))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.8))
                 }
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            VideoButton("chevron.down", label: "Minimize") {
+            VideoButton("chevron.down", label: tr("Minimize")) {
                 if fullScreen { onFullScreen(false) } else { onCollapse() }
             }
             .padding(4)
@@ -325,15 +325,15 @@ struct PlayerVideoArea: View {
     private var doneOverlay: some View {
         VStack(spacing: 0) {
             Image(systemName: "checkmark").font(.system(size: 28, weight: .semibold)).foregroundStyle(.white)
-            Text("You're done").font(.callout.weight(.medium)).foregroundStyle(.white).padding(.top, 6)
+            Text(tr("You're done")).font(.callout.weight(.medium)).foregroundStyle(.white).padding(.top, 6)
             HStack(spacing: 10) {
-                DarkPill("Replay", systemImage: "arrow.counterclockwise") { controller.resume() }
-                DarkPill("Close", systemImage: "xmark") { shell.closePlayer() }
+                DarkPill(tr("Replay"), systemImage: "arrow.counterclockwise") { controller.resume() }
+                DarkPill(tr("Close"), systemImage: "xmark") { shell.closePlayer() }
             }
             .padding(.top, 14)
             if controller.hasNext, let next = controller.upNext.first {
                 Button { controller.next() } label: {
-                    Text("Next: \(next.video.title)")
+                    Text(tr("Next: %@", next.video.title))
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
@@ -347,7 +347,7 @@ struct PlayerVideoArea: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.8))
         .overlay(alignment: .topLeading) {
-            VideoButton("chevron.down", label: fullScreen ? "Exit full screen" : "Minimize") {
+            VideoButton("chevron.down", label: fullScreen ? tr("Exit full screen") : tr("Minimize")) {
                 if fullScreen { onFullScreen(false) } else { onCollapse() }
             }
             .padding(.horizontal, fullScreen ? 16 : 4)
@@ -357,7 +357,7 @@ struct PlayerVideoArea: View {
 
     /// While listening with the controls hidden: what's on, over the thumbnail.
     private var listenBadge: some View {
-        Label("Listen only", systemImage: "headphones")
+        Label(tr("Listen only"), systemImage: "headphones")
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
@@ -372,7 +372,7 @@ struct PlayerVideoArea: View {
     private var pictureInPictureNote: some View {
         VStack(spacing: 8) {
             Image(systemName: "pip").font(.system(size: 30))
-            Text("Playing in Picture in Picture").font(.footnote)
+            Text(tr("Playing in Picture in Picture")).font(.footnote)
         }
         .foregroundStyle(.white.opacity(0.7))
         .allowsHitTesting(false)
@@ -385,7 +385,7 @@ struct PlayerVideoArea: View {
                                            bottomTrailingRadius: skip.forward ? 0 : 1000, topTrailingRadius: skip.forward ? 0 : 1000)
         return VStack(spacing: 6) {
             SkipArrows(forward: skip.forward)
-            Text("\(skip.seconds) seconds")
+            Text(tr("%@ seconds", skip.seconds))
                 .font(.footnote.weight(.medium))
                 .contentTransition(.numericText(value: Double(skip.seconds)))
         }
@@ -466,7 +466,7 @@ struct PlayerVideoArea: View {
         // Across the video's bottom edge, as on YouTube; lifted clear of the edge in full screen.
         .offset(y: fullScreen ? -16 : 13)
         .accessibilityElement()
-        .accessibilityLabel("Position")
+        .accessibilityLabel(tr("Position"))
         .accessibilityValue(Format.duration(ms: Int(controller.position * 1000)))
         .accessibilityAdjustableAction { direction in
             controller.skip(forward: direction == .increment)
@@ -701,8 +701,8 @@ struct VideoSettingsMenu<Label: View>: View {
                     if !controller.isListening { QualityPicker(controller: controller) }
                     if controller.canListen {
                         Toggle(isOn: Binding(get: { controller.isListening }, set: { controller.setListening($0) })) {
-                            Text("Listen only")
-                            Text("Just the sound, for this video. Uses much less data.")
+                            Text(tr("Listen only"))
+                            Text(tr("Just the sound, for this video. Uses much less data."))
                             Image(systemName: "headphones")
                         }
                     }
@@ -711,7 +711,7 @@ struct VideoSettingsMenu<Label: View>: View {
                             Text(SpeedMenu<EmptyView>.name(speed)).tag(speed)
                         }
                     } label: {
-                        Text("Playback speed")
+                        Text(tr("Playback speed"))
                         Text(SpeedMenu<EmptyView>.name(controller.speed))
                         Image(systemName: "gauge.with.dots.needle.67percent")
                     }
@@ -740,7 +740,7 @@ private struct QualityPicker: View {
                     Text(name(quality)).tag(quality)
                 }
             } label: {
-                Text("Quality")
+                Text(tr("Quality"))
                 Text(name(controller.quality))
                 Image(systemName: "slider.horizontal.3")
             }
@@ -749,8 +749,8 @@ private struct QualityPicker: View {
             Picker(selection: .constant(height)) {
                 Text(StreamQuality.name(height: height)).tag(height)
             } label: {
-                Text("Quality")
-                Text("\(StreamQuality.name(height: height)), the only one this video has")
+                Text(tr("Quality"))
+                Text(tr("%@, the only one this video has", StreamQuality.name(height: height)))
                 Image(systemName: "slider.horizontal.3")
             }
             .pickerStyle(.menu)
@@ -759,7 +759,7 @@ private struct QualityPicker: View {
 
     private func name(_ quality: StreamQuality) -> String {
         guard quality == .auto, let height = controller.playingHeight else { return quality.label }
-        return "Auto (\(StreamQuality.name(height: height)))"
+        return tr("Auto (%@)", StreamQuality.name(height: height))
     }
 }
 
@@ -773,7 +773,7 @@ struct SpeedMenu<Label: View>: View {
 
     var body: some View {
         Menu {
-            Picker("Playback speed", selection: Binding(get: { controller.speed }, set: { controller.setSpeed($0) })) {
+            Picker(tr("Playback speed"), selection: Binding(get: { controller.speed }, set: { controller.setSpeed($0) })) {
                 ForEach(Prefs.playbackSpeeds, id: \.self) { speed in
                     Text(Self.name(speed)).tag(speed)
                 }
@@ -786,7 +786,7 @@ struct SpeedMenu<Label: View>: View {
     }
 
     static func name(_ speed: Double) -> String {
-        speed == 1 ? "Normal" : "\(speed.formatted(.number.precision(.fractionLength(0...2))))×"
+        speed == 1 ? tr("Normal") : "\(speed.formatted(.number.precision(.fractionLength(0...2))))×"
     }
 }
 

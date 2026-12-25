@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -78,10 +79,12 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.HighQuality
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -155,7 +158,7 @@ private const val HOLD_SPEED = 2f
 
 private val Speeds = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
-private fun speedLabel(speed: Float) = if (speed == 1f) "Normal" else "${speed}x".replace(".0x", "x")
+private fun speedLabel(speed: Float) = if (speed == 1f) tr("Normal") else "${speed}x".replace(".0x", "x")
 
 /** Streams go up to 1080p (what YouTube offers in H.264, which every phone decodes in hardware). */
 private const val MAX_STREAM_HEIGHT = 1080
@@ -163,8 +166,8 @@ private const val MAX_STREAM_HEIGHT = 1080
 /** "Auto (720p)" when Auto picked 720p, "Auto" before it knows, or the fixed choice. */
 internal fun qualityLabel(choice: Int?, playing: Int?): String = when {
     choice != null -> "${choice}p"
-    playing != null && playing > 0 -> "Auto (${playing}p)"
-    else -> "Auto"
+    playing != null && playing > 0 -> tr("Auto (%sp)", playing)
+    else -> tr("Auto")
 }
 
 @Composable
@@ -245,6 +248,9 @@ fun rememberPlayerSheetState(): PlayerSheetState {
  * player above the tabs (still playing); tap or drag that up to bring it back, swipe it sideways to
  * close. Swiping up on the video goes full screen; swiping down in full screen leaves it.
  */
+/** The like button's state and what it does: `status` null until YouTube has said, `load` asks it, `set` likes or takes the like back. */
+class LikeControl(val status: dev.stow.android.standalone.LikeStatus?, val load: () -> Unit, val set: (Boolean) -> Unit)
+
 @Composable
 fun PlayerScreen(
     connection: PlayerConnection,
@@ -257,6 +263,8 @@ fun PlayerScreen(
     bottomInset: Dp,
     /** The video's comments: saved ones unless `fresh`, else fetched. */
     loadComments: suspend (dev.stow.android.data.Video, Boolean) -> dev.stow.android.data.CommentsPage,
+    /** The account's like on this video; null when there's no account to like with. */
+    like: LikeControl? = null,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -275,7 +283,10 @@ fun PlayerScreen(
     val uiScope = rememberCoroutineScope()
     val expanded = sheet.isExpanded
     val startedFrame by connection.firstFrame.collectAsStateCompat()
-    val comments = rememberComments(current?.video, ready = current != null && (current.isPlayable || startedFrame == current.id), loadComments)
+    val started = current != null && (current.isPlayable || startedFrame == current.id)
+    val comments = rememberComments(current?.video, ready = started, loadComments)
+    // Whether it's liked is asked once the video plays, so it doesn't hold up its start.
+    LaunchedEffect(current?.id, started, like != null) { if (started) like?.load?.invoke() }
     // Comments are put away with the watch page.
     LaunchedEffect(expanded) { if (!expanded) comments.open = false }
     val configuration = LocalConfiguration.current
@@ -508,13 +519,13 @@ fun PlayerScreen(
                 // The title, channel, buttons, description and comments: under the video, or beside it on a tablet on its side.
                 val about: @Composable () -> Unit = { Column {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
-                Text(current.video.title, style = StowType.title3, color = Stow.colors.text)
+                Text(plain(current.video.title), style = StowType.title3, color = Stow.colors.text)
                 Spacer(Modifier.height(4.dp))
                 // Views, likes and when, once the details are here (until then, what the list knew).
                 Text(if (details != null) WatchText.meta(current.video, details)
                      else listOf(Format.whenText(current),
                             current.durationMs.takeIf { it > 0 }?.let(Format::duration) ?: "",
-                            if (current.video.isMembersOnly) "Members only" else "")
+                            if (current.video.isMembersOnly) tr("Members only") else "")
                          .filter { it.isNotEmpty() }.joinToString(" · "),
                      style = StowType.footnote, color = Stow.colors.secondaryText,
                      modifier = Modifier.animateContentSize(tween(Motion.SHORT)))
@@ -524,7 +535,7 @@ fun PlayerScreen(
                 ChannelAvatar(channel?.avatarUrl ?: LocalChannelAvatars.current[current.video.channelId], 40.dp, name = current.video.channelTitle)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(current.video.channelTitle, style = StowType.headline, fontSize = 16.sp, color = Stow.colors.text, maxLines = 1)
+                    Text(plain(current.video.channelTitle), style = StowType.headline, fontSize = 16.sp, color = Stow.colors.text, maxLines = 1)
                     channel?.let {
                         Text(Format.count(it.recent.size, "recent video"), style = StowType.footnote, color = Stow.colors.secondaryText)
                     }
@@ -532,20 +543,27 @@ fun PlayerScreen(
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(if (current.watched) "Watched" else "Mark Watched", if (current.watched) Icons.Filled.Check else null,
+                like?.let { control ->
+                    val liked = control.status == dev.stow.android.standalone.LikeStatus.LIKED
+                    // YouTube's thumb: the number of likes when it's known, filled in once you've given yours.
+                    PillButton(details?.likeCount?.takeIf { it > 0 }?.let(Format::shortCount) ?: tr("Like"),
+                               if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, onClick = { control.set(!liked) },
+                               iconTint = if (liked) Stow.colors.accent else null, description = if (liked) tr("Liked") else tr("Like"))
+                }
+                PillButton(if (current.watched) tr("Watched") else tr("Mark Watched"), if (current.watched) Icons.Filled.Check else null,
                            onClick = { actions.setWatched(current, !current.watched) })
                 when {
                     current.isPlayable -> {}
-                    current.isDownloading -> PillButton("Downloading ${current.local?.progress ?: 0}%", Icons.Outlined.Download, onClick = {})
-                    else -> PillButton("Download", Icons.Outlined.Download, onClick = { actions.download(current) }, filled = true)
+                    current.isDownloading -> PillButton(tr("Downloading %s%%", current.local?.progress ?: 0), Icons.Outlined.Download, onClick = {})
+                    else -> PillButton(tr("Download"), Icons.Outlined.Download, onClick = { actions.download(current) }, filled = true)
                 }
-                PillButton("Save", Icons.AutoMirrored.Outlined.PlaylistAdd, onClick = { actions.saveToPlaylist(current) })
+                PillButton(tr("Save"), Icons.AutoMirrored.Outlined.PlaylistAdd, onClick = { actions.saveToPlaylist(current) })
                 SharePill(current.video) { connection.positionOf(current.id) }
-                if (streamInfo != null) PillButton(if (listenOnly) "Listening" else qualityLabel(streamHeight, playingQuality),
+                if (streamInfo != null) PillButton(if (listenOnly) tr("Listening") else qualityLabel(streamHeight, playingQuality),
                                                    if (listenOnly) Icons.Outlined.Headphones else Icons.Outlined.HighQuality,
                                                    onClick = { qualityDialog = true })
-                PillButton("Speed", Icons.Outlined.Speed, onClick = { speedDialog = true })
-                if (current.isPlayable) PillButton("Delete", Icons.Outlined.Delete, onClick = { confirmDelete = true })
+                PillButton(tr("Speed"), Icons.Outlined.Speed, onClick = { speedDialog = true })
+                if (current.isPlayable) PillButton(tr("Delete"), Icons.Outlined.Delete, onClick = { confirmDelete = true })
             }
             // The description and chapters come in when they're here, easing what's below down.
             Appear(details != null, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
@@ -576,7 +594,7 @@ fun PlayerScreen(
                     val rest = upNext.drop(queuedNext.size)
                     if (queuedNext.isNotEmpty()) {
                         item(key = "queue") {
-                            SectionHeader("Queue", itemMotion()) {
+                            SectionHeader(tr("Queue"), itemMotion()) {
                                 Text(Format.count(queuedNext.size, "video"), style = StowType.footnote, color = Stow.colors.secondaryText,
                                      modifier = Modifier.padding(end = 8.dp))
                             }
@@ -585,10 +603,10 @@ fun PlayerScreen(
                         items(queuedNext, key = { "n-" + it.id }) { VideoRow(it, queueActions, modifier = itemMotion()) }
                     }
                     if (rest.isNotEmpty()) {
-                        item(key = "up-next") { SectionHeader("Up next", itemMotion()) }
+                        item(key = "up-next") { SectionHeader(tr("Up next"), itemMotion()) }
                         items(rest, key = { "n-" + it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
                     }
-                    if (side && upNext.isEmpty()) item(key = "nothing-next") { Box(itemMotion()) { EmptyState("Nothing up next.") } }
+                    if (side && upNext.isEmpty()) item(key = "nothing-next") { Box(itemMotion()) { EmptyState(tr("Nothing up next.")) } }
                 }
                 // Beside the video with nothing up next, the comments fill that side instead of an empty column.
                 val hasComments = (comments.state as? CommentsState.Loaded)?.page?.threads?.isNotEmpty() == true
@@ -628,14 +646,14 @@ fun PlayerScreen(
                 Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.width((videoInset + videoWidth).px()))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(current.video.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(current.video.channelTitle, fontSize = 12.sp, color = Stow.colors.secondaryText, maxLines = 1)
+                        Text(plain(current.video.title), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(plain(current.video.channelTitle), fontSize = 12.sp, color = Stow.colors.secondaryText, maxLines = 1)
                     }
                     IconButton(onClick = { connection.togglePlay() }) {
-                        SwapIcon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) "Pause" else "Play",
+                        SwapIcon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (playing) tr("Pause") else tr("Play"),
                                  tint = Stow.colors.text, modifier = Modifier.size(24.dp))
                     }
-                    IconButton(onClick = { connection.stop() }) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = Stow.colors.text) }
+                    IconButton(onClick = { connection.stop() }) { Icon(Icons.Filled.Close, contentDescription = tr("Close"), tint = Stow.colors.text) }
                 }
                 Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(2.dp).background(Stow.colors.accent))
             }
@@ -707,7 +725,7 @@ fun PlayerScreen(
                         .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Headphones, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Listening", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(tr("Listening"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             if (p < 0.99f) {
@@ -750,12 +768,12 @@ fun PlayerScreen(
                         StreamState.FAILED -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(shownError.orEmpty(), color = Color.White, fontSize = 13.sp, maxLines = 4, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Spacer(Modifier.height(12.dp))
-                            if (current != null) PillButton("Try again", null, onClick = { connection.retry() })
+                            if (current != null) PillButton(tr("Try again"), null, onClick = { connection.retry() })
                         }
                         StreamState.FETCHING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             androidx.compose.material3.CircularProgressIndicator(Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
                             Spacer(Modifier.height(10.dp))
-                            Text("Getting the video from YouTube…", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                            Text(tr("Getting the video from YouTube…"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
                         }
                         StreamState.READY -> {}
                     }
@@ -764,7 +782,7 @@ fun PlayerScreen(
                 if (fullscreen) LevelPill(levels, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
                 if (resolving != null || streamError != null) {
                     IconButton(onClick = { sheet.collapse() }, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = tr("Minimize"), tint = Color.White)
                     }
                 }
             }
@@ -778,13 +796,13 @@ fun PlayerScreen(
         val currentSpeed = player?.playbackParameters?.speed ?: 1f
         AlertDialog(
             onDismissRequest = { settingsDialog = false },
-            title = { Text("Settings") },
+            title = { Text(tr("Settings")) },
             text = {
                 Column {
-                    SettingsChoice(Icons.Outlined.HighQuality, "Quality", if (listenOnly) "Listening" else qualityLabel(streamHeight, playingQuality)) {
+                    SettingsChoice(Icons.Outlined.HighQuality, tr("Quality"), if (listenOnly) tr("Listening") else qualityLabel(streamHeight, playingQuality)) {
                         settingsDialog = false; qualityDialog = true
                     }
-                    SettingsChoice(Icons.Outlined.Speed, "Playback speed", speedLabel(currentSpeed)) {
+                    SettingsChoice(Icons.Outlined.Speed, tr("Playback speed"), speedLabel(currentSpeed)) {
                         settingsDialog = false; speedDialog = true
                     }
                     if (streamInfo?.listenChoice() != null) {
@@ -793,8 +811,8 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Headphones, contentDescription = null, modifier = Modifier.padding(end = 16.dp))
                             Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("Listen only", fontSize = 15.sp)
-                                Text("Just the sound, no picture. Uses much less data.", fontSize = 12.sp, color = Stow.colors.secondaryText)
+                                Text(tr("Listen only"), fontSize = 15.sp)
+                                Text(tr("Just the sound, no picture. Uses much less data."), fontSize = 12.sp, color = Stow.colors.secondaryText)
                             }
                             StowSwitch(listenOnly, connection::setListenOnly)
                         }
@@ -808,7 +826,7 @@ fun PlayerScreen(
     if (qualityDialog && info != null) {
         AlertDialog(
             onDismissRequest = { qualityDialog = false },
-            title = { Text("Quality") },
+            title = { Text(tr("Quality")) },
             text = {
                 Column {
                     val options: List<Int?> = listOf<Int?>(null) + info.heights.filter { it <= MAX_STREAM_HEIGHT }
@@ -817,8 +835,8 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.width(28.dp)) { if (height == streamHeight && !listenOnly) Icon(Icons.Filled.Check, contentDescription = null) }
                             Column {
-                                Text(if (height == null) "Auto" else "${height}p", fontSize = 15.sp)
-                                if (height == null) Text("By your connection", fontSize = 12.sp, color = Stow.colors.secondaryText)
+                                Text(if (height == null) tr("Auto") else "${height}p", fontSize = 15.sp)
+                                if (height == null) Text(tr("By your connection"), fontSize = 12.sp, color = Stow.colors.secondaryText)
                             }
                         }
                     }
@@ -831,7 +849,7 @@ fun PlayerScreen(
         val currentSpeed = player?.playbackParameters?.speed ?: 1f
         AlertDialog(
             onDismissRequest = { speedDialog = false },
-            title = { Text("Playback speed") },
+            title = { Text(tr("Playback speed")) },
             text = {
                 Column {
                     Speeds.forEach { speed ->
@@ -849,15 +867,15 @@ fun PlayerScreen(
     if (confirmDelete && current != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete from downloads?") },
+            title = { Text(tr("Delete from downloads?")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     connection.stop()
                     actions.delete(current)
-                }) { Text("Delete") }
+                }) { Text(tr("Delete")) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -1025,33 +1043,33 @@ private fun PlayerControls(
                            exit = fadeOut(tween(220, easing = FastOutLinearInEasing)), modifier = Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))) {
                 Row(Modifier.fillMaxWidth().padding(4.dp).align(Alignment.TopStart), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onCollapse) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White) }
+                    IconButton(onClick = onCollapse) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = tr("Minimize"), tint = Color.White) }
                     if (fullscreen && !title.isNullOrEmpty()) {
                         Column(Modifier.weight(1f).padding(start = 4.dp, end = 12.dp)) {
-                            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            Text(plain(title), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                  maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!channel.isNullOrEmpty()) {
                                 Text(channel, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Color.White) }
+                    IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = tr("Settings"), tint = Color.White) }
                 }
                 // Scrubbing: the middle buttons and the time fade away for the frame preview, and come back after.
                 Appear(scrubbing == null, Modifier.align(Alignment.Center),
                        enter = fadeIn(tween(Motion.SHORT)), exit = fadeOut(tween(100))) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-                        RoundControl(Icons.Filled.SkipPrevious, "Previous", 44.dp, enabled = hasPrevious) { onPrevious(); lastTouch = System.currentTimeMillis() }
+                        RoundControl(Icons.Filled.SkipPrevious, tr("Previous"), 44.dp, enabled = hasPrevious) { onPrevious(); lastTouch = System.currentTimeMillis() }
                         RoundControl(when { ended -> Icons.Filled.Replay; playing -> Icons.Filled.Pause; else -> Icons.Filled.PlayArrow },
-                                     when { ended -> "Replay"; playing -> "Pause"; else -> "Play" }, 60.dp) {
+                                     when { ended -> tr("Replay"); playing -> tr("Pause"); else -> tr("Play") }, 60.dp) {
                             if (player.isPlaying) player.pause() else {
                                 if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
                                 player.play()
                             }
                             lastTouch = System.currentTimeMillis()
                         }
-                        RoundControl(Icons.Filled.SkipNext, "Next", 44.dp, enabled = hasNext) { onNext(); lastTouch = System.currentTimeMillis() }
+                        RoundControl(Icons.Filled.SkipNext, tr("Next"), 44.dp, enabled = hasNext) { onNext(); lastTouch = System.currentTimeMillis() }
                     }
                 }
                 Appear(scrubbing == null, Modifier.align(Alignment.BottomStart).fillMaxWidth(),
@@ -1073,16 +1091,16 @@ private fun PlayerControls(
                                     Spacer(Modifier.width(6.dp))
                                     AnimatedContent(chapter.title, transitionSpec = { fadeIn(tween(Motion.SHORT)) togetherWith fadeOut(tween(100)) },
                                                     modifier = Modifier.weight(1f, fill = false), label = "chapter") { title ->
-                                        Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                                        Text(plain(title), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                                              overflow = TextOverflow.Ellipsis)
                                     }
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Chapters", tint = Color.White,
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = tr("Chapters"), tint = Color.White,
                                          modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
                         IconButton(onClick = onFullscreen) {
-                            Icon(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, contentDescription = "Full screen", tint = Color.White)
+                            Icon(if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, contentDescription = tr("Full screen"), tint = Color.White)
                         }
                     }
                 }
@@ -1184,15 +1202,15 @@ private fun DoneOverlay(nextTitle: String?, onReplay: () -> Unit, onNext: () -> 
            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
         Spacer(Modifier.height(6.dp))
-        Text("You're done", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        Text(tr("You're done"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DarkPill("Replay", Icons.Filled.Replay, onReplay)
-            DarkPill("Close", Icons.Filled.Close, onClose)
+            DarkPill(tr("Replay"), Icons.Filled.Replay, onReplay)
+            DarkPill(tr("Close"), Icons.Filled.Close, onClose)
         }
         if (nextTitle != null) {
             Spacer(Modifier.height(10.dp))
-            Text("Next: $nextTitle", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1,
+            Text(tr("Next: %s", nextTitle), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1,
                  overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(onClick = onNext).padding(6.dp))
         }
     }
@@ -1218,7 +1236,7 @@ private fun RoundControl(icon: androidx.compose.ui.graphics.vector.ImageVector, 
             .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
                        enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         // Play, pause and replay change into each other with a quick crossfade.
-        SwapIcon(icon, contentDescription = label, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.3f), modifier = Modifier.size(size * 0.6f))
+        SwapIcon(icon, contentDescription = tr(label), tint = if (enabled) Color.White else Color.White.copy(alpha = 0.3f), modifier = Modifier.size(size * 0.6f))
     }
 }
 

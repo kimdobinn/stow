@@ -1,5 +1,6 @@
 package dev.stow.android.standalone
 
+import dev.stow.android.i18n.tr
 import dev.stow.android.data.Video
 import dev.stow.android.data.YouTubeFeeds
 import kotlinx.coroutines.CancellationException
@@ -15,7 +16,7 @@ import kotlinx.coroutines.flow.update
  * scrolled past its first page carries on from where it got to. [clear] (signed out) drops it all.
  */
 class FeedPages(private val reader: AccountFeedReader) {
-    enum class Feed(val title: String) { HOME("Home"), SUBSCRIPTIONS("Subscriptions") }
+    enum class Feed(val title: String) { HOME(tr("Home")), SUBSCRIPTIONS(tr("Subscriptions")) }
 
     data class State(
         /** The videos past the first pages, in YouTube's order. */

@@ -1,5 +1,6 @@
 package dev.stow.android
 
+import dev.stow.android.i18n.tr
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -39,14 +40,22 @@ class StowApplication : Application(), SingletonImageLoader.Factory {
     /** What keeps the lists current while the app is on screen. */
     private var onScreen: Job? = null
 
+    /** The phone's language changed while the app was running: follow it, unless one is picked. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::repository.isInitialized) dev.stow.android.i18n.Strings.use(repository.prefs.language.value, newConfig.locales[0])
+    }
+
     override fun onCreate() {
         super.onCreate()
+        repository = Repository(this)
+        // Before anything writes text (the notification channels' names are the first).
+        dev.stow.android.i18n.Strings.use(repository.prefs.language.value)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_DOWNLOADS, "Downloads", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL_DOWNLOADS, tr("Downloads"), NotificationManager.IMPORTANCE_LOW))
         // The alarm remote went in 0.9.16.
         getSystemService(NotificationManager::class.java).deleteNotificationChannel("alarm-remote")
         dev.stow.android.account.AccountNotification.createChannel(this)
-        repository = Repository(this)
         repository.start()
         // Thumbnails' loader is built here, off the main thread: building it on Home's first
         // thumbnail (okio's and Coil's set-up) was part of the main thread's long first frame.

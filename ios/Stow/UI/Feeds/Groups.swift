@@ -44,7 +44,7 @@ struct GroupsScreen: View {
                 .listRowBackground(colors.raised)
             } header: {
                 if !groups.isEmpty {
-                    Text("Pick a group on Home to see only its channels, newest first.")
+                    Text(tr("Pick a group on Home to see only its channels, newest first."))
                         .textCase(nil)
                 }
             }
@@ -52,15 +52,15 @@ struct GroupsScreen: View {
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
         .overlay {
-            if groups.isEmpty { EmptyState("No groups yet. Tap + to make one, or use “Add channel to a group” on any video.") }
+            if groups.isEmpty { EmptyState(tr("No groups yet. Tap + to make one, or use “Add channel to a group” on any video.")) }
         }
-        .navigationTitle("Channel groups")
+        .navigationTitle(tr("Channel groups"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if groups.count > 1 { EditButton() }
-            Button("New group", systemImage: "plus") { creating = true }
+            Button(tr("New group"), systemImage: "plus") { creating = true }
         }
-        .nameAlert("New group", isPresented: $creating, confirm: "Create") { name in
+        .nameAlert(tr("New group"), isPresented: $creating, confirm: tr("Create")) { name in
             let group = shell.groupActions.create(name)
             shell.open(.group(group.id))
         }
@@ -81,10 +81,10 @@ struct GroupScreen: View {
         if let group = repository.groups.first(where: { $0.id == groupId }) {
             content(group)
         } else {
-            EmptyState("This group was deleted.")
+            EmptyState(tr("This group was deleted."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(colors.groupedBackground)
-                .navigationTitle("Group")
+                .navigationTitle(tr("Group"))
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -107,25 +107,25 @@ struct GroupScreen: View {
                                 .foregroundStyle(colors.destructive)
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Remove \(channel.title)")
+                        .accessibilityLabel(tr("Remove %@", channel.title))
                     }
                     .swipeActions {
-                        Button("Remove", role: .destructive) { actions.set(group.id, channel: channel, included: false) }
+                        Button(tr("Remove"), role: .destructive) { actions.set(group.id, channel: channel, included: false) }
                     }
                 }
                 Button {
                     adding = true
                 } label: {
-                    Label("Add channels", systemImage: "plus")
+                    Label(tr("Add channels"), systemImage: "plus")
                 }
             } header: {
-                Text("Channels")
+                Text(tr("Channels"))
             } footer: {
-                Text("Any video's ⋯ menu can add its channel too. Channels you don't follow yet get followed.")
+                Text(tr("Any video's ⋯ menu can add its channel too. Channels you don't follow yet get followed."))
             }
             .listRowBackground(colors.raised)
             Section {
-                Button("Delete group", role: .destructive) { deleting = true }
+                Button(tr("Delete group"), role: .destructive) { deleting = true }
                     .foregroundStyle(colors.destructive)
             }
             .listRowBackground(colors.raised)
@@ -137,19 +137,19 @@ struct GroupScreen: View {
         .navigationTitle(group.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button("Rename") { renaming = true }
+            Button(tr("Rename")) { renaming = true }
         }
-        .nameAlert("Rename group", isPresented: $renaming, initial: group.name) { actions.rename(group.id, to: $0) }
+        .nameAlert(tr("Rename group"), isPresented: $renaming, initial: group.name) { actions.rename(group.id, to: $0) }
         .sheet(isPresented: $adding) {
             AddChannelsSheet(groupId: group.id).sheetTheme(repository)
         }
-        .confirmationDialog("Delete “\(group.name)”?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
+        .confirmationDialog(tr("Delete “%@”?", group.name), isPresented: $deleting, titleVisibility: .visible) {
+            Button(tr("Delete"), role: .destructive) {
                 actions.delete(group.id)
                 shell.back()
             }
         } message: {
-            Text("The channels stay; only the group goes.")
+            Text(tr("The channels stay; only the group goes."))
         }
     }
 }
@@ -171,7 +171,7 @@ private struct AddChannelsSheet: View {
                 let isIn = included.contains(channel.id)
                 Button {
                     if shell.groupActions.set(groupId, channel: GroupChannel(id: channel.id, title: channel.title), included: !isIn) {
-                        shell.notify("Following \(channel.title) too")
+                        shell.notify(tr("Following %@ too", channel.title))
                     }
                 } label: {
                     HStack(spacing: 12) {
@@ -190,13 +190,13 @@ private struct AddChannelsSheet: View {
             .background(colors.groupedBackground)
             .overlay {
                 if known.isEmpty {
-                    EmptyState("No channels yet: follow some, or sign in to YouTube for your feeds.")
+                    EmptyState(tr("No channels yet: follow some, or sign in to YouTube for your feeds."))
                 }
             }
-            .navigationTitle("Add to \(group?.name ?? "group")")
+            .navigationTitle(tr("Add to %@", group?.name ?? tr("group")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } }
             }
         }
     }
@@ -220,8 +220,8 @@ struct GroupPickerSheet: View {
                         let isIn = group.channelIds.contains(channel.id)
                         Button {
                             let followed = actions.set(group.id, channel: channel, included: !isIn)
-                            shell.notify(isIn ? "Removed from \(group.name)"
-                                         : followed ? "Added to \(group.name). Following \(channel.title) too" : "Added to \(group.name)")
+                            shell.notify(isIn ? tr("Removed from %@", group.name)
+                                         : followed ? tr("Added to %@. Following %@ too", group.name, channel.title) : tr("Added to %@", group.name))
                         } label: {
                             HStack {
                                 Image(systemName: isIn ? "checkmark.circle.fill" : "circle")
@@ -239,25 +239,25 @@ struct GroupPickerSheet: View {
                     Button {
                         creating = true
                     } label: {
-                        Label("New group", systemImage: "plus")
+                        Label(tr("New group"), systemImage: "plus")
                     }
                 } footer: {
-                    Text("Home can show just a group's channels. Stow follows any channel it doesn't follow yet.")
+                    Text(tr("Home can show just a group's channels. Stow follows any channel it doesn't follow yet."))
                 }
                 .listRowBackground(colors.raised)
             }
             .scrollContentBackground(.hidden)
             .background(colors.groupedBackground)
-            .navigationTitle("Add \(channel.title) to…")
+            .navigationTitle(tr("Add %@ to…", channel.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } }
             }
-            .nameAlert("New group", isPresented: $creating, confirm: "Create") { name in
+            .nameAlert(tr("New group"), isPresented: $creating, confirm: tr("Create")) { name in
                 let followedBefore = repository.followedIds.contains(channel.id)
                 actions.create(name, with: channel)
                 // Otherwise create's own toast says it's followed too.
-                if followedBefore { shell.notify("Added to \(name)") }
+                if followedBefore { shell.notify(tr("Added to %@", name)) }
             }
         }
         .presentationDetents([.medium, .large])

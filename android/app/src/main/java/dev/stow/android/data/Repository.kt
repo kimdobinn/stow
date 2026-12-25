@@ -1,5 +1,6 @@
 package dev.stow.android.data
 
+import dev.stow.android.i18n.tr
 import android.content.Context
 import android.util.Log
 import dev.stow.android.sync.Downloads
@@ -292,16 +293,68 @@ class Repository(private val context: Context) {
         }
     }
 
+    // Likes
+
+    private val _likes = MutableStateFlow<Map<String, dev.stow.android.standalone.LikeStatus>>(emptyMap())
+    /** What's known of the account's likes: asked of YouTube once per video while the app runs, then kept as you change them. */
+    val likes: StateFlow<Map<String, dev.stow.android.standalone.LikeStatus>> = _likes.asStateFlow()
+    private val likePages = java.util.concurrent.ConcurrentHashMap<String, dev.stow.android.standalone.VideoLikes.Page>()
+    private val likesAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val likesChanging = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Finds out whether the account likes the video (the watch page asks as it opens). Nothing happens when signed out. */
+    fun loadLike(videoId: String) {
+        if (demo || !likesAsked.add(videoId)) return
+        scope.launch {
+            val page = try {
+                standalone.like(videoId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (page == null) {
+                // Asked again the next time the video is opened.
+                likesAsked.remove(videoId)
+            } else {
+                likePages[videoId] = page
+                // A like you changed meanwhile is newer than this answer.
+                if (videoId !in likesChanging) _likes.value = _likes.value + (videoId to page.status)
+            }
+        }
+    }
+
+    /** Likes the video on YouTube, or takes the like back. It shows at once, and goes back if YouTube didn't take it. */
+    fun setLiked(videoId: String, liked: Boolean) {
+        if (!likesChanging.add(videoId)) return
+        val before = _likes.value[videoId]
+        _likes.value = _likes.value + (videoId to if (liked) dev.stow.android.standalone.LikeStatus.LIKED else dev.stow.android.standalone.LikeStatus.NONE)
+        scope.launch {
+            try {
+                // Demo mode has no account: the button works, nothing is sent.
+                if (!demo) standalone.setLiked(videoId, liked, likePages[videoId])
+                _messages.tryEmit(if (liked) tr("Added to Liked videos") else tr("Removed from Liked videos"))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _likes.value = if (before != null) _likes.value + (videoId to before) else _likes.value - videoId
+                _messages.tryEmit(if (e is dev.stow.android.standalone.SignedOutByYouTube) tr("YouTube signed you out.") else tr("Couldn't change the like. Try again."))
+            } finally {
+                likesChanging.remove(videoId)
+            }
+        }
+    }
+
     // Channels
 
     /** Follows a channel from its page or a video's menu. */
     fun follow(id: String, title: String, avatarUrl: String? = null, handle: String? = null) {
         if (id.isEmpty()) return
-        if (standalone.follow(ChannelInfo(id, title, handle, avatarUrl))) _messages.tryEmit("Following $title")
+        if (standalone.follow(ChannelInfo(id, title, handle, avatarUrl))) _messages.tryEmit(tr("Following %s", title))
     }
 
     fun unfollow(id: String) {
-        standalone.unfollow(id)?.let { _messages.tryEmit("Removed $it") }
+        standalone.unfollow(id)?.let { _messages.tryEmit(tr("Removed %s", it)) }
     }
 
     fun item(id: String): VideoItem? = items.value[id]
@@ -504,7 +557,7 @@ class Repository(private val context: Context) {
 
     /** A channel put in a group that isn't followed gets followed. */
     private fun editGroups(change: (List<ChannelGroup>) -> List<ChannelGroup>) {
-        standalone.editGroupsLocally(change).forEach { _messages.tryEmit("Following ${it.title} too") }
+        standalone.editGroupsLocally(change).forEach { _messages.tryEmit(tr("Following %s too", it.title)) }
     }
 
     fun createGroup(name: String, with: GroupChannel? = null): ChannelGroup {

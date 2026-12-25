@@ -15,7 +15,7 @@ struct HistoryScreen: View {
         let actions = shell.historyActions(history)
         List {
             if history.isEmpty {
-                EmptyState("No history yet.").plainListRow()
+                EmptyState(tr("No history yet.")).plainListRow()
             }
             ForEach(days) { day in
                 SectionHeader(day.title).plainListRow()
@@ -23,7 +23,7 @@ struct HistoryScreen: View {
                     VideoRow(item: item, actions: actions)
                         .plainListRow()
                         .swipeActions {
-                            Button("Remove", systemImage: "xmark.circle", role: .destructive) { actions.removeFromHistory?(item) }
+                            Button(tr("Remove"), systemImage: "xmark.circle", role: .destructive) { actions.removeFromHistory?(item) }
                         }
                 }
             }
@@ -35,23 +35,23 @@ struct HistoryScreen: View {
         .background(colors.background)
         .environment(\.defaultMinListRowHeight, 0)
         .prefetchesStreams()
-        .navigationTitle("History")
+        .navigationTitle(tr("History"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !history.isEmpty {
-                Menu("More", systemImage: "ellipsis") {
-                    Button("Clear all history", systemImage: "trash", role: .destructive) { confirmClear = true }
+                Menu(tr("More"), systemImage: "ellipsis") {
+                    Button(tr("Clear all history"), systemImage: "trash", role: .destructive) { confirmClear = true }
                 }
                 .tint(colors.text)
             }
         }
-        .confirmationDialog("Clear all history?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear all history", role: .destructive) {
+        .confirmationDialog(tr("Clear all history?"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(tr("Clear all history"), role: .destructive) {
                 withAnimation(Motion.standard) { repository.clearHistory() }
-                shell.notify("History cleared")
+                shell.notify(tr("History cleared"))
             }
         } message: {
-            Text("Stow forgets what you watched on this phone. Downloads and where you left off stay.")
+            Text(tr("Stow forgets what you watched on this phone. Downloads and where you left off stay."))
         }
     }
 }
@@ -68,7 +68,7 @@ enum HistoryDays {
     /// `entries` in their order, split by the day they were watched; `items` are the videos as
     /// listed (entries not among them, Shorts say, are left out).
     static func group(_ entries: [HistoryEntry], items: [VideoItem], now: Date = .now,
-                      calendar: Calendar = .current, locale: Locale = .current) -> [Day] {
+                      calendar: Calendar = .current, locale: Locale = AppLanguage.shared.locale) -> [Day] {
         let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var days: [Day] = []
         for entry in entries {
@@ -84,10 +84,10 @@ enum HistoryDays {
     }
 
     /// "Today", "Yesterday", "Monday" (earlier this week), "Nov 3" (this year), "Nov 3, 2025".
-    static func title(_ day: Date, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+    static func title(_ day: Date, now: Date = .now, calendar: Calendar = .current, locale: Locale = AppLanguage.shared.locale) -> String {
+        if calendar.isDate(day, inSameDayAs: now) { return tr("Today") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) {
-            return "Yesterday"
+            return tr("Yesterday")
         }
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         if day < now, calendar.isDate(day, equalTo: now, toGranularity: .weekOfYear) {
@@ -105,7 +105,7 @@ extension Shell {
         var actions = self.actions.playing { [weak self] in self?.play(history, start: $0) }
         actions.removeFromHistory = { [weak self] item in
             withAnimation(Motion.standard) { self?.repository.removeFromHistory(item.id) }
-            self?.notify("Removed from history")
+            self?.notify(tr("Removed from history"))
         }
         return actions
     }

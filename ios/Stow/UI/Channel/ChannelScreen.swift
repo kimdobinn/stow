@@ -30,8 +30,8 @@ struct ChannelScreen: View {
 
         var label: String {
             switch self {
-            case .videos: "Videos"
-            case .live: "Live"
+            case .videos: tr("Videos")
+            case .live: tr("Live")
             }
         }
     }
@@ -48,12 +48,12 @@ struct ChannelScreen: View {
                 // Nothing to show until YouTube answers.
                 VStack {
                     if loading {
-                        LoadingRow(text: "Getting the latest videos from YouTube…")
+                        LoadingRow(text: tr("Getting the latest videos from YouTube…"))
                         ForEach(0..<4, id: \.self) { _ in PlaceholderVideo() }
                     } else if let loadError {
-                        LoadErrorView(title: "Couldn't get this channel's videos from YouTube.", message: loadError) { attempt += 1 }
+                        LoadErrorView(title: tr("Couldn't get this channel's videos from YouTube."), message: loadError) { attempt += 1 }
                     } else {
-                        EmptyState("No videos from this channel.")
+                        EmptyState(tr("No videos from this channel."))
                     }
                     Spacer()
                 }
@@ -65,7 +65,7 @@ struct ChannelScreen: View {
             }
         }
         .background(colors.background)
-        .navigationTitle(title.isEmpty ? "Channel" : title)
+        .navigationTitle(title.isEmpty ? tr("Channel") : title)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: current, initial: true) { _, name in if !name.isEmpty { knownTitle = name } }
         .onChange(of: channel?.avatarURL ?? repository.avatars[channelId], initial: true) { _, url in if let url { knownAvatar = url } }
@@ -85,19 +85,19 @@ struct ChannelScreen: View {
                         Chip(label: option.label, selected: tab == option) { tab = option }
                     }
                     Divider().frame(height: 20).padding(.horizontal, 4)
-                    Chip(label: "Latest", selected: !oldestFirst) { oldestFirst = false }
-                    Chip(label: "Oldest", selected: oldestFirst) { oldestFirst = true }
+                    Chip(label: tr("Latest"), selected: !oldestFirst) { oldestFirst = false }
+                    Chip(label: tr("Oldest"), selected: oldestFirst) { oldestFirst = true }
                 }
                 if loading {
-                    LoadingRow(text: "Getting the latest videos from YouTube…")
+                    LoadingRow(text: tr("Getting the latest videos from YouTube…"))
                     if shown.isEmpty {
                         ForEach(0..<4, id: \.self) { _ in PlaceholderVideo() }
                     }
                 } else if let loadError {
-                    LoadErrorView(title: "Couldn't get this channel's videos from YouTube.", message: loadError) { attempt += 1 }
+                    LoadErrorView(title: tr("Couldn't get this channel's videos from YouTube."), message: loadError) { attempt += 1 }
                 }
                 if shown.isEmpty && !loading {
-                    EmptyState(tab == .live ? "No past live streams." : "No recent videos.")
+                    EmptyState(tab == .live ? tr("No past live streams.") : tr("No recent videos."))
                 }
                 ForEach(shown) { VideoRow(item: $0, actions: actions, showChannel: false) }
             }
@@ -126,7 +126,7 @@ struct ChannelScreen: View {
                     .lineLimit(2)
                 HStack(spacing: 8) {
                     followButton(title: title, avatar: avatar)
-                    PillButton(label: groupNames.isEmpty ? "Add to group" : groupNames.joined(separator: ", "),
+                    PillButton(label: groupNames.isEmpty ? tr("Add to group") : groupNames.joined(separator: ", "),
                                systemImage: groupNames.isEmpty ? "plus" : "checkmark") {
                         shell.grouping = GroupChannel(id: channelId, title: title)
                     }
@@ -142,11 +142,11 @@ struct ChannelScreen: View {
     @ViewBuilder private func followButton(title: String, avatar: String?) -> some View {
         if repository.followedIds.contains(channelId) {
             Menu {
-                Button("Remove channel", systemImage: "minus.circle", role: .destructive) { shell.unfollow(channelId) }
+                Button(tr("Remove channel"), systemImage: "minus.circle", role: .destructive) { shell.unfollow(channelId) }
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark")
-                    Text("Following").lineLimit(1)
+                    Text(tr("Following")).lineLimit(1)
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(colors.text)
@@ -155,7 +155,7 @@ struct ChannelScreen: View {
                 .background(colors.chip, in: Capsule())
             }
         } else {
-            PillButton(label: "Follow", systemImage: "plus", filled: true) {
+            PillButton(label: tr("Follow"), systemImage: "plus", filled: true) {
                 shell.follow(channelId, title: title, avatarURL: avatar)
             }
         }

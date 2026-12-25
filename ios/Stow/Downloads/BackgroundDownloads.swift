@@ -48,8 +48,8 @@ final class BackgroundDownloads {
         log.info("Background time ran out with \(downloads.queuedIds.count) downloads waiting")
         let count = downloads.queuedIds.count
         let content = UNMutableNotificationContent()
-        content.title = "Downloads paused"
-        content.body = count == 1 ? "Open Stow to finish the download." : "Open Stow to finish \(count) downloads."
+        content.title = tr("Downloads paused")
+        content.body = count == 1 ? tr("Open Stow to finish the download.") : tr("Open Stow to finish %@ downloads.", count)
         content.interruptionLevel = .passive
         let request = UNNotificationRequest(identifier: Self.pausedNotification, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)

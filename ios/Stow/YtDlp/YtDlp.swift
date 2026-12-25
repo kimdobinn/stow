@@ -69,7 +69,7 @@ nonisolated struct YtDlpFlatListing: Sendable, Equatable {
     static func parse(_ data: Data) throws -> YtDlpFlatListing {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let info = object["info"], !(info is NSNull) else {
-            throw YtDlpError.failed("unexpected answer from yt-dlp")
+            throw YtDlpError.failed(tr("Unexpected answer from yt-dlp"))
         }
         return YtDlpFlatListing(json: try JSONSerialization.data(withJSONObject: info),
                                 cookiesRejected: object["cookiesRejected"] as? Bool ?? false)
@@ -194,10 +194,10 @@ nonisolated enum YtDlpError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable(let message): "yt-dlp isn't available: \(message)"
+        case .unavailable(let message): tr("yt-dlp isn't available: %@", message)
         case .failed(let message): message
-        case .noPlayableFormat: "This video can't be played on iPhone"
-        case .mergeFailed(let message): "Couldn't save the video: \(message)"
+        case .noPlayableFormat: tr("This video can't be played on iPhone")
+        case .mergeFailed(let message): tr("Couldn't save the video: %@", message)
         }
     }
 }

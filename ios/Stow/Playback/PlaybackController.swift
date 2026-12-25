@@ -384,7 +384,7 @@ final class PlaybackController {
         setDetails(knownDetails(id))
         guard let item = repository.item(id) else {
             clearItem()
-            error = "This video isn't on the phone any more."
+            error = tr("This video isn't on the phone any more.")
             return
         }
         duration = Double(item.durationMs) / 1000
@@ -449,7 +449,7 @@ final class PlaybackController {
                 guard !Task.isCancelled, currentId == id, !(error is CancellationError) else { return }
                 isResolving = false
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                self.error = "Couldn't stream this video. \(message)".trimmingCharacters(in: .whitespaces)
+                self.error = tr("Couldn't stream this video. %@", message).trimmingCharacters(in: .whitespaces)
                 log.warning("Stream \(id, privacy: .public) failed: \(message, privacy: .public)")
             }
         }
@@ -692,7 +692,7 @@ final class PlaybackController {
 
     private func failed(_ error: Error?) {
         guard let currentId, let item = repository.item(currentId) else { return }
-        let message = error?.localizedDescription ?? "Unknown error"
+        let message = error?.localizedDescription ?? tr("Unknown error")
         log.warning("Playback of \(currentId, privacy: .public) failed: \(message, privacy: .public)")
         // YouTube's stream URLs stop working after a few hours: look it up again where it stopped
         // (not from the cache, whose copy is the one that stopped).
@@ -703,7 +703,7 @@ final class PlaybackController {
         }
         if isStreaming { repository.streams.forget(currentId) }
         clearItem()
-        self.error = isStreaming ? "Couldn't stream this video. \(message)" : "Couldn't play this video. \(message)"
+        self.error = isStreaming ? tr("Couldn't stream this video. %@", message) : tr("Couldn't play this video. %@", message)
     }
 
     // MARK: - Every 2 seconds: position, time watched, watched at 90%

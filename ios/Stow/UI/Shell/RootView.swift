@@ -14,6 +14,10 @@ struct RootView: View {
         }
         .onChange(of: repository.prefs.calm) { WindowStyle.crossfade() }
         .onChange(of: repository.prefs.grayscale) { WindowStyle.crossfade() }
+        // Settings › Language: every text follows at once (each view that called `tr` is drawn again).
+        .onChange(of: repository.prefs.language) { _, language in AppLanguage.shared.apply(language) }
+        // Dates and numbers SwiftUI formats itself.
+        .environment(\.locale, AppLanguage.shared.locale)
     }
 }
 
@@ -30,7 +34,7 @@ struct MainView: View {
             }
             .miniPlayerInset()
             .toastHost()
-            .tabItem { Label("Home", systemImage: "house") }
+            .tabItem { Label(tr("Home"), systemImage: "house") }
             .tag(AppTab.home)
 
             NavigationStack(path: $shell.subscriptionsPath) {
@@ -38,7 +42,7 @@ struct MainView: View {
             }
             .miniPlayerInset()
             .toastHost()
-            .tabItem { Label("Subscriptions", systemImage: "play.square.stack") }
+            .tabItem { Label(tr("Subscriptions"), systemImage: "play.square.stack") }
             .tag(AppTab.subscriptions)
 
             NavigationStack(path: $shell.downloadsPath) {
@@ -46,7 +50,7 @@ struct MainView: View {
             }
             .miniPlayerInset()
             .toastHost()
-            .tabItem { Label("Downloads", systemImage: "arrow.down.circle") }
+            .tabItem { Label(tr("Downloads"), systemImage: "arrow.down.circle") }
             .tag(AppTab.downloads)
 
             NavigationStack(path: $shell.youPath) {
@@ -54,7 +58,7 @@ struct MainView: View {
             }
             .miniPlayerInset()
             .toastHost()
-            .tabItem { Label("You", systemImage: "person.crop.circle") }
+            .tabItem { Label(tr("You"), systemImage: "person.crop.circle") }
             .tag(AppTab.you)
         }
         .sheet(item: $shell.grouping) { channel in
@@ -75,7 +79,7 @@ struct MainView: View {
         .modifier(CookiesImporter())
         // The watch page and mini player (UI/Player), over the tabs so the sheets above still show.
         .playerHost()
-        .nameAlert("New group", isPresented: $shell.namingNewGroup, confirm: "Create") { name in
+        .nameAlert(tr("New group"), isPresented: $shell.namingNewGroup, confirm: tr("Create")) { name in
             let group = shell.groupActions.create(name)
             shell.open(.group(group.id))
         }
@@ -99,7 +103,8 @@ struct RouteView: View {
         case .videoSize: VideoSizeScreen()
         case .report: ReportScreen()
         case .ytdlp: YtDlpDebugView()
-        case .account: AccountScreen()
+        case .account: SettingsScreen(tab: .account)
+        case .settingsTab(let tab): SettingsScreen(tab: tab)
         case .channelsManage: ManageChannelsScreen()
         case .importChannels: ImportChannelsScreen()
         }
@@ -167,9 +172,9 @@ struct TabToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("Search", systemImage: "magnifyingglass") { if let search { search() } else { shell.open(.search) } }
+            Button(tr("Search"), systemImage: "magnifyingglass") { if let search { search() } else { shell.open(.search) } }
                 .tint(colors.text)
-            Button("Settings", systemImage: "gearshape") { shell.open(.settings) }
+            Button(tr("Settings"), systemImage: "gearshape") { shell.open(.settings) }
                 .tint(colors.text)
         }
     }
@@ -199,7 +204,7 @@ private struct DownloadSizeSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Download \(Format.duration(ms: item.durationMs)) video?")
+            Text(tr("Download %@ video?", Format.duration(ms: item.durationMs)))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(colors.text)
             Text(item.video.title)
@@ -209,7 +214,7 @@ private struct DownloadSizeSheet: View {
             HStack(spacing: 8) {
                 if checking {
                     ProgressView().controlSize(.small)
-                    Text("Checking the size…")
+                    Text(tr("Checking the size…"))
                 } else {
                     Text(sizeText)
                 }
@@ -221,15 +226,15 @@ private struct DownloadSizeSheet: View {
                 Button {
                     dismiss()
                 } label: {
-                    Text("Cancel").frame(maxWidth: .infinity)
+                    Text(tr("Cancel")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 Button {
                     dismiss()
                     repository.download(item)
-                    shell.notify("Downloading")
+                    shell.notify(tr("Downloading"))
                 } label: {
-                    Text("Download").fontWeight(.semibold).frame(maxWidth: .infinity)
+                    Text(tr("Download")).fontWeight(.semibold).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -249,8 +254,8 @@ private struct DownloadSizeSheet: View {
 
     /// yt-dlp's figure; the repository falls back to an estimate from the length.
     private var sizeText: String {
-        let quality = "up to \(repository.prefs.downloadQuality.label)"
-        guard let size else { return "Size unknown (\(quality))" }
-        return "Size: \(Format.bytes(size)) (\(quality))"
+        let quality = tr("up to %@", repository.prefs.downloadQuality.label)
+        guard let size else { return tr("Size unknown (%@)", quality) }
+        return tr("Size: %@ (%@)", Format.bytes(size), quality)
     }
 }

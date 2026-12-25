@@ -17,7 +17,7 @@ public struct CookieVaultError: Error, Equatable, LocalizedError {
         self.status = status
     }
 
-    public var errorDescription: String? { "Couldn't keep the sign-in on this phone (Keychain error \(status))." }
+    public var errorDescription: String? { tr("Couldn't keep the sign-in on this phone (Keychain error %@).", status) }
 }
 
 /// One generic-password Keychain item, readable after the first unlock (background refreshes

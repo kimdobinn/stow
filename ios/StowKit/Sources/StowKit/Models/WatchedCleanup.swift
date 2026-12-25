@@ -6,10 +6,10 @@ public enum WatchedCleanup: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .never: "Never"
-        case .day: "1 day"
-        case .week: "1 week"
-        case .month: "1 month"
+        case .never: tr("Never")
+        case .day: tr("1 day")
+        case .week: tr("1 week")
+        case .month: tr("1 month")
         }
     }
 

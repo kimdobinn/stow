@@ -3,10 +3,21 @@ import Foundation
 /// Text the Android app shows for counts, lengths and sizes, so both phones read the same.
 public enum Format {
     /// 950, 1.2K, 34K, 1.5M: YouTube's short counts.
-    public static func shortCount(_ n: Int) -> String {
+    /// In Korean, as YouTube writes them there: 950, 1.2천, 3.4만, 150만, 1.5억, 91억.
+    public static func shortCount(_ n: Int, korean: Bool = AppLanguage.shared.isKorean) -> String {
         func trimmed(_ value: Double) -> String {
             let rounded = (value * 10).rounded(.down) / 10
             return rounded == rounded.rounded(.down) ? String(Int(rounded)) : String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+        }
+        if korean {
+            switch n {
+            case ..<1_000: return "\(n)"
+            case ..<10_000: return trimmed(Double(n) / 1_000) + "천"
+            case ..<100_000: return trimmed(Double(n) / 10_000) + "만"
+            case ..<100_000_000: return "\(n / 10_000)만"
+            case ..<1_000_000_000: return trimmed(Double(n) / 100_000_000) + "억"
+            default: return "\(n / 100_000_000)억"
+            }
         }
         switch n {
         case ..<1_000: return "\(n)"
@@ -20,14 +31,21 @@ public enum Format {
         }
     }
 
-    /// "1 video", "3 videos".
-    public static func count(_ n: Int, _ noun: String) -> String { "\(n) \(n == 1 ? noun : noun + "s")" }
+    /// "1 video", "3 videos"; in Korean "동영상 3개". `noun` is the English one: `Korean.text`
+    /// has its Korean.
+    public static func count(_ n: Int, _ noun: String, korean: Bool = AppLanguage.shared.isKorean) -> String {
+        korean ? "\(Korean.text[noun] ?? noun) \(n)개" : "\(n) \(n == 1 ? noun : noun + "s")"
+    }
 
-    /// "1 h 5 min", "42 min", "<1 min", "0 min".
-    public static func minutes(seconds: Int) -> String {
-        if (1...59).contains(seconds) { return "<1 min" }
+    /// The nouns `count` is called with (each needs its Korean).
+    public static let countedNouns = ["video", "recent video", "channel", "subscription", "group"]
+
+    /// "1 h 5 min", "42 min", "<1 min", "0 min"; in Korean "1시간 5분", "42분", "1분 미만".
+    public static func minutes(seconds: Int, korean: Bool = AppLanguage.shared.isKorean) -> String {
+        if (1...59).contains(seconds) { return Localized.text("<1 min", korean: korean) }
         let minutes = seconds / 60
-        return minutes >= 60 ? "\(minutes / 60) h \(minutes % 60) min" : "\(minutes) min"
+        return minutes >= 60 ? Localized.text("%@ h %@ min", korean: korean, [minutes / 60, minutes % 60])
+                             : Localized.text("%@ min", korean: korean, [minutes])
     }
 
     /// "1:02:03", "4:05".

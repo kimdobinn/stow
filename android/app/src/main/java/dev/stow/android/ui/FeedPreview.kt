@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -94,9 +95,9 @@ object FeedPreviewRules {
         val count = visible(size, widthDp, heightDp)
         val low = count.toInt().coerceAtLeast(1)
         return when {
-            count < 1.25f -> "About 1 video a screen"
-            count - low < 0.25f -> "About $low videos a screen"
-            else -> "$low to ${low + 1} videos a screen"
+            count < 1.25f -> tr("About 1 video a screen")
+            count - low < 0.25f -> tr("About %s videos a screen", low)
+            else -> tr("%s to %s videos a screen", low, low + 1)
         }
     }
 }
@@ -116,7 +117,7 @@ fun FeedPreview(size: VideoSize, thumbnails: List<String?>, modifier: Modifier =
     val colors = Stow.colors
     val frame = RoundedCornerShape(18.dp)
     Box(modifier.size((width * s).dp, (height * s).dp).clip(frame).background(colors.background).border(1.5.dp, colors.divider, frame)
-            .clearAndSetSemantics { contentDescription = "Preview: ${FeedPreviewRules.summary(size, width, height)}" }) {
+            .clearAndSetSemantics { contentDescription = tr("Preview: %s", FeedPreviewRules.summary(size, width, height)) }) {
         Column(Modifier.fillMaxSize()) {
             // The title with its two buttons, then the chips: FeedPreviewRules.TOP_DP in all.
             Row(Modifier.fillMaxWidth().padding(start = (16 * s).dp, end = (12 * s).dp, top = (38 * s).dp, bottom = (4 * s).dp),

@@ -20,11 +20,11 @@ struct UpdateBanner: View {
                             .font(.title3)
                             .foregroundStyle(colors.accent)
                             .accessibilityHidden(true)
-                        Text("Stow \(update.version) is out")
+                        Text(tr("Stow %@ is out", update.version))
                             .foregroundStyle(colors.text)
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        Text("See what's new")
+                        Text(tr("See what's new"))
                             .fontWeight(.semibold)
                             .foregroundStyle(colors.accent)
                             .lineLimit(1)
@@ -42,7 +42,7 @@ struct UpdateBanner: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Hide")
+                .accessibilityLabel(tr("Hide"))
             }
             .font(.subheadline)
             .padding(.leading, 12)
@@ -72,7 +72,7 @@ struct UpdateSheet: View {
             HStack(spacing: 14) {
                 StowMark(size: 52)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Stow \(update.version)")
+                    Text(tr("Stow %@", update.version))
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(colors.text)
                     Text(subtitle)
@@ -82,7 +82,7 @@ struct UpdateSheet: View {
             }
             .padding(.bottom, 18)
 
-            Text("What's new")
+            Text(tr("What's new"))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(colors.secondaryText)
                 .padding(.bottom, 6)
@@ -106,7 +106,7 @@ struct UpdateSheet: View {
                     updates.dismissBanner()
                     dismiss()
                 } label: {
-                    Text("Not now").frame(maxWidth: .infinity)
+                    Text(tr("Not now")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 Button {
@@ -131,15 +131,15 @@ struct UpdateSheet: View {
 
     /// "You have 0.1.0 · released 2 days ago".
     private var subtitle: String {
-        var parts = ["You have \(updates.currentVersion)"]
+        var parts = [tr("You have %@", updates.currentVersion)]
         if let date = update.publishedAt {
             let seconds = Date.now.timeIntervalSince(date)
             if seconds >= 0, seconds < 7 * 86_400 {
                 // "2 hours ago", "yesterday"
                 let ago = Format.ago(date)
-                parts.append("released " + ago.prefix(1).lowercased() + ago.dropFirst())
+                parts.append(tr("released %@", ago.prefix(1).lowercased() + ago.dropFirst()))
             } else {
-                parts.append("released " + date.formatted(.dateTime.month(.abbreviated).day()))
+                parts.append(tr("released %@", date.formatted(.dateTime.month(.abbreviated).day().locale(AppLanguage.shared.locale))))
             }
         }
         return parts.joined(separator: " · ")
@@ -147,7 +147,7 @@ struct UpdateSheet: View {
 
     /// GitHub's Markdown: inline styles and links, lines as written, list items as bullets.
     private var notes: AttributedString {
-        var text = update.notes.isEmpty ? "No notes for this version." : update.notes
+        var text = update.notes.isEmpty ? tr("No notes for this version.") : update.notes
         // Markdown's "- item" lines as bullets.
         text = text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
             line.hasPrefix("- ") || line.hasPrefix("* ") ? "• " + line.dropFirst(2) : String(line)
@@ -158,18 +158,18 @@ struct UpdateSheet: View {
 
     private func buttonTitle(_ installer: Updates.Installer) -> String {
         switch installer {
-        case .sideStore: "Update in SideStore"
-        case .altStore: "Update in AltStore"
-        case .browser: "Open on GitHub"
+        case .sideStore: tr("Update in SideStore")
+        case .altStore: tr("Update in AltStore")
+        case .browser: tr("Open on GitHub")
         }
     }
 
     private func hint(_ installer: Updates.Installer) -> String {
         switch installer {
-        case .sideStore: "SideStore asks before it installs. It can also update Stow from its own Updates list."
-        case .altStore: "AltStore asks before it installs. It can also update Stow from its own Updates list."
-        case .browser where update.ipaURL == nil: "This release has no app file, so this opens it on GitHub."
-        case .browser: "SideStore isn't on this phone, so this opens the release on GitHub."
+        case .sideStore: tr("SideStore asks before it installs. It can also update Stow from its own Updates list.")
+        case .altStore: tr("AltStore asks before it installs. It can also update Stow from its own Updates list.")
+        case .browser where update.ipaURL == nil: tr("This release has no app file, so this opens it on GitHub.")
+        case .browser: tr("SideStore isn't on this phone, so this opens the release on GitHub.")
         }
     }
 }

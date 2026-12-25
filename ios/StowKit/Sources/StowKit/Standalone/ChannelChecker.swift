@@ -100,7 +100,7 @@ public struct ChannelChecker: Sendable {
             } else if YouTubeFailure.classify(error) == .network {
                 networkFailures += 1
             }
-            result.errors.append("\(channel.title): \(feed) failed: \(YouTubeFailure.message(error))")
+            result.errors.append(tr("%@: %@ failed: %@", channel.title, feed, YouTubeFailure.message(error)))
         }
         if feeds.uploads {
             attempts += 1
@@ -110,9 +110,9 @@ public struct ChannelChecker: Sendable {
                 if approximate { result.approximateDates.formUnion(videos.map(\.id)) }
             } catch StandaloneError.notFound {
                 result.notFound = true
-                result.errors.append("\(channel.title): Channel not found")
+                result.errors.append("\(channel.title): " + tr("Channel not found"))
             } catch {
-                failed("uploads", error)
+                failed(tr("uploads"), error)
             }
         }
         if feeds.streams, !result.rateLimited, !result.notFound {
@@ -122,7 +122,7 @@ public struct ChannelChecker: Sendable {
                 result.sources[.streams] = videos
                 result.approximateDates.formUnion(approximate)
             } catch {
-                failed("past streams", error)
+                failed(tr("past streams"), error)
             }
         }
         if feeds.members, let cookies, !result.rateLimited, !result.notFound {
@@ -232,7 +232,7 @@ public struct ChannelChecker: Sendable {
         func failed(_ feed: String, _ error: Error) {
             if error is CancellationError { return }
             if Self.isRateLimit(error) { result.rateLimited = true }
-            result.errors.append("\(channel.title): \(feed) failed: \(YouTubeFailure.message(error))")
+            result.errors.append(tr("%@: %@ failed: %@", channel.title, feed, YouTubeFailure.message(error)))
         }
         do {
             let (videos, approximate, rejected) = try await membersPlaylist(PlaylistID.membersOnly(channelId: channel.id), channelId: channel.id, cookies: cookies)
@@ -244,7 +244,7 @@ public struct ChannelChecker: Sendable {
             switch YouTubeFailure.classify(error) {
             case .auth: result.authExpired = true
             case .unavailable: result.noMembersPlaylist = true
-            default: failed("members feed", error)
+            default: failed(tr("members feed"), error)
             }
             return result
         }
@@ -258,7 +258,7 @@ public struct ChannelChecker: Sendable {
             switch YouTubeFailure.classify(error) {
             case .auth: result.authExpired = true
             case .unavailable: break
-            default: failed("members streams", error)
+            default: failed(tr("members streams"), error)
             }
         }
         return result

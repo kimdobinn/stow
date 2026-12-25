@@ -33,10 +33,10 @@ struct SearchScreen: View {
         .background(colors.background)
         .environment(\.defaultMinListRowHeight, 0)
         .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search")
+        .navigationTitle(tr("Search"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $text, isPresented: $searchFocused, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search YouTube")
+                    prompt: tr("Search YouTube"))
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .onSubmit(of: .search) { run(text) }
@@ -76,17 +76,17 @@ struct SearchScreen: View {
         if search.loading {
             FeedPlaceholders(inList: true)
         } else if let error = search.error {
-            LoadErrorView(title: "Couldn't search YouTube.", message: error) { run(submitted) }
+            LoadErrorView(title: tr("Couldn't search YouTube."), message: error) { run(submitted) }
                 .plainListRow()
         } else {
             let results = search.resultIds.compactMap(repository.item)
             if results.isEmpty {
-                EmptyState(search.filters.isDefault ? "No videos found for “\(submitted)”."
-                                                    : "No videos found for “\(submitted)” with these filters.").plainListRow()
+                EmptyState(search.filters.isDefault ? tr("No videos found for “%@”.", submitted)
+                                                    : tr("No videos found for “%@” with these filters.", submitted)).plainListRow()
             } else {
                 let actions = shell.actions.playing { shell.play(results, start: $0) }
                 FeedVideos(items: results, actions: actions, inList: true)
-                EmptyState("Shorts and live streams are left out.").plainListRow()
+                EmptyState(tr("Shorts and live streams are left out.")).plainListRow()
             }
         }
     }
@@ -96,14 +96,14 @@ struct SearchScreen: View {
     @ViewBuilder private var recents: some View {
         let recent = repository.prefs.recentSearches
         if recent.isEmpty {
-            EmptyState("Search all of YouTube. Shorts and live streams are left out.").plainListRow()
+            EmptyState(tr("Search all of YouTube. Shorts and live streams are left out.")).plainListRow()
         } else {
             HStack {
-                Text("Recent searches")
+                Text(tr("Recent searches"))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(colors.secondaryText)
                 Spacer()
-                Button("Clear") { withAnimation(Motion.standard) { repository.prefs.clearRecentSearches() } }
+                Button(tr("Clear")) { withAnimation(Motion.standard) { repository.prefs.clearRecentSearches() } }
                     .font(.footnote.weight(.medium))
                     .buttonStyle(.borderless)
             }
@@ -120,7 +120,7 @@ struct SearchScreen: View {
         ForEach(SearchSuggestions.pastSearches(repository.prefs.recentSearches, matching: query), id: \.self) { recentRow($0) }
         let yours = SearchSuggestions.yourVideos(repository.everything, matching: query)
         if !yours.isEmpty {
-            Text("Your videos")
+            Text(tr("Your videos"))
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(colors.secondaryText)
                 .padding(.horizontal, 16)
@@ -138,7 +138,7 @@ struct SearchScreen: View {
             withAnimation(Motion.standard) { repository.prefs.removeRecentSearch(recent) }
         }) { run(recent) }
             .swipeActions {
-                Button("Remove", systemImage: "trash", role: .destructive) { repository.prefs.removeRecentSearch(recent) }
+                Button(tr("Remove"), systemImage: "trash", role: .destructive) { repository.prefs.removeRecentSearch(recent) }
             }
     }
 }
@@ -217,20 +217,20 @@ private struct SearchFilterChips: View {
 
     var body: some View {
         ChipRow {
-            FilterMenuChip(title: "Upload date", options: SearchFilters.UploadDate.allCases, selection: filters.uploadDate,
+            FilterMenuChip(title: tr("Upload date"), options: SearchFilters.UploadDate.allCases, selection: filters.uploadDate,
                            defaultValue: .any, label: \.label) { pick in
                 var changed = filters
                 changed.uploadDate = pick
                 onChange(changed)
             }
-            FilterMenuChip(title: "Length", options: SearchFilters.Length.listed, selection: filters.length,
+            FilterMenuChip(title: tr("Length"), options: SearchFilters.Length.listed, selection: filters.length,
                            defaultValue: .any, label: \.label) { pick in
                 var changed = filters
                 changed.length = pick
                 onChange(changed)
             }
-            FilterMenuChip(title: "Sort by", options: SearchFilters.Sort.allCases, selection: filters.sort,
-                           defaultValue: .relevance, label: \.label, chosenLabel: { "Sort: \($0.label)" }) { pick in
+            FilterMenuChip(title: tr("Sort by"), options: SearchFilters.Sort.allCases, selection: filters.sort,
+                           defaultValue: .relevance, label: \.label, chosenLabel: { tr("Sort: %@", $0.label) }) { pick in
                 var changed = filters
                 changed.sort = pick
                 onChange(changed)
@@ -303,7 +303,7 @@ private struct SuggestionRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(history ? text : "Search for \(text)")
+            .accessibilityLabel(history ? text : tr("Search for %@", text))
             if let onRemove {
                 Button(action: onRemove) {
                     Image(systemName: "xmark")
@@ -313,7 +313,7 @@ private struct SuggestionRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("Remove “\(text)”")
+                .accessibilityLabel(tr("Remove “%@”", text))
             } else {
                 Color.clear.frame(width: 44, height: 44)
             }

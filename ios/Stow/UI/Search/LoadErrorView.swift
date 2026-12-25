@@ -22,7 +22,7 @@ struct LoadErrorView: View {
                 .font(.footnote)
                 .foregroundStyle(colors.secondaryText)
                 .lineLimit(3)
-            Button("Try again", action: retry)
+            Button(tr("Try again"), action: retry)
                 .font(.body.weight(.medium))
                 .padding(.top, 8)
         }
@@ -51,7 +51,7 @@ struct LoadingRow: View {
         .padding(.vertical, text == nil ? 40 : 12)
         .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(text ?? "Loading")
+        .accessibilityLabel(text ?? tr("Loading"))
     }
 }
 
@@ -118,7 +118,7 @@ enum ErrorText {
         let text = (error as? LocalizedError)?.errorDescription ?? ""
         let line = text.split(separator: "\n").first.map(String.init) ?? ""
         let trimmed = (line.hasPrefix("ERROR: ") ? String(line.dropFirst(7)) : line).trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? "Check the connection and try again." : trimmed
+        return trimmed.isEmpty ? tr("Check the connection and try again.") : trimmed
     }
 }
 

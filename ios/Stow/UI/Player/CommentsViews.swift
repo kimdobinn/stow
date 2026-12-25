@@ -26,7 +26,7 @@ struct CommentsCard: View {
         Button(action: tapped) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
-                    Text("Comments").font(.subheadline.weight(.semibold)).foregroundStyle(colors.text)
+                    Text(tr("Comments")).font(.subheadline.weight(.semibold)).foregroundStyle(colors.text)
                     if case .loaded(let page) = state, let count = page.shownCount {
                         Text(Format.shortCount(count)).font(.subheadline).foregroundStyle(colors.secondaryText)
                     }
@@ -35,10 +35,10 @@ struct CommentsCard: View {
                 case .loading:
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.mini)
-                        Text("Loading comments…").font(.footnote).foregroundStyle(colors.secondaryText)
+                        Text(tr("Loading comments…")).font(.footnote).foregroundStyle(colors.secondaryText)
                     }
                 case .failed:
-                    Text("Couldn't load the comments. Tap to try again.").font(.footnote).foregroundStyle(colors.secondaryText)
+                    Text(tr("Couldn't load the comments. Tap to try again.")).font(.footnote).foregroundStyle(colors.secondaryText)
                 case .loaded(let page):
                     if let top = page.threads.first {
                         HStack(spacing: 10) {
@@ -50,7 +50,7 @@ struct CommentsCard: View {
                                 .multilineTextAlignment(.leading)
                         }
                     } else {
-                        Text("No comments yet, or they're turned off.").font(.footnote).foregroundStyle(colors.secondaryText)
+                        Text(tr("No comments yet, or they're turned off.")).font(.footnote).foregroundStyle(colors.secondaryText)
                     }
                 }
             }
@@ -121,16 +121,16 @@ struct CommentsSheet: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(colors.raised)
-            .navigationTitle("Comments")
+            .navigationTitle(tr("Comments"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text(page.shownCount.map(Format.shortCount) ?? "Top")
+                    Text(page.shownCount.map { Format.shortCount($0) } ?? tr("Top"))
                         .font(.subheadline)
                         .foregroundStyle(colors.secondaryText)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh") {
+                    Button(tr("Refresh")) {
                         onRefresh()
                         dismiss()
                     }
@@ -161,7 +161,7 @@ private struct CommentThread: View {
                         // One chevron that turns over, rather than two swapping.
                         Image(systemName: "chevron.down").font(.caption.weight(.bold))
                             .rotationEffect(.degrees(showReplies ? 180 : 0))
-                        Text(thread.replies.count == 1 ? "1 reply" : "\(thread.replies.count) replies")
+                        Text(thread.replies.count == 1 ? tr("1 reply") : tr("%@ replies", thread.replies.count))
                             .font(.footnote.weight(.semibold))
                     }
                     .foregroundStyle(colors.accent)
@@ -210,10 +210,10 @@ private struct CommentRow: View {
                 .contentShape(Circle())
                 .onTapGesture { openChannel() }
                 .accessibilityAddTraits(comment.authorId == nil ? [] : .isButton)
-                .accessibilityHint(comment.authorId == nil ? "" : "Goes to their channel")
+                .accessibilityHint(comment.authorId == nil ? "" : tr("Goes to their channel"))
             VStack(alignment: .leading, spacing: 2) {
                 if comment.isPinned {
-                    Label("Pinned", systemImage: "pin")
+                    Label(tr("Pinned"), systemImage: "pin")
                         .font(.caption2)
                         .foregroundStyle(colors.secondaryText)
                 }
@@ -237,20 +237,20 @@ private struct CommentRow: View {
                     .lineLimit(isLong && !showAll ? 5 : nil)
                     .textSelection(.enabled)
                 if isLong {
-                    Button(showAll ? "Show less" : "Read more") { withAnimation(Motion.brisk) { showAll.toggle() } }
+                    Button(showAll ? tr("Show less") : tr("Read more")) { withAnimation(Motion.brisk) { showAll.toggle() } }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(colors.secondaryText)
                         .buttonStyle(.plain)
                         .padding(.vertical, 3)
                 }
                 HStack(spacing: 5) {
-                    Image(systemName: "hand.thumbsup").accessibilityLabel("Likes")
+                    Image(systemName: "hand.thumbsup").accessibilityLabel(tr("Likes"))
                     if comment.likes > 0 { Text(Format.shortCount(comment.likes)) }
                     if comment.isHearted {
                         Image(systemName: "heart.fill")
                             .foregroundStyle(Color(hex: 0xFF3B30))
                             .padding(.leading, 8)
-                            .accessibilityLabel("Hearted by the channel")
+                            .accessibilityLabel(tr("Hearted by the channel"))
                     }
                 }
                 .font(.caption)

@@ -212,13 +212,13 @@ public enum DownloadSort: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .recentlyDownloaded: "Recently downloaded"
-        case .newest: "Upload date (newest)"
-        case .oldest: "Upload date (oldest)"
-        case .channel: "Channel (A–Z)"
-        case .longest: "Length (longest)"
-        case .shortest: "Length (shortest)"
-        case .title: "Title (A–Z)"
+        case .recentlyDownloaded: tr("Recently downloaded")
+        case .newest: tr("Upload date (newest)")
+        case .oldest: tr("Upload date (oldest)")
+        case .channel: tr("Channel (A–Z)")
+        case .longest: tr("Length (longest)")
+        case .shortest: tr("Length (shortest)")
+        case .title: tr("Title (A–Z)")
         }
     }
 }
@@ -228,9 +228,9 @@ public enum WatchFilter: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .all: "All"
-        case .unwatched: "Unwatched"
-        case .watched: "Watched"
+        case .all: tr("All")
+        case .unwatched: tr("Unwatched")
+        case .watched: tr("Watched")
         }
     }
 }
@@ -241,10 +241,10 @@ public enum AppTheme: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .system: "Automatic"
-        case .light: "Light"
-        case .dark: "Dark"
-        case .paper: "Paper"
+        case .system: tr("Automatic")
+        case .light: tr("Light")
+        case .dark: tr("Dark")
+        case .paper: tr("Paper")
         }
     }
 
@@ -273,7 +273,7 @@ public enum DownloadQuality: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .best: "Best available"
+        case .best: tr("Best available")
         case .p1440: "1440p"
         case .p1080: "1080p"
         case .p720: "720p"
@@ -283,11 +283,11 @@ public enum DownloadQuality: String, Codable, Sendable, CaseIterable {
 
     public var detail: String {
         switch self {
-        case .best: "Up to 4K or more; the largest files"
-        case .p1440: "Sharper than 1080p on a big screen; about twice the size"
-        case .p1080: "Full HD"
-        case .p720: "About half the size of 1080p"
-        case .p480: "Smallest; fine for talks and podcasts"
+        case .best: tr("Up to 4K or more; the largest files")
+        case .p1440: tr("Sharper than 1080p on a big screen; about twice the size")
+        case .p1080: tr("Full HD")
+        case .p720: tr("About half the size of 1080p")
+        case .p480: tr("Smallest; fine for talks and podcasts")
         }
     }
 

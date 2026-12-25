@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.rounded.Close
@@ -53,7 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -148,7 +149,7 @@ fun DownloadsScreen(
             } else if (shownBar == TitleBar.SEARCHING) {
                 DownloadsSearchBar(query.orEmpty(), onQuery = { query = it }, onClose = { query = null })
             } else {
-                LargeTitleBar("Downloads", onSearch = { query = "" }, onSettings = onSettings)
+                LargeTitleBar(tr("Downloads"), onSearch = { query = "" }, onSettings = onSettings)
             }
         }
         // Every row has a key and moves: picking folds the playlists and downloading sections away,
@@ -156,7 +157,7 @@ fun DownloadsScreen(
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         OnTabTap("downloads", listState)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
-            if (!selecting && !searching) item(key = "playlists-header") { SectionHeader("Playlists", itemMotion()) }
+            if (!selecting && !searching) item(key = "playlists-header") { SectionHeader(tr("Playlists"), itemMotion()) }
             if (!selecting && !searching) item(key = "playlists") {
                 LazyRow(itemMotion(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { NewPlaylistCard { newPlaylist = true } }
@@ -166,11 +167,11 @@ fun DownloadsScreen(
                 }
             }
             if (downloading.isNotEmpty() && !selecting) {
-                item(key = "downloading-header") { SectionHeader("Downloading · ${downloading.size}", itemMotion()) }
+                item(key = "downloading-header") { SectionHeader(tr("Downloading · %s", downloading.size), itemMotion()) }
                 items(downloading, key = { "d-" + it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
             }
             item(key = "downloaded-header") {
-                SectionHeader("Downloaded · ${if (query.isNullOrBlank()) all.count { it.isPlayable } else downloaded.size}", itemMotion()) {
+                SectionHeader(tr("Downloaded · %s", if (query.isNullOrBlank()) all.count { it.isPlayable } else downloaded.size), itemMotion()) {
                     Box {
                         TextButton(onClick = { sortMenu = true }) {
                             Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = Stow.colors.text, modifier = Modifier.size(18.dp))
@@ -187,7 +188,7 @@ fun DownloadsScreen(
                             }
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("Group by channel") },
+                                text = { Text(tr("Group by channel")) },
                                 trailingIcon = { Checkbox(checked = groupByChannel, onCheckedChange = null) },
                                 onClick = { sortMenu = false; onGroup(!groupByChannel) },
                             )
@@ -200,9 +201,9 @@ fun DownloadsScreen(
             }
             if (downloaded.isEmpty()) {
                 item(key = "empty") { Box(itemMotion()) { EmptyState(when {
-                    !query.isNullOrBlank() -> "No downloads match “${query!!.trim()}”."
-                    all.any { it.isPlayable } -> "Nothing matches this filter."
-                    else -> "No downloads yet. Tap any video to download it."
+                    !query.isNullOrBlank() -> tr("No downloads match “%s”.", query!!.trim())
+                    all.any { it.isPlayable } -> tr("Nothing matches this filter.")
+                    else -> tr("No downloads yet. Tap any video to download it.")
                 }) } }
             } else if (groupByChannel) {
                 downloaded.groupBy { it.video.channelId }.entries
@@ -220,7 +221,7 @@ fun DownloadsScreen(
                                 }
                                 ChannelAvatar(avatars[channelId], 28.dp, name = list.first().video.channelTitle)
                                 Spacer(Modifier.width(10.dp))
-                                Text(list.first().video.channelTitle, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Stow.colors.text,
+                                Text(plain(list.first().video.channelTitle), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Stow.colors.text,
                                      modifier = Modifier.weight(1f))
                                 Text("${list.size}", fontSize = 13.sp, color = Stow.colors.secondaryText)
                             }
@@ -237,19 +238,19 @@ fun DownloadsScreen(
         }
     }
 
-    if (newPlaylist) NameDialog("New playlist", "", onDismiss = { newPlaylist = false }) { onNewPlaylist(it); newPlaylist = false }
+    if (newPlaylist) NameDialog(tr("New playlist"), "", onDismiss = { newPlaylist = false }) { onNewPlaylist(it); newPlaylist = false }
     if (confirmDelete) {
         val bytes = pickedItems.sumOf { it.local?.sizeBytes ?: 0 }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${Format.count(pickedItems.size, "video")}?") },
-            text = { Text(if (bytes > 0) "Frees ${Format.bytes(bytes)} on this phone." else "They're removed from this phone.") },
+            title = { Text(tr("Delete %s?", Format.count(pickedItems.size, "video"))) },
+            text = { Text(if (bytes > 0) tr("Frees %s on this phone.", Format.bytes(bytes)) else tr("They're removed from this phone.")) },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; onDeleteMany(pickedItems); stopSelecting() }) {
-                    Text("Delete", color = Stow.colors.accent)
+                    Text(tr("Delete"), color = Stow.colors.accent)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -259,16 +260,16 @@ fun DownloadsScreen(
 private fun SelectionBar(count: Int, allPicked: Boolean, onAll: (Boolean) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Done", tint = Stow.colors.text) }
+        IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = tr("Done"), tint = Stow.colors.text) }
         Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable { onAll(!allPicked) }.padding(horizontal = 8.dp, vertical = 2.dp),
                horizontalAlignment = Alignment.CenterHorizontally) {
             SelectionMark(allPicked)
-            Text("All", fontSize = 11.sp, color = Stow.colors.secondaryText)
+            Text(tr("All"), fontSize = 11.sp, color = Stow.colors.secondaryText)
         }
-        Text(if (count == 0) "Select videos" else "$count selected", style = StowType.title3, fontWeight = FontWeight.Bold,
+        Text(if (count == 0) tr("Select videos") else tr("%s selected", count), style = StowType.title3, fontWeight = FontWeight.Bold,
              color = Stow.colors.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
         IconButton(onClick = onDelete, enabled = count > 0) {
-            Icon(Icons.Filled.Delete, contentDescription = "Delete",
+            Icon(Icons.Filled.Delete, contentDescription = tr("Delete"),
                  tint = if (count > 0) Stow.colors.accent else Stow.colors.secondaryText.copy(alpha = 0.5f))
         }
     }
@@ -282,7 +283,7 @@ internal fun NewPlaylistCard(onClick: () -> Unit) {
             Icon(Icons.Filled.Add, contentDescription = null, tint = Stow.colors.text, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text("New playlist", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text)
+        Text(tr("New playlist"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text)
     }
 }
 
@@ -300,7 +301,7 @@ internal fun PlaylistCard(playlist: Playlist, cover: VideoItem?, onClick: () -> 
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(playlist.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(plain(playlist.name), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(Format.count(playlist.videoIds.size, "video"), fontSize = 12.sp, color = Stow.colors.secondaryText)
     }
 }
@@ -317,15 +318,15 @@ fun PlaylistScreen(
     Column(Modifier.fillMaxSize()) {
         BackTopBar(playlist?.name.orEmpty(), onBack) {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = Stow.colors.text) }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = tr("More"), tint = Stow.colors.text) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; rename = true })
-                    DropdownMenuItem(text = { Text("Delete playlist") }, onClick = { menu = false; confirmDelete = true })
+                    DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; rename = true })
+                    DropdownMenuItem(text = { Text(tr("Delete playlist")) }, onClick = { menu = false; confirmDelete = true })
                 }
             }
         }
         if (playlist == null) {
-            EmptyState("This playlist was deleted.")
+            EmptyState(tr("This playlist was deleted."))
             return
         }
         val totalMs = videos.sumOf { it.durationMs }
@@ -334,29 +335,29 @@ fun PlaylistScreen(
                 Column(Modifier.padding(16.dp)) {
                     videos.firstOrNull()?.let { Thumbnail(it, Modifier.fillMaxWidth(), rounded = 12.dp) }
                     Spacer(Modifier.height(12.dp))
-                    Text(playlist.name, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
+                    Text(plain(playlist.name), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
                     Text(listOfNotNull(Format.count(videos.size, "video"), totalMs.takeIf { it > 0 }?.let(Format::duration)).joinToString(" · "),
                          fontSize = 13.sp, color = Stow.colors.secondaryText)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("Play all", Icons.Filled.PlayArrow, onClick = { onPlayAll(false) }, filled = true)
-                        PillButton("Shuffle", Icons.Filled.Shuffle, onClick = { onPlayAll(true) })
+                        PillButton(tr("Play all"), Icons.Filled.PlayArrow, onClick = { onPlayAll(false) }, filled = true)
+                        PillButton(tr("Shuffle"), Icons.Filled.Shuffle, onClick = { onPlayAll(true) })
                     }
                 }
             }
-            if (videos.isEmpty()) item(key = "empty") { Box(itemMotion()) { EmptyState("Add videos with ⋮ › Save to playlist.") } }
+            if (videos.isEmpty()) item(key = "empty") { Box(itemMotion()) { EmptyState(tr("Add videos with ⋮ › Save to playlist.")) } }
             // Move up / down and Remove slide the rows into their new places.
             items(videos, key = { it.id }) { VideoRow(it, actions, modifier = itemMotion()) }
         }
     }
-    if (rename && playlist != null) NameDialog("Rename playlist", playlist.name, onDismiss = { rename = false }) { onRename(it); rename = false }
+    if (rename && playlist != null) NameDialog(tr("Rename playlist"), playlist.name, onDismiss = { rename = false }) { onRename(it); rename = false }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete “${playlist?.name}”?") },
-            text = { Text("The videos stay downloaded.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            title = { Text(tr("Delete “%s”?", playlist?.name)) },
+            text = { Text(tr("The videos stay downloaded.")) },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text(tr("Delete")) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -367,9 +368,9 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onDone: (S
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") }) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDone(name) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text(tr("Name")) }) },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDone(name) }) { Text(tr("Save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -383,14 +384,14 @@ fun SaveToPlaylistSheet(
     var creating by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Stow.colors.raised) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-            Text("Save video to…", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text,
+            Text(tr("Save video to…"), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text,
                  modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             playlists.forEach { playlist ->
                 val contains = item.id in playlist.videoIds
                 Row(Modifier.fillMaxWidth().clickable { onToggle(playlist, !contains) }.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = contains, onCheckedChange = { onToggle(playlist, it) })
-                    Text(playlist.name, color = Stow.colors.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Text(plain(playlist.name), color = Stow.colors.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                     Text("${playlist.videoIds.size}", color = Stow.colors.secondaryText, fontSize = 13.sp, modifier = Modifier.padding(end = 12.dp))
                 }
             }
@@ -399,15 +400,15 @@ fun SaveToPlaylistSheet(
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Add, contentDescription = null, tint = Stow.colors.text)
                 Spacer(Modifier.width(16.dp))
-                Text("New playlist", color = Stow.colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text(tr("New playlist"), color = Stow.colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
             if (!item.isPlayable) {
-                Text("Saving it also downloads it.", fontSize = 12.sp, color = Stow.colors.secondaryText,
+                Text(tr("Saving it also downloads it."), fontSize = 12.sp, color = Stow.colors.secondaryText,
                      modifier = Modifier.padding(horizontal = 20.dp))
             }
         }
     }
-    if (creating) NameDialog("New playlist", "", onDismiss = { creating = false }) { onCreate(it); creating = false }
+    if (creating) NameDialog(tr("New playlist"), "", onDismiss = { creating = false }) { onCreate(it); creating = false }
 }
 
 
@@ -422,7 +423,7 @@ private fun DownloadsSearchBar(query: String, onQuery: (String) -> Unit, onClose
     var focusedOnce by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!focusedOnce) { focusedOnce = true; focus.requestFocus() } }
     Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search", tint = Stow.colors.text) }
+        IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Close search"), tint = Stow.colors.text) }
         Row(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Stow.colors.chip).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.text.BasicTextField(
@@ -433,13 +434,13 @@ private fun DownloadsSearchBar(query: String, onQuery: (String) -> Unit, onClose
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
                 modifier = Modifier.weight(1f).focusRequester(focus).padding(vertical = 10.dp),
                 decorationBox = { inner ->
-                    if (query.isEmpty()) Text("Search downloads", color = Stow.colors.secondaryText, fontSize = 16.sp)
+                    if (query.isEmpty()) Text(tr("Search downloads"), color = Stow.colors.secondaryText, fontSize = 16.sp)
                     inner()
                 },
             )
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQuery(""); focus.requestFocus(); keyboard?.show() }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Close, contentDescription = tr("Clear"), tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
                 }
             } else Spacer(Modifier.height(36.dp))
         }

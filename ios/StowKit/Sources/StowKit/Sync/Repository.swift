@@ -356,7 +356,7 @@ public final class Repository {
     }
 
     private static func unknownDownload(_ id: String) -> Video {
-        Video(id: id, channelId: "", channelTitle: "", title: "Downloaded video", publishedAt: nil,
+        Video(id: id, channelId: "", channelTitle: "", title: tr("Downloaded video"), publishedAt: nil,
               thumbnailURL: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg", isMembersOnly: false)
     }
 
@@ -472,6 +472,53 @@ public final class Repository {
     /// The YouTube cookies (members-only videos) as a temporary cookies.txt (0600); the caller
     /// deletes it. Nil when signed out.
     public func cookiesFile() async -> URL? { isDemo ? nil : standalone.cookiesFile() }
+
+    // Likes
+
+    /// What's known of the account's likes: asked of YouTube once per video while the app runs,
+    /// then kept as you change them.
+    public private(set) var likes: [String: LikeStatus] = [:]
+    /// What each video's page said a like takes (sent along when it's changed).
+    @ObservationIgnored private var likePages: [String: VideoLikes.Page] = [:]
+    @ObservationIgnored private var likesAsked: Set<String> = []
+    @ObservationIgnored private var likesChanging: Set<String> = []
+
+    /// There's an account to like with (demo mode pretends).
+    public var canLike: Bool { isDemo || standalone.isSignedIn }
+
+    /// Finds out whether the account likes the video (the watch page asks once the video plays).
+    /// Once per video; asked again the next time when it failed. Nothing when signed out.
+    public func loadLike(_ videoId: String) {
+        guard !isDemo, likesAsked.insert(videoId).inserted else { return }
+        Task {
+            guard let page = try? await standalone.like(videoId: videoId) else {
+                likesAsked.remove(videoId)
+                return
+            }
+            likePages[videoId] = page
+            // A like you changed meanwhile is newer than this answer.
+            if !likesChanging.contains(videoId) { likes[videoId] = page.status }
+        }
+    }
+
+    /// Likes the video on YouTube, or takes the like back. It shows at once, and goes back if
+    /// YouTube didn't take it. A tap while a change is under way does nothing.
+    @discardableResult
+    public func setLiked(_ videoId: String, _ liked: Bool) async -> LikeChange {
+        guard likesChanging.insert(videoId).inserted else { return .ignored }
+        defer { likesChanging.remove(videoId) }
+        let before = likes[videoId]
+        likes[videoId] = liked ? .liked : .neutral
+        do {
+            // Demo mode has no account: the button works, nothing is sent.
+            if !isDemo { try await standalone.setLiked(videoId: videoId, liked: liked, page: likePages[videoId]) }
+            return liked ? .liked : .unliked
+        } catch {
+            likes[videoId] = before
+            if case StandaloneError.auth = error { return .signedOut }
+            return .failed
+        }
+    }
 
     // Comments
 
@@ -703,12 +750,12 @@ extension Repository: DownloadHost {
     public func downloadFailure(_ video: Video, error: Error?) -> String? {
         guard video.isMembersOnly else { return nil }
         switch standalone.accountInfo.state {
-        case .signedOut: return "Members-only. Sign in to YouTube in Settings."
-        case .expired: return "YouTube signed you out. Sign in again in Settings."
+        case .signedOut: return tr("Members-only. Sign in to YouTube in Settings.")
+        case .expired: return tr("YouTube signed you out. Sign in again in Settings.")
         case .signedIn:
             guard let error, YouTubeFailure.classify(error) == .auth else { return nil }
             standalone.markExpired()
-            return "YouTube signed you out. Sign in again in Settings."
+            return tr("YouTube signed you out. Sign in again in Settings.")
         }
     }
 

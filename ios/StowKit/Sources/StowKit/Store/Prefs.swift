@@ -21,6 +21,7 @@ public final class Prefs {
         playbackSpeed = Self.playbackSpeeds.contains(speed) ? speed : 1
         streamQuality = defaults.string(forKey: Keys.streamQuality).flatMap(StreamQuality.init(rawValue:)) ?? .auto
         videoSize = defaults.string(forKey: Keys.videoSize).flatMap(VideoSize.init(rawValue:)) ?? .large
+        language = defaults.string(forKey: Keys.language).flatMap(LanguageChoice.init(rawValue:)) ?? .system
         recentSearches = (defaults.stringArray(forKey: Keys.recentSearches) ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         watchedHere = Set(defaults.stringArray(forKey: Keys.watchedHere) ?? [])
         deleteWatchedAfter = defaults.string(forKey: Keys.deleteWatchedAfter).flatMap(WatchedCleanup.init(rawValue:)) ?? .never
@@ -63,6 +64,20 @@ public final class Prefs {
     public var streamQuality: StreamQuality { didSet { defaults.set(streamQuality.rawValue, forKey: Keys.streamQuality) } }
     /// How big videos are in the feeds (Home, Subscriptions, search results).
     public var videoSize: VideoSize { didSet { defaults.set(videoSize.rawValue, forKey: Keys.videoSize) } }
+
+    /// The app's language: the phone's own (the default), English or Korean. The app follows it
+    /// at once (`AppLanguage`); what iOS itself writes on screen follows from the next launch,
+    /// through "AppleLanguages" in the app's defaults.
+    public var language: LanguageChoice {
+        didSet {
+            defaults.set(language.rawValue, forKey: Keys.language)
+            if let languages = language.appleLanguages {
+                defaults.set(languages, forKey: Keys.appleLanguages)
+            } else {
+                defaults.removeObject(forKey: Keys.appleLanguages)
+            }
+        }
+    }
 
     // Recent searches
 
@@ -155,6 +170,8 @@ public final class Prefs {
         static let speed = "playbackSpeed"
         static let streamQuality = "streamQuality"
         static let videoSize = "videoSize"
+        static let language = "language"
+        static let appleLanguages = "AppleLanguages"
         static let expiredBannerClosed = "standaloneExpiredBannerClosed"
         static let signInPrompt = "standaloneSignInPrompt"
         static let deleteWatchedAfter = "deleteWatchedAfter"

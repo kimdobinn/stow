@@ -19,7 +19,7 @@ public final class PlaylistStore {
     @discardableResult
     public func create(_ name: String, firstVideo: String? = nil) -> Playlist {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let playlist = Playlist(id: UUID().uuidString, name: trimmed.isEmpty ? "Playlist" : trimmed,
+        let playlist = Playlist(id: UUID().uuidString, name: trimmed.isEmpty ? tr("Playlist") : trimmed,
                                 videoIds: firstVideo.map { [$0] } ?? [], createdAt: .now)
         change { [playlist] + $0 }
         return playlist

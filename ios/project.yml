@@ -44,9 +44,14 @@ targets:
       path: Stow/App/Info.plist
       properties:
         CFBundleDisplayName: Stow
-        CFBundleShortVersionString: "0.2.14"
-        CFBundleVersion: "17"
+        CFBundleShortVersionString: "0.2.15"
+        CFBundleVersion: "18"
         LSRequiresIPhoneOS: true
+        # The app's text is in English and Korean (StowKit's Korean.swift, not .lproj files); this
+        # lets iOS put its own words (Cancel in a search field, the share sheet) in Korean too.
+        CFBundleLocalizations:
+          - en
+          - ko
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

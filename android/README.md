@@ -31,7 +31,20 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
   5 minutes, each on its own timer (`StowApplication.whileOnScreen`), with one page request and the
   phone's cookies. yt-dlp (`:ytsubs`, `:ytrec`) stands in when a page can't be read, at most every
   20 minutes. A followed channel's video on the Subscriptions page joins that channel right away.
-- Video size (Settings › Appearance): Home, Subscriptions and search results at Large (the
+- Likes (the thumb on the watch page, only when signed in): `standalone/VideoLikes` reads whether
+  the account likes the video from InnerTube's `next` once it plays, and sets it with `like/like`
+  and `like/removelike`, signed like the web page's requests (cookies and SAPISIDHASH, with the
+  settings the last feed page came with: `YouTubeClient`). The button changes at once and goes back
+  if YouTube didn't take it. Not a published API.
+- Language (Settings › General): the phone's language by default, or English or 한국어 picked
+  there; it changes at once. The sources are written in English, and `i18n/Korean.kt` holds the
+  Korean by that English text (`tr("Saved to %s", name)`; `Format.count` for "동영상 3개"). The
+  app's own `ui/Text` translates what reaches it untranslated (an option's name from an enum), and
+  titles, names and comments go in as `plain(…)` so they're never translated. `KoreanTest` reads
+  the sources and fails when a text has no Korean.
+- Settings is five tabs (General, Account, Playback, Downloads, About) instead of one long list;
+  the sign-in notification opens it on Account.
+- Video size (Settings › General): Home, Subscriptions and search results at Large (the
   default, YouTube's card), Medium (a smaller card, side by side: `VideoTile`) or Small (a list:
   `VideoRow`), so more videos fit on a screen. `VideoSize.columns` says how many go side by side
   at each width; the picker's little screen (`ui/FeedPreview`) is drawn to scale from the same

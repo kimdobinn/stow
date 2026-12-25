@@ -16,10 +16,10 @@ struct PlaylistScreen: View {
         if let playlist = repository.playlistStore.playlist(playlistId) {
             content(playlist)
         } else {
-            EmptyState("This playlist was deleted.")
+            EmptyState(tr("This playlist was deleted."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(colors.background)
-                .navigationTitle("Playlist")
+                .navigationTitle(tr("Playlist"))
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -30,19 +30,19 @@ struct PlaylistScreen: View {
         var actions = shell.actions.playing { shell.play(videos, start: $0) }
         actions.removeFromPlaylist = { item in
             store.remove(playlist.id, videoId: item.id)
-            shell.notify("Removed from \(playlist.name)")
+            shell.notify(tr("Removed from %@", playlist.name))
         }
         actions.move = { item, offset in store.move(playlist.id, videoId: item.id, by: offset) }
         return List {
             header(playlist, videos: videos).plainListRow()
             if videos.isEmpty {
-                EmptyState("Add videos with ⋯ › Save to playlist.").plainListRow()
+                EmptyState(tr("Add videos with ⋯ › Save to playlist.")).plainListRow()
             }
             ForEach(videos) { item in
                 VideoRow(item: item, actions: actions)
                     .plainListRow()
                     .swipeActions {
-                        Button("Remove", systemImage: "minus.circle", role: .destructive) { actions.removeFromPlaylist?(item) }
+                        Button(tr("Remove"), systemImage: "minus.circle", role: .destructive) { actions.removeFromPlaylist?(item) }
                     }
             }
             .onMove { from, to in
@@ -62,22 +62,22 @@ struct PlaylistScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if videos.count > 1 { EditButton() }
-            Menu("More", systemImage: "ellipsis") {
-                Button("Rename", systemImage: "pencil") { renaming = true }
-                Button("Delete playlist", systemImage: "trash", role: .destructive) { deleting = true }
+            Menu(tr("More"), systemImage: "ellipsis") {
+                Button(tr("Rename"), systemImage: "pencil") { renaming = true }
+                Button(tr("Delete playlist"), systemImage: "trash", role: .destructive) { deleting = true }
             }
         }
-        .nameAlert("Rename playlist", isPresented: $renaming, initial: playlist.name) { name in
+        .nameAlert(tr("Rename playlist"), isPresented: $renaming, initial: playlist.name) { name in
             store.rename(playlist.id, to: name)
         }
-        .confirmationDialog("Delete “\(playlist.name)”?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
+        .confirmationDialog(tr("Delete “%@”?", playlist.name), isPresented: $deleting, titleVisibility: .visible) {
+            Button(tr("Delete"), role: .destructive) {
                 store.delete(playlist.id)
-                shell.notify("Deleted “\(playlist.name)”")
+                shell.notify(tr("Deleted “%@”", playlist.name))
                 shell.back()
             }
         } message: {
-            Text("The videos stay downloaded.")
+            Text(tr("The videos stay downloaded."))
         }
     }
 
@@ -109,8 +109,8 @@ struct PlaylistScreen: View {
     }
 
     @ViewBuilder private func playButtons(_ videos: [VideoItem]) -> some View {
-        PillButton(label: "Play all", systemImage: "play.fill", filled: true) { playAll(videos, shuffle: false) }.fixedSize()
-        PillButton(label: "Shuffle", systemImage: "shuffle") { playAll(videos, shuffle: true) }.fixedSize()
+        PillButton(label: tr("Play all"), systemImage: "play.fill", filled: true) { playAll(videos, shuffle: false) }.fixedSize()
+        PillButton(label: tr("Shuffle"), systemImage: "shuffle") { playAll(videos, shuffle: true) }.fixedSize()
     }
 
     private func playAll(_ videos: [VideoItem], shuffle: Bool) {
@@ -167,30 +167,30 @@ struct SaveToPlaylistSheet: View {
                     Button {
                         naming = true
                     } label: {
-                        Label("New playlist", systemImage: "plus")
+                        Label(tr("New playlist"), systemImage: "plus")
                             .foregroundStyle(colors.text)
                     }
                 } footer: {
                     if !current.isPlayable && !current.isDownloading {
-                        Text("Saving it also downloads it.")
+                        Text(tr("Saving it also downloads it."))
                     }
                 }
                 .listRowBackground(colors.raised)
             }
             .scrollContentBackground(.hidden)
             .background(colors.groupedBackground)
-            .navigationTitle("Save video to…")
+            .navigationTitle(tr("Save video to…"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(tr("Done")) { dismiss() }
                 }
             }
         }
         .presentationDetents([.medium, .large])
-        .nameAlert("New playlist", isPresented: $naming, confirm: "Create") { name in
+        .nameAlert(tr("New playlist"), isPresented: $naming, confirm: tr("Create")) { name in
             let playlist = repository.createPlaylist(name, with: current)
-            shell.notify("Saved to \(playlist.name)")
+            shell.notify(tr("Saved to %@", playlist.name))
             dismiss()
         }
     }
@@ -201,6 +201,6 @@ struct SaveToPlaylistSheet: View {
         } else {
             repository.playlistStore.remove(playlist.id, videoId: item.id)
         }
-        shell.notify(add ? "Saved to \(playlist.name)" : "Removed from \(playlist.name)")
+        shell.notify(add ? tr("Saved to %@", playlist.name) : tr("Removed from %@", playlist.name))
     }
 }

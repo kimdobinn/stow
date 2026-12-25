@@ -74,17 +74,17 @@ For trying the app in the simulator:
 | --- | --- |
 | `-demo` | Demo mode: sample channels and videos (the same as Android's `DemoData`), and nothing read from YouTube by itself. A file named `demo` in Application Support does the same. |
 | `-tab downloads\|subscriptions` | Opens on that tab. |
-| `-open settings,report,…` | Opens screens: `search`, `settings`, `video-size` (Settings › Video size), `report`, `groups`, `history`, `ytdlp`, `channel:<id>`, `group:<id>`, `playlist:<id\|first>`, `save:<video id>`, `update` (the update sheet, once a check finds one). |
+| `-open settings,report,…` | Opens screens: `search`, `settings` (or `settings:<tab>`: `general`, `account`, `playback`, `downloads`, `about`), `video-size` (Settings › Video size), `report`, `groups`, `history`, `ytdlp`, `channel:<id>`, `group:<id>`, `playlist:<id\|first>`, `save:<video id>`, `update` (the update sheet, once a check finds one). |
 | `-search <query>` | Runs a search once. |
 | `-play <video id>` | Opens the player on that video. |
-| `-theme system\|light\|dark\|paper`, `-calm YES`, `-grayscale YES`, `-downloadQuality p480`, `-videoSize large\|medium\|small` | Settings for this launch only. |
+| `-theme system\|light\|dark\|paper`, `-calm YES`, `-grayscale YES`, `-downloadQuality p480`, `-videoSize large\|medium\|small`, `-language system\|en\|ko` | Settings for this launch only. |
 | `-updates-url <url>` | Debug builds only: the update check reads this releases list instead of GitHub's, at every launch (a fake one served from the Mac). |
 | `-ytdlp-selftest [-ytdlp-selftest-exit] [-ytdlp-nojs] [-ytdlp-debug]` | Runs yt-dlp's self-test against public videos and prints `SELFTEST PASS/FAIL` lines. |
 | `-reset` | Debug builds: deletes standalone.json and the Keychain's YouTube cookies before start. |
 | `-channels <ref>,<ref>` | Debug builds: follows each (UC id, @handle or URL) at launch, skipping followed ones, and checks them. |
 | `-cookies <path>` | Debug builds: imports that cookies.txt (a path in the app's data container, e.g. `Library/Application Support/test-cookies.txt`) without asking YouTube first, so fake cookies get stored. |
 
-`-open` also takes `account`, `channels-manage`, `import`, `add-channel` and `signin`.
+`-open` also takes `account` (Settings on its Account tab), `channels-manage`, `import`, `add-channel` and `signin`.
 
 ```sh
 xcrun simctl launch <simulator> dev.stow.ios -demo -open search -search "big buck bunny"
@@ -119,6 +119,12 @@ xcrun simctl launch <simulator> dev.stow.ios -reset -channels UCLA_DiR1FfKNvjuUp
   pull-to-refresh, and in the background refresh task (only the RSS round and a due watched sync:
   iOS gives it about 30 s). A Live tab listed without each entry's `live_status` isn't counted as
   read.
+- **Likes**, only when signed in (`VideoLikes`, the thumb on the watch page): once a video plays,
+  InnerTube's `next` says whether the account likes it; a tap sends `like/like` or
+  `like/removelike`. The requests are signed like the web page's own (the cookies and their
+  SAPISIDHASH, with the settings the last Home or Subscriptions page came with: `YouTubeClient`).
+  The button changes at once and goes back if YouTube didn't take it. This isn't a published API:
+  YouTube can change it, and then only likes stop working.
 - **Slowing down.** HTTP 429 or 5xx from any of these stops everything automatic for 30 minutes,
   doubling to 4 hours. A pull still goes ahead, and a clean one ends it.
 - **YouTube sign-in is optional**: Google's login in a non-persistent web view with Mobile
@@ -156,7 +162,7 @@ ios/
       MacHandover/       copies a paired phone's channels from the Mac's Firebase, once
       Store/             Prefs (UserDefaults), LocalStore (downloads), playlists, watch stats
       Sync/              Repository (the app's state), DownloadManager, YouTubeTool protocol, DemoData
-      Standalone/        following channels: the engine, YouTube's feeds, check plan, RSS, channel resolver, subscriptions import
+      Standalone/        following channels: the engine, YouTube's feeds, check plan, RSS, channel resolver, subscriptions import, likes
       Account/           Netscape cookies.txt, the Keychain cookie vault, the sign-in's state
     Tests/StowKitTests/  stubbed youtube.com (URLProtocol), fake yt-dlp, fixtures
   Stow/
@@ -169,7 +175,25 @@ ios/
   StowTests/             app tests by area: YtDlp, Shell, Player, Screens
 ```
 
-- **Video size** (Settings › Appearance, `Prefs.videoSize`): Home, Subscriptions and search results
+- **Language** (Settings › General, `Prefs.language`): the phone's own (the default), English or
+  Korean. Everything the app writes goes through `tr("English text")` (StowKit's
+  `Localization/Language.swift`), which gives the English itself or its Korean from the one table,
+  `Localization/Korean.swift`, keyed by the English. `%@` in a text takes a value
+  (`tr("Saved to %@", name)`; `%1$@`, `%2$@` where Korean turns the order round), and
+  `Format` writes counts and times for either language ("3 videos" / "동영상 3개"). There are no
+  .lproj files: `tr` reads `AppLanguage.shared`, which is observable, so every view that called
+  it is drawn again when the language changes and the switch needs no restart. iOS's own words
+  (Cancel in a search field, the keyboard) follow from the next launch, through
+  `CFBundleLocalizations` and "AppleLanguages" in the app's defaults. Video titles, channel
+  names, comments and what YouTube or yt-dlp answer stay as they are. A new text needs its line
+  in `Korean.swift`: `LocalizationTests` reads the sources and fails for text on screen that
+  isn't looked up or has no Korean.
+- **Settings** is a row of tabs over one group of rows at a time (`SettingsTab`): General
+  (language, theme, video size, calm mode, black and white), Account (the YouTube sign-in, your
+  channels, import, channel groups), Playback (autoplay, streaming quality, your week), Downloads
+  and About (the app's version and updates, yt-dlp). It opens on General; the account's
+  shortcuts open it on Account.
+- **Video size** (Settings › General, `Prefs.videoSize`): Home, Subscriptions and search results
   draw their videos through `FeedVideos`: Large is the feed as it always was (one across), Medium
   two across (`CompactVideoCard`), Small a list (`VideoRow`). The picker shows the feed in small
   (`FeedPreview`, drawn from the same measurements as the real one, `FeedLayout`).
@@ -220,8 +244,9 @@ ios/
 - **StowKit** (`cd ios/StowKit && swift test`): the ported Android tests for listings and feeds, the
   stores, downloads with retries, Wi-Fi rules and pauses, cookies.txt, the channel resolver's
   inputs, the channel page, RSS, past streams, members and access parsers, the subscriptions
-  walker and SAPISIDHASH, failure classes, the check plan, the merge rules, standalone.json, the
-  import picker, and the Repository end to end on a stubbed youtube.com and a fake yt-dlp with
+  walker and SAPISIDHASH, likes (the request, its answers, and the button's rules), failure classes, the check plan, the merge rules, standalone.json, the
+  import picker, the language (the phone's or a picked one, Korean counts and times, and the
+  sources read for text without Korean), and the Repository end to end on a stubbed youtube.com and a fake yt-dlp with
   Firebase's hosts as a tripwire: follow, pull, each feed's own schedule, one failing alone,
   backoff, reads that change nothing, groups, downloads, expiry and sign-out. The move from the
   Mac runs against a fake source and a stubbed Firestore.

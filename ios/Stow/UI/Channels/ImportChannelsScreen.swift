@@ -17,17 +17,17 @@ struct ImportChannelsScreen: View {
             if let selection {
                 list(selection)
             } else if let loadError {
-                LoadErrorView(title: "Couldn't get your subscriptions from YouTube.", message: loadError) { attempt += 1 }
+                LoadErrorView(title: tr("Couldn't get your subscriptions from YouTube."), message: loadError) { attempt += 1 }
                     .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.top, 24)
             } else {
-                LoadingRow(text: "Getting your subscriptions from YouTube…")
+                LoadingRow(text: tr("Getting your subscriptions from YouTube…"))
                     .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.top, 24)
             }
         }
         .background(colors.groupedBackground)
-        .navigationTitle("Import from YouTube")
+        .navigationTitle(tr("Import from YouTube"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: attempt) { await load() }
     }
@@ -54,7 +54,7 @@ struct ImportChannelsScreen: View {
                                 }
                             }
                             Spacer()
-                            if added { Text("Added").font(.caption).foregroundStyle(colors.secondaryText) }
+                            if added { Text(tr("Added")).font(.caption).foregroundStyle(colors.secondaryText) }
                         }
                         .contentShape(Rectangle())
                     }
@@ -63,21 +63,21 @@ struct ImportChannelsScreen: View {
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
             } footer: {
-                Text("\(Format.count(selection.channels.count, "subscription")). Stow checks the channels you add about every 15 minutes.")
+                Text(tr("%@. Stow checks the channels you add about every 15 minutes.", Format.count(selection.channels.count, "subscription")))
             }
             .listRowBackground(colors.raised)
         }
         .scrollContentBackground(.hidden)
-        .searchable(text: $query, prompt: "Search subscriptions")
+        .searchable(text: $query, prompt: tr("Search subscriptions"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Select all", systemImage: "checkmark.circle") { self.selection?.selectAll(matching: shown.map(\.id)) }
-                    Button("Select none", systemImage: "circle") { self.selection?.selectNone() }
+                    Button(tr("Select all"), systemImage: "checkmark.circle") { self.selection?.selectAll(matching: shown.map(\.id)) }
+                    Button(tr("Select none"), systemImage: "circle") { self.selection?.selectNone() }
                 } label: {
                     Image(systemName: "checklist")
                 }
-                .accessibilityLabel("Select")
+                .accessibilityLabel(tr("Select"))
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -85,7 +85,7 @@ struct ImportChannelsScreen: View {
             Button {
                 add(selection.toAdd)
             } label: {
-                Text(count == 1 ? "Add 1 channel" : "Add \(count) channels").font(.headline).frame(maxWidth: .infinity)
+                Text(count == 1 ? tr("Add 1 channel") : tr("Add %@ channels", count)).font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -119,7 +119,7 @@ struct ImportChannelsScreen: View {
     private func add(_ channels: [ChannelInfo]) {
         let standalone = repository.standalone
         let count = standalone.addChannels(channels)
-        shell.notify(count == 1 ? "Added 1 channel" : "Added \(count) channels")
+        shell.notify(count == 1 ? tr("Added 1 channel") : tr("Added %@ channels", count))
         shell.back()
     }
 }

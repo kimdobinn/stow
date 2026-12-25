@@ -11,11 +11,11 @@ public struct SearchFilters: Hashable, Sendable {
 
         public var label: String {
             switch self {
-            case .any: "Any time"
-            case .today: "Today"
-            case .thisWeek: "This week"
-            case .thisMonth: "This month"
-            case .thisYear: "This year"
+            case .any: tr("Any time")
+            case .today: tr("Today")
+            case .thisWeek: tr("This week")
+            case .thisMonth: tr("This month")
+            case .thisYear: tr("This year")
             }
         }
     }
@@ -26,10 +26,10 @@ public struct SearchFilters: Hashable, Sendable {
 
         public var label: String {
             switch self {
-            case .any: "Any length"
-            case .under4: "Under 4 minutes"
-            case .between4And20: "4–20 minutes"
-            case .over20: "Over 20 minutes"
+            case .any: tr("Any length")
+            case .under4: tr("Under 4 minutes")
+            case .between4And20: tr("4–20 minutes")
+            case .over20: tr("Over 20 minutes")
             }
         }
 
@@ -42,9 +42,9 @@ public struct SearchFilters: Hashable, Sendable {
 
         public var label: String {
             switch self {
-            case .relevance: "Relevance"
-            case .uploadDate: "Upload date"
-            case .viewCount: "View count"
+            case .relevance: tr("Relevance")
+            case .uploadDate: tr("Upload date")
+            case .viewCount: tr("View count")
             }
         }
     }

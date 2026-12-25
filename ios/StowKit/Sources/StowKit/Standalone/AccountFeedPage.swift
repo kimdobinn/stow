@@ -22,7 +22,7 @@ public enum AccountFeed: String, CaseIterable, Sendable {
     /// Read this recently, it's current enough when the app comes back on screen.
     public var fresh: TimeInterval { self == .home ? 60 : 30 }
 
-    var title: String { self == .home ? "Home" : "Subscriptions" }
+    var title: String { self == .home ? tr("Home") : tr("Subscriptions") }
 }
 
 /// Reads YouTube's Home or Subscriptions the way the YouTube app gets them: one page request with
@@ -33,9 +33,12 @@ public struct AccountFeedReader: Sendable {
     static let signedOut = #""LOGGED_IN":false"#
 
     public let web: YouTubeWeb
+    /// Takes each page's settings, for the other requests made for the account (a like).
+    public let client: YouTubeClient?
 
-    public init(web: YouTubeWeb) {
+    public init(web: YouTubeWeb, client: YouTubeClient? = nil) {
         self.web = web
+        self.client = client
     }
 
     /// Throws `.auth` when the cookies no longer sign in, `.rateLimited` or `.server(5xx)` when
@@ -49,6 +52,7 @@ public struct AccountFeedReader: Sendable {
         let html = response.text
         if html.contains(Self.signedOut) { throw StandaloneError.auth }
         guard let data = SubscriptionsImport.initialData(html) else { throw StandaloneError.other("YouTube's page had no videos") }
+        client?.config = SubscriptionsImport.config(html)
         return try AccountFeedParser.parse(data, now: now)
     }
 }

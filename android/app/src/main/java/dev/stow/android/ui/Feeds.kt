@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,7 +55,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -93,10 +94,10 @@ fun LargeTitleBar(title: String, onSearch: () -> Unit, onSettings: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = if (short) StowType.title2 else StowType.largeTitle, color = Stow.colors.text, modifier = Modifier.weight(1f),
              maxLines = 1, overflow = TextOverflow.Ellipsis)
-        ToolbarButton(Icons.Rounded.Search, "Search", onSearch)
+        ToolbarButton(Icons.Rounded.Search, tr("Search"), onSearch)
         Spacer(Modifier.width(10.dp))
         val update = LocalUpdateAvailable.current
-        ToolbarButton(Icons.Rounded.Settings, if (update) "Settings, update available" else "Settings", onSettings, dot = update)
+        ToolbarButton(Icons.Rounded.Settings, if (update) tr("Settings, update available") else tr("Settings"), onSettings, dot = update)
     }
 }
 
@@ -107,9 +108,9 @@ fun ToolbarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: 
     Box {
         Box(Modifier.size(44.dp).pressScale(interaction).clip(CircleShape).background(Stow.colors.chip)
                 .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current,
-                           onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+                           onClickLabel = tr(label), role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = Stow.colors.text, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = tr(label), tint = Stow.colors.text, modifier = Modifier.size(22.dp))
         }
         if (dot) UpdateDot(Modifier.align(Alignment.TopEnd).offset(x = (-3).dp, y = 3.dp))
     }
@@ -120,9 +121,9 @@ fun ToolbarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: 
 fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     Box(Modifier.fillMaxWidth().statusBarsPadding().height(52.dp)) {
         Box(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(44.dp).clip(CircleShape)
-                .clickable(onClickLabel = "Back", role = androidx.compose.ui.semantics.Role.Button, onClick = onBack),
+                .clickable(onClickLabel = tr("Back"), role = androidx.compose.ui.semantics.Role.Button, onClick = onBack),
             contentAlignment = Alignment.Center) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Back", tint = Stow.colors.accent,
+            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = tr("Back"), tint = Stow.colors.accent,
                  modifier = Modifier.size(22.dp).offset(x = 4.dp))
         }
         Text(title, style = StowType.headline, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -192,7 +193,7 @@ fun HomeScreen(
     var showWatched by rememberSaveable { mutableStateOf(false) }
     val group = groups.firstOrNull { it.id == groupId }
     Column(Modifier.fillMaxSize()) {
-        LargeTitleBar("Home", onSearch, onSettings)
+        LargeTitleBar(tr("Home"), onSearch, onSettings)
         // The banners open and fold away (the feed slides with them) instead of popping; each keeps
         // its last text while it folds.
         val lastUpdate = rememberLast(update)
@@ -204,13 +205,13 @@ fun HomeScreen(
             SignInPromptCard(notes.onSignIn, notes.onDismissPrompt)
         }
         ChipRow {
-            Chip("All", group == null, onClick = { groupId = null })
+            Chip(tr("All"), group == null, onClick = { groupId = null })
             groups.forEach { g ->
                 Chip(g.name, group?.id == g.id, onClick = { groupId = if (group?.id == g.id) null else g.id },
                      onLongClick = { onEditGroup(g.id) })
             }
-            Chip(if (groups.isEmpty()) "New group" else "", false, onClick = onNewGroup,
-                 leading = { Icon(Icons.Filled.Add, contentDescription = "New group", tint = Stow.colors.text, modifier = Modifier.size(18.dp)) })
+            Chip(if (groups.isEmpty()) tr("New group") else "", false, onClick = onNewGroup,
+                 leading = { Icon(Icons.Filled.Add, contentDescription = tr("New group"), tint = Stow.colors.text, modifier = Modifier.size(18.dp)) })
         }
         val columns = cardColumns
         // Only the recommendations go on and on, as on YouTube; a group ends at its channels' newest.
@@ -231,8 +232,8 @@ fun HomeScreen(
                         return@LazyColumn
                     }
                     if (recommended.isEmpty()) {
-                        val note = if (notes.signedIn) "YouTube's recommendations show here after the next check. Until then, here's what's new from your channels."
-                                   else "What's new from your channels. Sign in to YouTube in Settings to see its recommendations here too."
+                        val note = if (notes.signedIn) tr("YouTube's recommendations show here after the next check. Until then, here's what's new from your channels.")
+                                   else tr("What's new from your channels. Sign in to YouTube in Settings to see its recommendations here too.")
                         item(key = "no-recs") {
                             Text(note, style = StowType.footnote, color = Stow.colors.secondaryText, modifier = itemMotion().padding(horizontal = 16.dp, vertical = 4.dp))
                         }
@@ -240,8 +241,8 @@ fun HomeScreen(
                     // New videos after a refresh fade in while the rest slide down; switching chips fades one list into the other.
                     videoCards(videos, columns, { "all-" + it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                     moreOrEnd(homeMore) {
-                        EndNote(modifier = itemMotion(), text = if (videos.isEmpty()) "Nothing here yet. Pull down to check your channels."
-                                                                      else "That's everything for now. Pull up to check for new videos.")
+                        EndNote(modifier = itemMotion(), text = if (videos.isEmpty()) tr("Nothing here yet. Pull down to check your channels.")
+                                                                      else tr("That's everything for now. Pull up to check for new videos."))
                     }
                 } else {
                     val videos = Feeds.group(group, everything)
@@ -250,15 +251,15 @@ fun HomeScreen(
                     if (group.channels.isEmpty()) {
                         item(key = "empty-group") {
                             Column(itemMotion().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                EmptyState("“${group.name}” has no channels yet.")
-                                TextButton(onClick = { onEditGroup(group.id) }) { Text("Add channels", color = Color3D()) }
+                                EmptyState(tr("“%s” has no channels yet.", group.name))
+                                TextButton(onClick = { onEditGroup(group.id) }) { Text(tr("Add channels"), color = Color3D()) }
                             }
                         }
                     } else {
                         videoCards(fresh, columns, { "g-" + it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                         item(key = "caught-up") {
                             CaughtUp(todaySeconds, watched.size, showWatched, onToggle = { showWatched = !showWatched }, onReport = onReport,
-                                     what = "That's everything new from ${group.name}.", modifier = itemMotion())
+                                     what = tr("That's everything new from %s.", group.name), modifier = itemMotion())
                         }
                         if (showWatched) videoCards(watched, columns, { "gw-" + it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                     }
@@ -289,10 +290,10 @@ private fun ExpiredBanner(onSignIn: () -> Unit, onDismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
             .background(Stow.colors.chip).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("YouTube signed you out.", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text,
+        Text(tr("YouTube signed you out."), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text,
              maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        TextButton(onClick = onSignIn) { Text("Sign in", color = Color3D(), fontWeight = FontWeight.SemiBold) }
-        IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Stow.colors.secondaryText, modifier = Modifier.size(18.dp)) }
+        TextButton(onClick = onSignIn) { Text(tr("Sign in"), color = Color3D(), fontWeight = FontWeight.SemiBold) }
+        IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = tr("Close"), tint = Stow.colors.secondaryText, modifier = Modifier.size(18.dp)) }
     }
 }
 
@@ -301,11 +302,11 @@ private fun ExpiredBanner(onSignIn: () -> Unit, onDismiss: () -> Unit) {
 private fun SignInPromptCard(onSignIn: () -> Unit, onDismiss: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                .background(Stow.colors.chip).padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-        Text("Sign in to YouTube on this phone for Home, Subscriptions and members-only videos.",
+        Text(tr("Sign in to YouTube on this phone for Home, Subscriptions and members-only videos."),
              style = StowType.subheadline, color = Stow.colors.text, modifier = Modifier.padding(end = 6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text("Not now", color = Stow.colors.secondaryText) }
-            TextButton(onClick = onSignIn) { Text("Sign in", color = Color3D(), fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = onDismiss) { Text(tr("Not now"), color = Stow.colors.secondaryText) }
+            TextButton(onClick = onSignIn) { Text(tr("Sign in"), color = Color3D(), fontWeight = FontWeight.SemiBold) }
         }
     }
 }
@@ -314,42 +315,42 @@ private fun SignInPromptCard(onSignIn: () -> Unit, onDismiss: () -> Unit) {
 @Composable
 private fun FollowSomeChannels(notes: HomeNotes, onSearch: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(if (notes.signedIn) "Follow channels to see their new videos here" else "Sign in to YouTube for your Home and Subscriptions, or just follow some channels",
+        Text(if (notes.signedIn) tr("Follow channels to see their new videos here") else tr("Sign in to YouTube for your Home and Subscriptions, or just follow some channels"),
              style = StowType.title3, color = Stow.colors.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
         if (!notes.signedIn) {
-            PillButton("Sign in to YouTube", null, notes.onSignIn, filled = true)
+            PillButton(tr("Sign in to YouTube"), null, notes.onSignIn, filled = true)
             Spacer(Modifier.height(10.dp))
         }
-        PillButton("Add a channel", Icons.Filled.Add, notes.onAddChannel, filled = notes.signedIn)
+        PillButton(tr("Add a channel"), Icons.Filled.Add, notes.onAddChannel, filled = notes.signedIn)
         if (notes.signedIn) {
             Spacer(Modifier.height(10.dp))
-            PillButton("Import from YouTube", Icons.Rounded.Subscriptions, notes.onImport)
+            PillButton(tr("Import from YouTube"), Icons.Rounded.Subscriptions, notes.onImport)
         }
         Spacer(Modifier.height(10.dp))
-        PillButton("Search YouTube", Icons.Rounded.Search, onSearch)
+        PillButton(tr("Search YouTube"), Icons.Rounded.Search, onSearch)
     }
 }
 
 /** The end of Home, instead of an endless feed. */
 @Composable
 private fun CaughtUp(todaySeconds: Long, watchedCount: Int, showingWatched: Boolean, onToggle: () -> Unit, onReport: () -> Unit,
-                     what: String = "That's everything new from your channels.", modifier: Modifier = Modifier) {
+                     what: String = tr("That's everything new from your channels."), modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(60.dp).clip(CircleShape).background(StowGradient), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Check, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(14.dp))
-        Text("You're All Caught Up", style = StowType.title3, color = Stow.colors.text)
+        Text(tr("You're All Caught Up"), style = StowType.title3, color = Stow.colors.text)
         Spacer(Modifier.height(4.dp))
         Text(what, style = StowType.subheadline, color = Stow.colors.secondaryText, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
-        Text("Watched today: ${Format.minutes(todaySeconds)}", style = StowType.footnote, color = Stow.colors.secondaryText,
+        Text(tr("Watched today: %s", Format.minutes(todaySeconds)), style = StowType.footnote, color = Stow.colors.secondaryText,
              modifier = Modifier.clickable(onClick = onReport).padding(4.dp))
         if (watchedCount > 0) {
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onToggle) {
-                Text(if (showingWatched) "Hide watched videos" else "Show watched videos ($watchedCount)", color = Color3D())
+                Text(if (showingWatched) tr("Hide watched videos") else tr("Show watched videos (%s)", watchedCount), color = Color3D())
             }
         }
     }
@@ -367,7 +368,7 @@ fun SubscriptionsScreen(
     feed: List<VideoItem>, channels: List<SubscriptionChannel>, actions: VideoActions,
     onAllChannels: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onRefresh: suspend () -> Unit,
     emptyText: String,
-    endText: String = "That's everything for now. Pull up for new videos.",
+    endText: String = tr("That's everything for now. Pull up for new videos."),
     /** YouTube's next pages of the feed (older videos); null when there's no asking for them. */
     more: MorePages? = null,
 ) {
@@ -375,7 +376,7 @@ fun SubscriptionsScreen(
     val avatars = channels.associate { it.id to it.avatarUrl }
     val shown = feed.filter { selected == null || it.video.channelId == selected }
     Column(Modifier.fillMaxSize()) {
-        LargeTitleBar("Subscriptions", onSearch, onSettings)
+        LargeTitleBar(tr("Subscriptions"), onSearch, onSettings)
         Row(verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -392,12 +393,12 @@ fun SubscriptionsScreen(
                                                         tween(Motion.SHORT), label = "name")
                         Box(Modifier.border(2.dp, ring, CircleShape).padding(3.dp)) { ChannelAvatar(channel.avatarUrl, 52.dp, name = channel.title) }
                         Spacer(Modifier.height(4.dp))
-                        Text(channel.title, fontSize = 11.sp, color = name,
+                        Text(plain(channel.title), fontSize = 11.sp, color = name,
                              maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                 }
             }
-            TextButton(onClick = onAllChannels) { Text("All", color = Color3D(), fontWeight = FontWeight.Medium) }
+            TextButton(onClick = onAllChannels) { Text(tr("All"), color = Color3D(), fontWeight = FontWeight.Medium) }
         }
         // The picked channel's row opens under the avatars (and folds away), keeping its name while it folds.
         val lastSelected = rememberLast(selected)
@@ -405,7 +406,7 @@ fun SubscriptionsScreen(
             val id = lastSelected.orEmpty()
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(channels.firstOrNull { it.id == id }?.title.orEmpty(), fontWeight = FontWeight.Medium, color = Stow.colors.text, modifier = Modifier.weight(1f))
-                TextButton(onClick = { actions.openChannel(id) }) { Text("View channel", color = Color3D()) }
+                TextButton(onClick = { actions.openChannel(id) }) { Text(tr("View channel"), color = Color3D()) }
             }
         }
         val columns = cardColumns
@@ -448,8 +449,8 @@ private fun LazyListScope.moreOrEnd(more: MorePages?, end: @Composable LazyItemS
     when {
         more != null && more.failed -> item(key = "more-failed") {
             Column(itemMotion().fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Couldn't load more videos.", style = StowType.footnote, color = Stow.colors.secondaryText)
-                TextButton(onClick = more.load) { Text("Try again", color = Color3D()) }
+                Text(tr("Couldn't load more videos."), style = StowType.footnote, color = Stow.colors.secondaryText)
+                TextButton(onClick = more.load) { Text(tr("Try again"), color = Color3D()) }
             }
         }
         more != null && more.hasMore -> item(key = "more") {
@@ -475,7 +476,7 @@ fun Color3D() = Stow.colors.accent
 /** How many grey placeholder rows show while a list loads. */
 private const val PLACEHOLDERS = 5
 
-private enum class ChannelTab(val label: String) { VIDEOS("Videos"), LIVE("Live") }
+private enum class ChannelTab(val label: String) { VIDEOS(tr("Videos")), LIVE(tr("Live")) }
 
 /** What a channel's page loads and shows (pure, so it's tested). */
 object ChannelPageRules {
@@ -512,7 +513,7 @@ fun ChannelScreen(
                 // Grey rows shaped like the videos while they load, so the page doesn't jump when they come.
                 loading -> Column(Modifier.padding(top = 8.dp)) { repeat(PLACEHOLDERS) { PlaceholderRow() } }
                 loadError != null -> LoadError(loadError, onRetry)
-                else -> EmptyState("No videos from this channel.")
+                else -> EmptyState(tr("No videos from this channel."))
             }
             return
         }
@@ -522,26 +523,26 @@ fun ChannelScreen(
                     ChannelAvatar(channel?.avatarUrl ?: page?.avatarUrl ?: avatarUrl ?: LocalChannelAvatars.current[videos.firstOrNull()?.video?.channelId], 72.dp, name = title)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(plain(title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(channel?.handle ?: page?.handle, Format.count(videos.size, "recent video")).joinToString(" · "),
                              fontSize = 13.sp, color = Stow.colors.secondaryText)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             follow?.let { FollowPill(it) }
-                            PillButton(if (groupNames.isEmpty()) "Add to group" else groupNames.joinToString(", "),
+                            PillButton(if (groupNames.isEmpty()) tr("Add to group") else groupNames.joinToString(", "),
                                        if (groupNames.isEmpty()) Icons.Filled.Add else Icons.Rounded.Check, onGroups)
                         }
                     }
                 }
                 if (channel == null) {
-                    Text("Not followed yet: these are its latest videos on YouTube. Follow it and Stow checks it for new ones.",
+                    Text(tr("Not followed yet: these are its latest videos on YouTube. Follow it and Stow checks it for new ones."),
                          fontSize = 13.sp, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 ChipRow {
                     ChannelTab.entries.forEach { t -> Chip(t.label, tab == t, onClick = { tab = t }) }
                     Spacer(Modifier.width(8.dp))
-                    Chip("Latest", !oldestFirst, onClick = { oldestFirst = false })
-                    Chip("Oldest", oldestFirst, onClick = { oldestFirst = true })
+                    Chip(tr("Latest"), !oldestFirst, onClick = { oldestFirst = false })
+                    Chip(tr("Oldest"), oldestFirst, onClick = { oldestFirst = true })
                 }
             }
             val sorted = if (oldestFirst) listed.reversed() else listed
@@ -549,10 +550,10 @@ fun ChannelScreen(
                 Row(itemMotion().fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.CircularProgressIndicator(color = Stow.colors.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Getting the latest videos from YouTube…", fontSize = 13.sp, color = Stow.colors.secondaryText)
+                    Text(tr("Getting the latest videos from YouTube…"), fontSize = 13.sp, color = Stow.colors.secondaryText)
                 }
             } else if (loadError != null) item("error") { Box(itemMotion()) { LoadError(loadError, onRetry) } }
-            if (sorted.isEmpty() && !loading) item("empty") { Box(itemMotion()) { EmptyState(if (tab == ChannelTab.LIVE) "No past live streams." else "No recent videos.") } }
+            if (sorted.isEmpty() && !loading) item("empty") { Box(itemMotion()) { EmptyState(if (tab == ChannelTab.LIVE) tr("No past live streams.") else tr("No recent videos.")) } }
             // Latest ↔ Oldest and Videos ↔ Live slide and fade the rows instead of swapping them.
             items(sorted, key = { it.id }) { item -> VideoRow(item, actions, showChannel = false, modifier = itemMotion()) }
         } }
@@ -567,14 +568,14 @@ data class FollowState(val followed: Boolean, val onFollow: () -> Unit, val onUn
 @Composable
 private fun FollowPill(state: FollowState) {
     if (!state.followed) {
-        PillButton("Follow", Icons.Filled.Add, state.onFollow, filled = true)
+        PillButton(tr("Follow"), Icons.Filled.Add, state.onFollow, filled = true)
         return
     }
     var menu by remember { mutableStateOf(false) }
     Box {
-        PillButton("Following", Icons.Rounded.Check, { menu = true })
+        PillButton(tr("Following"), Icons.Rounded.Check, { menu = true })
         androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Remove channel", color = androidx.compose.ui.graphics.Color(0xFFFF3B30)) },
+            androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Remove channel"), color = androidx.compose.ui.graphics.Color(0xFFFF3B30)) },
                                                         onClick = { menu = false; state.onUnfollow() })
         }
     }
@@ -584,10 +585,10 @@ private fun FollowPill(state: FollowState) {
 @Composable
 private fun LoadError(message: String, onRetry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Couldn't get this channel's videos from YouTube.", style = StowType.subheadline, color = Stow.colors.text, textAlign = TextAlign.Center)
+        Text(tr("Couldn't get this channel's videos from YouTube."), style = StowType.subheadline, color = Stow.colors.text, textAlign = TextAlign.Center)
         Text(message, style = StowType.footnote, color = Stow.colors.secondaryText, textAlign = TextAlign.Center,
              maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        TextButton(onClick = onRetry) { Text("Try Again", color = Stow.colors.accent) }
+        TextButton(onClick = onRetry) { Text(tr("Try Again"), color = Stow.colors.accent) }
     }
 }
 
@@ -641,7 +642,7 @@ fun SearchScreen(
                 throw e
             } catch (e: Exception) {
                 if (!isActive) return@launch
-                error = e.message?.lineSequence()?.firstOrNull()?.removePrefix("ERROR: ")?.takeIf { it.isNotBlank() } ?: "Check the connection and try again."
+                error = e.message?.lineSequence()?.firstOrNull()?.removePrefix("ERROR: ")?.takeIf { it.isNotBlank() } ?: tr("Check the connection and try again.")
             } finally {
                 // A newer search replaced this one: it's still loading.
                 if (isActive) loading = false
@@ -664,7 +665,7 @@ fun SearchScreen(
     val showingResults = submitted != null && query == submitted
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Stow.colors.text) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = Stow.colors.text) }
             Row(Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(50)).background(Stow.colors.chip)
                     .padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.foundation.text.BasicTextField(
@@ -675,7 +676,7 @@ fun SearchScreen(
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { search(field.text) }),
                     modifier = Modifier.weight(1f).focusRequester(focus).padding(vertical = 10.dp),
                     decorationBox = { inner ->
-                        if (field.text.isEmpty()) Text("Search YouTube", color = Stow.colors.secondaryText, fontSize = 16.sp)
+                        if (field.text.isEmpty()) Text(tr("Search YouTube"), color = Stow.colors.secondaryText, fontSize = 16.sp)
                         inner()
                     },
                 )
@@ -684,7 +685,7 @@ fun SearchScreen(
                        exit = fadeOut(tween(100))) {
                     IconButton(onClick = { field = androidx.compose.ui.text.input.TextFieldValue(""); focus.requestFocus(); keyboard?.show() },
                                modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = tr("Clear"), tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
                     }
                 }
                 if (field.text.isEmpty()) Spacer(Modifier.height(36.dp))
@@ -693,13 +694,13 @@ fun SearchScreen(
         // YouTube's filters, over the results only; changing one searches again at once.
         Appear(showingResults, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
             ChipRow {
-                FilterChip("Upload date", uploadDate, SearchFilters.UploadDate.entries, SearchFilters.UploadDate.ANY, { it.label }) {
+                FilterChip(tr("Upload date"), uploadDate, SearchFilters.UploadDate.entries, SearchFilters.UploadDate.ANY, { it.label }) {
                     submitted?.let { q -> search(q, filters.copy(uploadDate = it)) }
                 }
-                FilterChip("Length", length, SearchFilters.Length.entries, SearchFilters.Length.ANY, { it.label }) {
+                FilterChip(tr("Length"), length, SearchFilters.Length.entries, SearchFilters.Length.ANY, { it.label }) {
                     submitted?.let { q -> search(q, filters.copy(length = it)) }
                 }
-                FilterChip("Sort by", sort, SearchFilters.Sort.entries, SearchFilters.Sort.RELEVANCE, { it.label }) {
+                FilterChip(tr("Sort by"), sort, SearchFilters.Sort.entries, SearchFilters.Sort.RELEVANCE, { it.label }) {
                     submitted?.let { q -> search(q, filters.copy(sort = it)) }
                 }
             }
@@ -715,27 +716,27 @@ fun SearchScreen(
                         loading -> items(PLACEHOLDERS, key = { "ph-$it" }) { PlaceholderCard(itemMotion()) }
                         error != null -> item("error") {
                             Column(itemMotion().fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Couldn't search YouTube.", style = StowType.subheadline, color = Stow.colors.text)
+                                Text(tr("Couldn't search YouTube."), style = StowType.subheadline, color = Stow.colors.text)
                                 Text(error.orEmpty(), style = StowType.footnote, color = Stow.colors.secondaryText, textAlign = TextAlign.Center,
                                      maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                                TextButton(onClick = { submitted?.let { search(it, filters) } }) { Text("Try Again", color = Stow.colors.accent) }
+                                TextButton(onClick = { submitted?.let { search(it, filters) } }) { Text(tr("Try Again"), color = Stow.colors.accent) }
                             }
                         }
                         results.isEmpty() -> item("none") {
                             Box(itemMotion()) {
-                                EmptyState(if (filters.isDefault) "No videos found for “$submitted”." else "No videos found for “$submitted” with these filters.")
+                                EmptyState(if (filters.isDefault) tr("No videos found for “%s”.", submitted) else tr("No videos found for “%s” with these filters.", submitted))
                             }
                         }
                         else -> {
                             val resultActions = actions.copy(play = { onPlay(results, it) })
                             videoCards(results, columns, { "r-" + it.id }) { v, m -> FeedVideo(v, LocalChannelAvatars.current[v.video.channelId], resultActions, m) }
-                            item("note") { Box(itemMotion()) { EmptyState("Shorts and live streams are left out.", PaddingValues(24.dp)) } }
+                            item("note") { Box(itemMotion()) { EmptyState(tr("Shorts and live streams are left out."), PaddingValues(24.dp)) } }
                         }
                     }
                 }
                 query.isEmpty() -> {
                     if (recent.isEmpty()) {
-                        item("hint") { Box(itemMotion()) { EmptyState("Search all of YouTube. Shorts and live streams are left out.") } }
+                        item("hint") { Box(itemMotion()) { EmptyState(tr("Search all of YouTube. Shorts and live streams are left out.")) } }
                     }
                     items(recent, key = { "h-$it" }) { text -> SuggestionRow(text, history = true, onClick = { search(text) }, onRemove = { onRemoveRecent(text) }, modifier = itemMotion()) }
                 }
@@ -752,7 +753,7 @@ fun SearchScreen(
                     }
                     if (yours.isNotEmpty()) {
                         item("yours") {
-                            Text("Your videos", style = StowType.footnote, fontWeight = FontWeight.SemiBold, color = Stow.colors.secondaryText,
+                            Text(tr("Your videos"), style = StowType.footnote, fontWeight = FontWeight.SemiBold, color = Stow.colors.secondaryText,
                                  modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp))
                         }
                         items(yours, key = { "y-" + it.id }) { VideoRow(it, actions) }
@@ -779,7 +780,7 @@ private fun <T> FilterChip(name: String, value: T, options: List<T>, none: T, la
             options.forEach { option ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(label(option)) },
-                    trailingIcon = { if (option == value) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Stow.colors.accent) },
+                    trailingIcon = { if (option == value) Icon(Icons.Rounded.Check, contentDescription = tr("Selected"), tint = Stow.colors.accent) },
                     onClick = {
                         open = false
                         if (option != value) onPick(option)
@@ -798,10 +799,10 @@ private fun SuggestionRow(text: String, history: Boolean, onClick: () -> Unit, o
         Icon(if (history) Icons.Rounded.History else Icons.Rounded.Search, contentDescription = null,
              tint = Stow.colors.secondaryText, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
-        Text(text, fontSize = 16.sp, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(plain(text), fontSize = 16.sp, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (onRemove != null) {
             IconButton(onClick = onRemove) {
-                Icon(Icons.Rounded.Close, contentDescription = "Remove “$text”", tint = Stow.colors.secondaryText, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Close, contentDescription = tr("Remove “%s”", text), tint = Stow.colors.secondaryText, modifier = Modifier.size(18.dp))
             }
         }
     }

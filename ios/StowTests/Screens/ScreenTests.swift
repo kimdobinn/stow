@@ -151,6 +151,18 @@ import UIKit
         LaunchRoutes.apply(to: shell, repository: repository, arguments: ["Stow", "-tab", "you", "-open", "history"])
         #expect(shell.tab == .you)
         #expect(shell.youPath == [.history])
+        // Settings on one of its tabs; a tab that doesn't exist opens Settings as usual.
+        shell.youPath = []
+        LaunchRoutes.apply(to: shell, repository: repository, arguments: ["Stow", "-tab", "you", "-open", "settings:downloads,settings:nope,account"])
+        #expect(shell.youPath == [.settingsTab(.downloads), .settings, .account])
+    }
+
+    @Test func settingsHasFiveTabsNamedInEitherLanguage() {
+        #expect(SettingsTab.allCases == [.general, .account, .playback, .downloads, .about])
+        // The app hosting the tests stays in English.
+        let english = SettingsTab.allCases.map(\.label)
+        #expect(english == ["General", "Account", "Playback", "Downloads", "About"])
+        #expect(english.map { Localized.text($0, korean: true) } == ["일반", "계정", "재생", "다운로드", "정보"])
     }
 }
 

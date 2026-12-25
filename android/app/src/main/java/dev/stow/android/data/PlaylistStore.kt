@@ -1,5 +1,6 @@
 package dev.stow.android.data
 
+import dev.stow.android.i18n.tr
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +19,7 @@ class PlaylistStore(context: Context) {
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
 
     fun create(name: String, firstVideo: String? = null): Playlist {
-        val playlist = Playlist(UUID.randomUUID().toString(), name.trim().ifEmpty { "Playlist" }, listOfNotNull(firstVideo), System.currentTimeMillis())
+        val playlist = Playlist(UUID.randomUUID().toString(), name.trim().ifEmpty { tr("Playlist") }, listOfNotNull(firstVideo), System.currentTimeMillis())
         change { listOf(playlist) + it }
         return playlist
     }

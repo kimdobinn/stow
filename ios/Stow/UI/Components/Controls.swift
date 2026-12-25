@@ -72,13 +72,17 @@ struct PillButton: View {
     let label: String
     var systemImage: String?
     var filled = false
+    /// The symbol in another colour than the label (a like that's given).
+    var imageTint: Color?
     let action: () -> Void
     @Environment(\.stowColors) private var colors
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage {
+                    if let imageTint { Image(systemName: systemImage).foregroundStyle(imageTint) } else { Image(systemName: systemImage) }
+                }
                 Text(label).lineLimit(1)
             }
             .font(.subheadline.weight(.semibold))
@@ -200,16 +204,16 @@ struct NameAlert: ViewModifier {
     let title: String
     @Binding var isPresented: Bool
     var initial = ""
-    var confirm = "Save"
+    var confirm = tr("Save")
     let onSave: (String) -> Void
     @State private var name = ""
 
     func body(content: Content) -> some View {
         content
             .alert(title, isPresented: $isPresented) {
-                TextField("Name", text: $name)
+                TextField(tr("Name"), text: $name)
                     .textInputAutocapitalization(.sentences)
-                Button("Cancel", role: .cancel) {}
+                Button(tr("Cancel"), role: .cancel) {}
                 Button(confirm) {
                     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty { onSave(trimmed) }
@@ -222,7 +226,7 @@ struct NameAlert: ViewModifier {
 }
 
 extension View {
-    func nameAlert(_ title: String, isPresented: Binding<Bool>, initial: String = "", confirm: String = "Save",
+    func nameAlert(_ title: String, isPresented: Binding<Bool>, initial: String = "", confirm: String = tr("Save"),
                    onSave: @escaping (String) -> Void) -> some View {
         modifier(NameAlert(title: title, isPresented: isPresented, initial: initial, confirm: confirm, onSave: onSave))
     }

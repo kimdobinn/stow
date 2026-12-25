@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
@@ -184,9 +185,9 @@ fun LevelPill(levels: ScreenLevels, modifier: Modifier = Modifier) {
         Row(Modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val (icon, name) = when {
-                shown.zone == DragZone.BRIGHTNESS -> Icons.Filled.BrightnessMedium to "Brightness"
-                shown.level < 0.01f -> Icons.AutoMirrored.Filled.VolumeOff to "Volume"
-                else -> Icons.AutoMirrored.Filled.VolumeUp to "Volume"
+                shown.zone == DragZone.BRIGHTNESS -> Icons.Filled.BrightnessMedium to tr("Brightness")
+                shown.level < 0.01f -> Icons.AutoMirrored.Filled.VolumeOff to tr("Volume")
+                else -> Icons.AutoMirrored.Filled.VolumeUp to tr("Volume")
             }
             Icon(icon, contentDescription = name, tint = Color.White, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))

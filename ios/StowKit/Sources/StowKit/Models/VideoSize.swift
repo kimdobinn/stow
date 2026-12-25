@@ -14,18 +14,18 @@ public enum VideoSize: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var label: String {
         switch self {
-        case .large: "Large"
-        case .medium: "Medium"
-        case .small: "Small"
+        case .large: tr("Large")
+        case .medium: tr("Medium")
+        case .small: tr("Small")
         }
     }
 
     /// What it looks like, for the picker.
     public var detail: String {
         switch self {
-        case .large: "One video across, as on YouTube"
-        case .medium: "Two across"
-        case .small: "A list with small pictures"
+        case .large: tr("One video across, as on YouTube")
+        case .medium: tr("Two across")
+        case .small: tr("A list with small pictures")
         }
     }
 

@@ -7,11 +7,11 @@ extension Shell {
     func queue(_ item: VideoItem, next: Bool) {
         guard playback != nil, let player, let current = player.currentId else {
             playback = PlaybackRequest(queue: [item.id], startId: item.id)
-            notify("Playing now")
+            notify(tr("Playing now"))
             return
         }
         guard current != item.id else { return }
         if next { player.playNext(item.id) } else { player.addToQueue(item.id) }
-        notify(next ? "Plays next" : "Added to queue")
+        notify(next ? tr("Plays next") : tr("Added to queue"))
     }
 }

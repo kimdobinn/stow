@@ -1,5 +1,6 @@
 package dev.stow.android.ui
 
+import dev.stow.android.i18n.tr
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -14,6 +15,8 @@ import dev.stow.android.data.AppTheme
 import dev.stow.android.data.DownloadQuality
 import dev.stow.android.data.StreamQuality
 import dev.stow.android.data.VideoSize
+import dev.stow.android.i18n.AppLanguage
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.GridView
 import dev.stow.android.data.WatchedCleanup
 import androidx.compose.material.icons.rounded.AutoDelete
@@ -51,7 +54,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import dev.stow.android.ui.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,13 +88,26 @@ import androidx.compose.material.icons.rounded.Sync
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The account, channels, downloads and the app itself, in YouTube's plain settings style. */
+/** Settings' groups, one showing at a time. */
+private enum class SettingsTab(val label: String) {
+    GENERAL("General"), ACCOUNT("Account"), PLAYBACK("Playback"), DOWNLOADS("Downloads"), ABOUT("About")
+}
+
+/**
+ * The language and look, the account and channels, playback, downloads and the app itself, in
+ * YouTube's plain settings style, a tab for each.
+ */
 @Composable
 fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, onReport: () -> Unit, onGroups: () -> Unit,
                    onUpdate: () -> Unit, onBack: () -> Unit,
                    onSignIn: () -> Unit = {}, onManageChannels: () -> Unit = {}, onImport: () -> Unit = {}, notify: (String) -> Unit = {},
                    /** The feed's first pictures, for the preview under Video size. */
-                   previewThumbnails: List<String?> = emptyList()) {
+                   previewThumbnails: List<String?> = emptyList(),
+                   /** "account": open on the account's tab (the sign-in notification). */
+                   initialTab: String? = null) {
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (initialTab == "account") SettingsTab.ACCOUNT else SettingsTab.GENERAL) }
+    val language by repository.prefs.language.collectAsStateWithLifecycle()
+    var pickLanguage by remember { mutableStateOf(false) }
     val groups by repository.groups.collectAsStateWithLifecycle()
     val autoplay by repository.prefs.autoplay.collectAsStateWithLifecycle()
     val calm by repository.prefs.calm.collectAsStateWithLifecycle()
@@ -121,78 +137,130 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     }
 
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
-        BackTopBar("Settings", onBack)
+        BackTopBar(tr("Settings"), onBack)
+        // One group at a time, picked from the chips, instead of everything in one long scroll.
+        ChipRow { SettingsTab.entries.forEach { Chip(it.label, tab == it, onClick = { tab = it }) } }
+        // Each tab scrolls by itself, from its top.
+        androidx.compose.runtime.key(tab) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp + tabBarSpace())) {
-            AccountSections(repository, onSignIn, onManageChannels, onImport, notify)
-            Section("Appearance") {
-                ThemePicker(theme, repository.prefs::setTheme)
-                HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = Stow.colors.divider)
-                SettingRow(Icons.Rounded.GridView, Blue, "Video size",
-                           if (videoSize == VideoSize.LARGE) videoSize.label else "${videoSize.label}: more videos on a screen",
-                           onClick = { pickVideoSize = true }, chevron = true, last = true)
-            }
-            Section("Watching") {
-                SettingRow(Icons.Rounded.BarChart, Purple, "Your week", "Time watched per day and channel", onClick = onReport, chevron = true)
-                SettingRow(Icons.Rounded.Folder, Orange, "Channel groups",
-                           if (groups.isEmpty()) "Home can show just the channels you pick" else Format.count(groups.size, "group"),
-                           onClick = onGroups, chevron = true)
-                SettingRow(Icons.Rounded.PlayArrow, Blue, "Autoplay next video", if (autoplay) "Plays the next video in the list" else "Stops at the end of each video",
-                           onClick = { repository.prefs.setAutoplay(!autoplay) }) {
-                    StowSwitch(autoplay, repository.prefs::setAutoplay)
+            when (tab) {
+                SettingsTab.GENERAL -> {
+                    // Named in both languages, so it's found from either.
+                    Section("Language · 언어", first = true) {
+                        SettingRow(Icons.Rounded.Language, Blue, tr("Language"), language.label, onClick = { pickLanguage = true }, chevron = true, last = true)
+                    }
+                    Section(tr("Appearance")) {
+                        ThemePicker(theme, repository.prefs::setTheme)
+                        HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = Stow.colors.divider)
+                        SettingRow(Icons.Rounded.GridView, Blue, tr("Video size"),
+                                   if (videoSize == VideoSize.LARGE) videoSize.label else tr("%s: more videos on a screen", tr(videoSize.label)),
+                                   onClick = { pickVideoSize = true }, chevron = true)
+                        SettingRow(Icons.Rounded.HideImage, Teal, tr("Calm mode"), tr("Titles only, no thumbnails"),
+                                   onClick = { repository.prefs.setCalm(!calm) }) {
+                            StowSwitch(calm, repository.prefs::setCalm)
+                        }
+                        SettingRow(Icons.Rounded.Contrast, Gray, tr("Black and white"), tr("The app in grayscale (videos stay in color)"),
+                                   onClick = { repository.prefs.setGrayscale(!grayscale) }, last = true) {
+                            StowSwitch(grayscale, repository.prefs::setGrayscale)
+                        }
+                    }
                 }
-                SettingRow(Icons.Rounded.HighQuality, Purple, "Streaming quality",
-                           if (streamQuality == StreamQuality.AUTO) "Auto: by your connection" else streamQuality.label,
-                           onClick = { pickStreamQuality = true }, chevron = true)
-                SettingRow(Icons.Rounded.HideImage, Teal, "Calm mode", "Titles only, no thumbnails",
-                           onClick = { repository.prefs.setCalm(!calm) }) {
-                    StowSwitch(calm, repository.prefs::setCalm)
+                SettingsTab.ACCOUNT -> {
+                    AccountSections(repository, onSignIn, onManageChannels, onImport, notify)
+                    Section(tr("Channel groups")) {
+                        SettingRow(Icons.Rounded.Folder, Orange, tr("Channel groups"),
+                                   if (groups.isEmpty()) tr("Home can show just the channels you pick") else Format.count(groups.size, "group"),
+                                   onClick = onGroups, chevron = true, last = true)
+                    }
                 }
-                SettingRow(Icons.Rounded.Contrast, Gray, "Black and white", "The app in grayscale (videos stay in color)",
-                           onClick = { repository.prefs.setGrayscale(!grayscale) }, last = true) {
-                    StowSwitch(grayscale, repository.prefs::setGrayscale)
+                SettingsTab.PLAYBACK -> {
+                    Section(tr("Playback"), first = true) {
+                        SettingRow(Icons.Rounded.PlayArrow, Blue, tr("Autoplay next video"), if (autoplay) tr("Plays the next video in the list") else tr("Stops at the end of each video"),
+                                   onClick = { repository.prefs.setAutoplay(!autoplay) }) {
+                            StowSwitch(autoplay, repository.prefs::setAutoplay)
+                        }
+                        SettingRow(Icons.Rounded.HighQuality, Purple, tr("Streaming quality"),
+                                   if (streamQuality == StreamQuality.AUTO) tr("Auto: by your connection") else streamQuality.label,
+                                   onClick = { pickStreamQuality = true }, chevron = true, last = true)
+                    }
+                    Section(tr("Watching")) {
+                        SettingRow(Icons.Rounded.BarChart, Purple, tr("Your week"), tr("Time watched per day and channel"), onClick = onReport, chevron = true, last = true)
+                    }
+                }
+                SettingsTab.DOWNLOADS -> {
+                    Section(tr("Downloads"), footer = tr("Videos download when you tap the download button or add them to a playlist."), first = true) {
+                        SettingRow(Icons.Rounded.Wifi, Blue, tr("Download on Wi-Fi only"), if (wifiOnly) tr("Waits for Wi-Fi") else tr("Also uses mobile data"),
+                                   onClick = { repository.setWifiOnly(!wifiOnly) }) {
+                            StowSwitch(wifiOnly, repository::setWifiOnly)
+                        }
+                        SettingRow(Icons.Rounded.HighQuality, Purple, tr("Quality"),
+                                   if (quality == DownloadQuality.BEST) tr("Best available") else tr("Up to %s", tr(quality.label)),
+                                   onClick = { pickQuality = true }, chevron = true)
+                        SettingRow(Icons.Rounded.SdStorage, Gray, tr("Storage used"), storage?.let(Format::bytes) ?: "…", last = true)
+                    }
+                    Section(tr("Delete")) {
+                        SettingRow(Icons.Rounded.AutoDelete, Orange, tr("Delete watched downloads after"),
+                                   if (cleanup == WatchedCleanup.NEVER) tr("Never: they stay until you delete them") else tr("%s · videos stay in your lists", tr(cleanup.label)),
+                                   onClick = { pickCleanup = true }, chevron = true)
+                        SettingRow(Icons.Rounded.DeleteSweep, Orange, tr("Delete watched downloads"), tr("Frees space; videos stay in your lists"),
+                                   onClick = { confirmDeleteWatched = true })
+                        SettingRow(Icons.Rounded.DeleteForever, Red, tr("Delete all downloads"), tr("Every video on this phone, watched or not"),
+                                   onClick = { confirmDeleteAll = true }, destructive = true, last = true)
+                    }
+                }
+                SettingsTab.ABOUT -> {
+                    Section(tr("About"), first = true) {
+                        UpdateRow(updater, onUpdate)
+                    }
+                    Section(tr("Downloader")) {
+                        SettingRow(Icons.Rounded.SystemUpdateAlt, Green, tr("Update yt-dlp"),
+                                   if (updating) tr("Updating…") else tr("Version %s · checks daily by itself", ytdlp ?: "…"),
+                                   onClick = if (updating) null else ({
+                                       updating = true
+                                       scope.launch {
+                                           YtDlp.updateIfDue(context, repository.prefs, force = true)
+                                           updating = false
+                                       }
+                                   }), last = true)
+                    }
                 }
             }
-            Section("Downloads", footer = "Videos download when you tap the download button or add them to a playlist.") {
-                SettingRow(Icons.Rounded.Wifi, Blue, "Download on Wi-Fi only", if (wifiOnly) "Waits for Wi-Fi" else "Also uses mobile data",
-                           onClick = { repository.setWifiOnly(!wifiOnly) }) {
-                    StowSwitch(wifiOnly, repository::setWifiOnly)
-                }
-                SettingRow(Icons.Rounded.HighQuality, Purple, "Quality",
-                           if (quality == DownloadQuality.BEST) "Best available" else "Up to ${quality.label}",
-                           onClick = { pickQuality = true }, chevron = true)
-                SettingRow(Icons.Rounded.SdStorage, Gray, "Storage used", storage?.let(Format::bytes) ?: "…")
-                SettingRow(Icons.Rounded.AutoDelete, Orange, "Delete watched downloads after",
-                           if (cleanup == WatchedCleanup.NEVER) "Never: they stay until you delete them" else "${cleanup.label} · videos stay in your lists",
-                           onClick = { pickCleanup = true }, chevron = true)
-                SettingRow(Icons.Rounded.DeleteSweep, Orange, "Delete watched downloads", "Frees space; videos stay in your lists",
-                           onClick = { confirmDeleteWatched = true })
-                SettingRow(Icons.Rounded.DeleteForever, Red, "Delete all downloads", "Every video on this phone, watched or not",
-                           onClick = { confirmDeleteAll = true }, destructive = true, last = true)
-            }
-            Section("Downloader") {
-                SettingRow(Icons.Rounded.SystemUpdateAlt, Green, "Update yt-dlp",
-                           if (updating) "Updating…" else "Version ${ytdlp ?: "…"} · checks daily by itself",
-                           onClick = if (updating) null else ({
-                               updating = true
-                               scope.launch {
-                                   YtDlp.updateIfDue(context, repository.prefs, force = true)
-                                   updating = false
-                               }
-                           }), last = true)
-            }
-            Section("About") {
-                UpdateRow(updater, onUpdate)
-            }
+        }
         }
     }
 
+    if (pickLanguage) {
+        AlertDialog(
+            onDismissRequest = { pickLanguage = false },
+            title = { Text("Language · 언어") },
+            text = {
+                Column {
+                    AppLanguage.entries.forEach { option ->
+                        // The app changes as it's picked: no restart.
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .selectable(option == language, role = Role.RadioButton) {
+                                    repository.prefs.setLanguage(option)
+                                    pickLanguage = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(option == language, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
+                                        modifier = Modifier.padding(horizontal = 8.dp))
+                            Text(option.label, style = StowType.body, color = Stow.colors.text)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickLanguage = false }) { Text(tr("Done")) } },
+        )
+    }
     if (pickQuality) {
         AlertDialog(
             onDismissRequest = { pickQuality = false },
-            title = { Text("Download quality") },
+            title = { Text(tr("Download quality")) },
             text = {
                 Column {
-                    Text("The highest a download takes. Videos without it download at the next best. Videos already downloaded stay as they are.",
+                    Text(tr("The highest a download takes. Videos without it download at the next best. Videos already downloaded stay as they are."),
                          style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(bottom = 8.dp))
                     DownloadQuality.entries.forEach { option ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -205,7 +273,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                             RadioButton(option == quality, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
                                         modifier = Modifier.padding(horizontal = 8.dp))
                             Column {
-                                Text(option.label + if (option == DownloadQuality.P1080) " (default)" else "",
+                                Text(if (option == DownloadQuality.P1080) tr("%s (default)", tr(option.label)) else option.label,
                                      style = StowType.body, color = Stow.colors.text)
                                 Text(option.detail, style = StowType.footnote, color = Stow.colors.secondaryText)
                             }
@@ -213,19 +281,19 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickQuality = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { pickQuality = false }) { Text(tr("Done")) } },
         )
     }
     if (pickVideoSize) {
         AlertDialog(
             onDismissRequest = { pickVideoSize = false },
-            title = { Text("Video size") },
+            title = { Text(tr("Video size")) },
             text = {
                 // It scrolls on a short screen (a phone on its side).
                 Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                     val config = androidx.compose.ui.platform.LocalConfiguration.current
                     FeedPreview(videoSize, previewThumbnails)
-                    Text(FeedPreviewRules.summary(videoSize, config.screenWidthDp, config.screenHeightDp) + " in Home, Subscriptions and search.",
+                    Text(tr("%s in Home, Subscriptions and search.", FeedPreviewRules.summary(videoSize, config.screenWidthDp, config.screenHeightDp)),
                          style = StowType.footnote, color = Stow.colors.secondaryText, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                          modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
                     VideoSize.entries.forEach { option ->
@@ -237,23 +305,23 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                             RadioButton(option == videoSize, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
                                         modifier = Modifier.padding(horizontal = 8.dp))
                             Column {
-                                Text(option.label + if (option == VideoSize.LARGE) " (default)" else "", style = StowType.body, color = Stow.colors.text)
+                                Text(if (option == VideoSize.LARGE) tr("%s (default)", tr(option.label)) else option.label, style = StowType.body, color = Stow.colors.text)
                                 Text(option.detail, style = StowType.footnote, color = Stow.colors.secondaryText)
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickVideoSize = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { pickVideoSize = false }) { Text(tr("Done")) } },
         )
     }
     if (pickStreamQuality) {
         AlertDialog(
             onDismissRequest = { pickStreamQuality = false },
-            title = { Text("Streaming quality") },
+            title = { Text(tr("Streaming quality")) },
             text = {
                 Column {
-                    Text("For videos that aren't downloaded. The player's settings change it for one video.",
+                    Text(tr("For videos that aren't downloaded. The player's settings change it for one video."),
                          style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(bottom = 8.dp))
                     StreamQuality.entries.forEach { option ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -266,7 +334,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                             RadioButton(option == streamQuality, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
                                         modifier = Modifier.padding(horizontal = 8.dp))
                             Column {
-                                Text(option.label + if (option == StreamQuality.AUTO) " (default)" else "",
+                                Text(if (option == StreamQuality.AUTO) tr("%s (default)", tr(option.label)) else option.label,
                                      style = StowType.body, color = Stow.colors.text)
                                 Text(option.detail, style = StowType.footnote, color = Stow.colors.secondaryText)
                             }
@@ -274,16 +342,16 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickStreamQuality = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { pickStreamQuality = false }) { Text(tr("Done")) } },
         )
     }
     if (pickCleanup) {
         AlertDialog(
             onDismissRequest = { pickCleanup = false },
-            title = { Text("Delete watched downloads after") },
+            title = { Text(tr("Delete watched downloads after")) },
             text = {
                 Column {
-                    Text("Downloads you've watched are deleted this long after you last played them. They stay in your lists, and can be downloaded again.",
+                    Text(tr("Downloads you've watched are deleted this long after you last played them. They stay in your lists, and can be downloaded again."),
                          style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(bottom = 8.dp))
                     WatchedCleanup.entries.forEach { option ->
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -296,7 +364,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                                         val playing = (context.applicationContext as? dev.stow.android.StowApplication)?.playing
                                         val deleted = withContext(Dispatchers.IO) { repository.cleanUpWatchedDownloads(playing) }
                                         if (deleted > 0) {
-                                            notify(if (deleted == 1) "Deleted 1 watched download" else "Deleted $deleted watched downloads")
+                                            notify(if (deleted == 1) tr("Deleted 1 watched download") else tr("Deleted %s watched downloads", deleted))
                                             storage = withContext(Dispatchers.IO) { repository.storageUsedBytes() }
                                         }
                                     }
@@ -305,37 +373,37 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                             verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(option == cleanup, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
                                         modifier = Modifier.padding(horizontal = 8.dp))
-                            Text(option.label + if (option == WatchedCleanup.NEVER) " (default)" else "", style = StowType.body, color = Stow.colors.text)
+                            Text(if (option == WatchedCleanup.NEVER) tr("%s (default)", tr(option.label)) else option.label, style = StowType.body, color = Stow.colors.text)
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pickCleanup = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { pickCleanup = false }) { Text(tr("Done")) } },
         )
     }
     if (confirmDeleteAll) {
         val count = remember { repository.downloadIds().size }
         AlertDialog(
             onDismissRequest = { confirmDeleteAll = false },
-            title = { Text("Delete all downloads?") },
+            title = { Text(tr("Delete all downloads?")) },
             text = {
-                Text("Deletes ${if (count == 1) "1 video" else "$count videos"} (${storage?.let(Format::bytes) ?: "…"}) from this phone " +
-                     "and stops downloads under way. Videos stay in your lists; they aren't downloaded again unless you ask.")
+                Text(tr("Deletes %s (%s) from this phone and stops downloads under way. Videos stay in your lists; they aren't downloaded again unless you ask.",
+                        Format.count(count, "video"), storage?.let(Format::bytes) ?: "…"))
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDeleteAll = false
                     repository.deleteAllDownloads()
                     storage = repository.storageUsedBytes()
-                }) { Text("Delete All") }
+                }) { Text(tr("Delete All")) }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteAll = false }) { Text(tr("Cancel")) } },
         )
     }
     if (confirmDeleteWatched) {
         AlertDialog(
             onDismissRequest = { confirmDeleteWatched = false },
-            title = { Text("Delete watched downloads?") },
+            title = { Text(tr("Delete watched downloads?")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDeleteWatched = false
@@ -343,9 +411,9 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                         .filter { it.watched && it.state == DownloadState.DOWNLOADED }
                         .forEach { repository.deleteDownload(it.id) }
                     storage = repository.storageUsedBytes()
-                }) { Text("Delete") }
+                }) { Text(tr("Delete")) }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteWatched = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteWatched = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -369,60 +437,60 @@ private fun AccountSections(repository: Repository, onSignIn: () -> Unit, onMana
     val status by engine.checkStatus.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
     val cookies = rememberCookiesImport(engine, notify)
-    val since = account.since.takeIf { it > 0 }?.let { java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(it)) }
-    Section("YouTube account") {
+    val since = account.since.takeIf { it > 0 }?.let { java.text.SimpleDateFormat(tr("d MMM"), dev.stow.android.i18n.Strings.locale).format(java.util.Date(it)) }
+    Section(tr("YouTube account"), first = true) {
         when (account.state) {
             AccountState.SIGNED_OUT -> {
-                SettingRow(Icons.Rounded.AccountCircle, Red, "Sign in to YouTube",
-                           "Not signed in. Optional: for Home, Subscriptions and members-only videos.", onClick = onSignIn, chevron = true)
-                SettingRow(Icons.Rounded.Description, Gray, "Use a cookies.txt file", "From a desktop browser", onClick = cookies.start, last = true)
+                SettingRow(Icons.Rounded.AccountCircle, Red, tr("Sign in to YouTube"),
+                           tr("Not signed in. Optional: for Home, Subscriptions and members-only videos."), onClick = onSignIn, chevron = true)
+                SettingRow(Icons.Rounded.Description, Gray, tr("Use a cookies.txt file"), tr("From a desktop browser"), onClick = cookies.start, last = true)
             }
             AccountState.SIGNED_IN -> {
                 SettingRow(Icons.Rounded.AccountCircle, Red, "YouTube",
-                           listOfNotNull("Signed in", since?.let { "since $it" }).joinToString(" · ") +
-                               if (account.source == Standalone.SOURCE_FILE) " · from a cookies.txt file" else "")
-                SettingRow(Icons.Rounded.Sync, Green, "Sync watched with YouTube",
-                           syncError?.let { "Couldn't sync: $it" } ?: if (sync) "Watched here shows on YouTube, and back" else "Off",
+                           listOfNotNull(tr("Signed in"), since?.let { tr("since %s", it) }).joinToString(" · ") +
+                               if (account.source == Standalone.SOURCE_FILE) tr(" · from a cookies.txt file") else "")
+                SettingRow(Icons.Rounded.Sync, Green, tr("Sync watched with YouTube"),
+                           syncError?.let { tr("Couldn't sync: %s", it) } ?: if (sync) tr("Watched here shows on YouTube, and back") else tr("Off"),
                            onClick = { engine.setSyncWatched(!sync) }) {
                     StowSwitch(sync, engine::setSyncWatched)
                 }
-                SettingRow(Icons.Rounded.Description, Gray, "Use a cookies.txt file", "Replaces the sign-in", onClick = cookies.start)
-                SettingRow(Icons.AutoMirrored.Rounded.Logout, Red, "Sign out", "Deletes the sign-in from this phone",
+                SettingRow(Icons.Rounded.Description, Gray, tr("Use a cookies.txt file"), tr("Replaces the sign-in"), onClick = cookies.start)
+                SettingRow(Icons.AutoMirrored.Rounded.Logout, Red, tr("Sign out"), tr("Deletes the sign-in from this phone"),
                            onClick = { confirmSignOut = true }, destructive = true, last = true)
             }
             AccountState.EXPIRED -> {
-                SettingRow(Icons.Rounded.AccountCircle, Red, "YouTube signed you out. Sign in again.",
-                           "Home, Subscriptions and members-only videos wait for a new sign-in", destructive = true)
-                SettingRow(Icons.Rounded.Login, Blue, "Sign in again", "Google's sign-in page", onClick = onSignIn, chevron = true)
-                SettingRow(Icons.Rounded.Description, Gray, "Use a cookies.txt file", "Replaces the sign-in", onClick = cookies.start)
-                SettingRow(Icons.AutoMirrored.Rounded.Logout, Red, "Sign out", "Deletes the sign-in from this phone",
+                SettingRow(Icons.Rounded.AccountCircle, Red, tr("YouTube signed you out. Sign in again."),
+                           tr("Home, Subscriptions and members-only videos wait for a new sign-in"), destructive = true)
+                SettingRow(Icons.Rounded.Login, Blue, tr("Sign in again"), tr("Google's sign-in page"), onClick = onSignIn, chevron = true)
+                SettingRow(Icons.Rounded.Description, Gray, tr("Use a cookies.txt file"), tr("Replaces the sign-in"), onClick = cookies.start)
+                SettingRow(Icons.AutoMirrored.Rounded.Logout, Red, tr("Sign out"), tr("Deletes the sign-in from this phone"),
                            onClick = { confirmSignOut = true }, destructive = true, last = true)
             }
         }
     }
     val signedIn = account.state == AccountState.SIGNED_IN
-    Section("Channels", footer = if (signedIn) "While Stow is open, YouTube's Subscriptions is read every minute, and each channel here is also checked about every 15 minutes."
-                               else "Stow checks your channels about every 15 minutes, and when you pull down to refresh.") {
-        SettingRow(Icons.Rounded.Subscriptions, Orange, "Your channels (${status.channelCount})", checkStatusText(status),
+    Section(tr("Channels"), footer = if (signedIn) tr("While Stow is open, YouTube's Subscriptions is read every minute, and each channel here is also checked about every 15 minutes.")
+                               else tr("Stow checks your channels about every 15 minutes, and when you pull down to refresh.")) {
+        SettingRow(Icons.Rounded.Subscriptions, Orange, tr("Your channels (%s)", status.channelCount), checkStatusText(status),
                    onClick = onManageChannels, chevron = true, last = !signedIn)
         if (signedIn) {
-            SettingRow(Icons.Rounded.CloudDownload, Red, "Import from YouTube", "Pick from your subscriptions", onClick = onImport,
+            SettingRow(Icons.Rounded.CloudDownload, Red, tr("Import from YouTube"), tr("Pick from your subscriptions"), onClick = onImport,
                        chevron = true, last = true)
         }
     }
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of YouTube?") },
-            text = { Text("Home and Subscriptions empty, and members-only videos hide until you sign in again. Downloads stay.") },
+            title = { Text(tr("Sign out of YouTube?")) },
+            text = { Text(tr("Home and Subscriptions empty, and members-only videos hide until you sign in again. Downloads stay.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false
                     engine.signOut()
-                    notify("Signed out of YouTube")
-                }) { Text("Sign Out", color = Red) }
+                    notify(tr("Signed out of YouTube"))
+                }) { Text(tr("Sign Out"), color = Red) }
             },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -431,20 +499,20 @@ private fun AccountSections(repository: Repository, onSignIn: () -> Unit, onMana
 private fun checkStatusText(status: Standalone.CheckStatus, now: Long = System.currentTimeMillis()): String {
     val errors = status.channelErrors.size
     return when {
-        status.isChecking -> "Checking now…"
+        status.isChecking -> tr("Checking now…")
         status.failedCheckStreak >= Standalone.FAILING_STREAK && status.lastCheck?.errors?.isNotEmpty() == true ->
-            "Checks are failing: ${status.lastCheck.errors.first()}"
-        status.backoffUntil > now -> "YouTube asked Stow to slow down. It'll try again later."
-        status.channelCount == 0 -> "Add channels to check them for new videos"
+            tr("Checks are failing: %s", status.lastCheck.errors.first())
+        status.backoffUntil > now -> tr("YouTube asked Stow to slow down. It'll try again later.")
+        status.channelCount == 0 -> tr("Add channels to check them for new videos")
         status.lastCheck?.offline == true && status.lastCheck.finishedAt >= status.lastReadAt -> listOf(
-            "Couldn't reach YouTube " + Format.ago(java.util.Date(status.lastCheck.finishedAt), now).replaceFirstChar { it.lowercase() },
+            tr("Couldn't reach YouTube %s", Format.ago(java.util.Date(status.lastCheck.finishedAt), now).replaceFirstChar { it.lowercase() }),
             Format.count(status.channelCount, "channel"),
         ).joinToString(" · ")
-        status.lastReadAt <= 0 -> "Not checked yet"
+        status.lastReadAt <= 0 -> tr("Not checked yet")
         else -> listOfNotNull(
-            "Checked " + Format.ago(java.util.Date(status.lastReadAt), now).replaceFirstChar { it.lowercase() },
+            tr("Checked %s", Format.ago(java.util.Date(status.lastReadAt), now).replaceFirstChar { it.lowercase() }),
             Format.count(status.channelCount, "channel"),
-            (if (errors == 1) "1 channel had errors" else "$errors channels had errors").takeIf { errors > 0 },
+            (if (errors == 1) tr("1 channel had errors") else tr("%s channels had errors", errors)).takeIf { errors > 0 },
         ).joinToString(" · ")
     }
 }
@@ -457,15 +525,15 @@ private fun UpdateRow(updater: Updater, onUpdate: () -> Unit) {
     val current = updater.currentVersion
     val downloading = install as? Updater.Install.Downloading
     val (title, subtitle) = when {
-        downloading != null -> "Update to ${downloading.release.version}" to
-            "Downloading… ${(downloading.bytes * 100 / downloading.release.apkSize.coerceAtLeast(1)).coerceIn(0, 100)}%"
-        install is Updater.Install.Installing || install is Updater.Install.Confirm -> "Update to ${install.release?.version}" to "Installing…"
+        downloading != null -> tr("Update to %s", downloading.release.version) to
+            tr("Downloading… %s%%", (downloading.bytes * 100 / downloading.release.apkSize.coerceAtLeast(1)).coerceIn(0, 100))
+        install is Updater.Install.Installing || install is Updater.Install.Confirm -> tr("Update to %s", install.release?.version) to tr("Installing…")
         else -> when (val c = check) {
-            is Updater.Check.Available -> "Update to ${c.release.version}" to "You have $current · see what's new"
-            Updater.Check.Checking -> "Stow $current" to "Checking for updates…"
-            Updater.Check.UpToDate -> "Stow $current" to "Up to date · checks daily by itself"
-            Updater.Check.Unknown -> "Stow $current" to "Tap to check for updates"
-            is Updater.Check.Failed -> "Stow $current" to "${c.message} Tap to try again."
+            is Updater.Check.Available -> tr("Update to %s", c.release.version) to tr("You have %s · see what's new", current)
+            Updater.Check.Checking -> "Stow $current" to tr("Checking for updates…")
+            Updater.Check.UpToDate -> "Stow $current" to tr("Up to date · checks daily by itself")
+            Updater.Check.Unknown -> "Stow $current" to tr("Tap to check for updates")
+            is Updater.Check.Failed -> "Stow $current" to tr("%s Tap to try again.", c.message)
         }
     }
     val available = check is Updater.Check.Available
@@ -534,9 +602,10 @@ private fun MiniScreen(colors: StowColors, modifier: Modifier) {
 
 /** An inset grouped section: a small header, rounded rows, and an optional note under it. */
 @Composable
-private fun Section(title: String, footer: String? = null, content: @Composable () -> Unit) {
+private fun Section(title: String, footer: String? = null, first: Boolean = false, content: @Composable () -> Unit) {
+    // A tab's first section sits right under the chips.
     Text(title, style = StowType.footnote, fontWeight = FontWeight.SemiBold, color = Stow.colors.secondaryText,
-         modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 7.dp))
+         modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = if (first) 10.dp else 24.dp, bottom = 7.dp))
     Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Stow.colors.raised)) {
         content()
     }

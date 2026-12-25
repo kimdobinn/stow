@@ -24,6 +24,11 @@ final class AppServices {
         Self.applyDebugReset()
         #endif
         repository = Repository.live(youtube: YtDlpTool(direct: DirectStream()))
+        // Before anything writes text: the language picked in Settings (the phone's own by default).
+        // The app hosting unit tests stays in English, whatever the simulator's language is.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            AppLanguage.shared.apply(repository.prefs.language)
+        }
         repository.onYouTubeSignedOut = { Self.notifySignedOut() }
         shell = Shell(repository: repository)
         player = PlaybackController(repository: repository)
@@ -68,8 +73,8 @@ final class AppServices {
     /// YouTube stopped taking the phone's sign-in (once per time it happens).
     static func notifySignedOut() {
         let content = UNMutableNotificationContent()
-        content.title = "YouTube signed you out of Stow"
-        content.body = "Sign in again in Settings for Home, Subscriptions and members-only videos."
+        content.title = tr("YouTube signed you out of Stow")
+        content.body = tr("Sign in again in Settings for Home, Subscriptions and members-only videos.")
         let request = UNNotificationRequest(identifier: "dev.stow.ios.youtube-signed-out", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }
