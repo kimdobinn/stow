@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.15",
+          "buildVersion": "18",
+          "date": "2026-12-25",
+          "localizedDescription": "한국어를 지원합니다. 설정 > 일반 > Language · 언어에서 고르면 바로 바뀝니다. 휴대폰이 한국어면 처음부터 한국어로 나옵니다.\n\n- Korean: pick it in Settings > General > Language. The app follows the phone's language by default.\n- Settings is now five tabs (General, Account, Playback, Downloads, About) instead of one long list.\n- A like button on the watch page, when you're signed in to YouTube.\n\n- 설정이 다섯 개의 탭(일반, 계정, 재생, 다운로드, 정보)으로 나뉘었습니다.\n- YouTube에 로그인한 경우 재생 화면에 좋아요 버튼이 생겼습니다.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.15/Stow-0.2.15.ipa",
+          "size": 16748823,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.14",
           "buildVersion": "17",
           "date": "2026-12-25",
