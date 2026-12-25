@@ -42,7 +42,7 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
 @Suite struct ContinueWatchingTests {
     private func streamed(_ id: String, at positionMs: Int, of durationMs: Int, minutesAgo: Double, seconds: Int? = nil,
                           watched: Bool = false, live: String? = nil) -> VideoItem {
-        VideoItem(video: video(id, seconds: seconds, live: live), sent: nil, local: nil, watchedOnMac: watched,
+        VideoItem(video: video(id, seconds: seconds, live: live), local: nil, watched: watched,
                   saved: SavedPosition(positionMs: positionMs, durationMs: durationMs, updatedAt: base.addingTimeInterval(-minutesAgo * 60)))
     }
 
@@ -64,11 +64,11 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
     @Test func aDownloadUsesItsOwnPlace() {
         var local = LocalVideo(id: "down0000001", state: .downloaded, fileName: "d.mp4", durationMs: 600_000, positionMs: 200_000)
         local.updatedAt = base
-        let item = VideoItem(video: video("down0000001"), sent: nil, local: local, watchedOnMac: false,
+        let item = VideoItem(video: video("down0000001"), local: local, watched: false,
                              saved: SavedPosition(positionMs: 5_000, durationMs: 600_000))
         #expect(ContinueWatching.shelf([item]).map(\.id) == ["down0000001"])
         local.positionMs = 0
-        #expect(ContinueWatching.shelf([VideoItem(video: video("down0000001"), sent: nil, local: local, watchedOnMac: false)]).isEmpty)
+        #expect(ContinueWatching.shelf([VideoItem(video: video("down0000001"), local: local, watched: false)]).isEmpty)
     }
 
     @Test func atMostTen() {
@@ -79,46 +79,20 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
     }
 }
 
-@Suite struct AutoDownloadTests {
-    @Test func newestFewSinceItWasTurnedOn() {
-        let since = base
-        let videos = [
-            video("old00000001", published: since.addingTimeInterval(-60)),
-            video("new00000001", published: since.addingTimeInterval(100)),
-            video("new00000002", published: since.addingTimeInterval(400)),
-            video("new00000003", published: since.addingTimeInterval(300)),
-            video("new00000004", published: since.addingTimeInterval(200)),
-            video("short000001", published: since.addingTimeInterval(500), seconds: 40),
-            video("live0000001", published: since.addingTimeInterval(500), live: "is_live"),
-            video("soon0000001", published: since.addingTimeInterval(500), live: "is_upcoming"),
-            video("undated0001"),
-            video("other000001", channel: "UCb", published: since.addingTimeInterval(500)),
-            video("past0000001", channel: "UCc", published: since.addingTimeInterval(50), live: "wasLive"),
-            // The same video twice (a channel's list and YouTube's Subscriptions).
-            video("new00000002", published: since.addingTimeInterval(400)),
-        ]
-        let channels = ["UCa": since, "UCc": since]
-        #expect(AutoDownload.newVideos(videos, channels: channels, known: []).map(\.id)
-                == ["new00000002", "new00000003", "new00000004", "past0000001"])
-        // One the phone already has (or deleted) isn't replaced by an older one.
-        #expect(AutoDownload.newVideos(videos, channels: channels, known: ["new00000003"]).map(\.id)
-                == ["new00000002", "new00000004", "past0000001"])
-        #expect(AutoDownload.newVideos(videos, channels: [:], known: []).isEmpty)
-    }
-
+@Suite struct WatchedCleanupTests {
     @Test func watchedDownloadsGoAfterTheChosenTime() {
         func item(_ id: String, daysAgo: Double, watched: Bool, state: DownloadState = .downloaded) -> VideoItem {
             var local = LocalVideo(id: id, state: state, fileName: "\(id).mp4")
             local.updatedAt = base.addingTimeInterval(-daysAgo * 86_400)
-            return VideoItem(video: video(id), sent: nil, local: local, watchedOnMac: watched)
+            return VideoItem(video: video(id), local: local, watched: watched)
         }
         let items = [item("aaaaaaaaaa1", daysAgo: 2, watched: true), item("aaaaaaaaaa2", daysAgo: 0.5, watched: true),
                      item("aaaaaaaaaa3", daysAgo: 40, watched: false), item("aaaaaaaaaa4", daysAgo: 10, watched: true),
                      item("aaaaaaaaaa5", daysAgo: 40, watched: true, state: .queued)]
-        #expect(AutoDownload.expiredWatched(items, after: .never, now: base).isEmpty)
-        #expect(AutoDownload.expiredWatched(items, after: .day, now: base).map(\.id) == ["aaaaaaaaaa1", "aaaaaaaaaa4"])
-        #expect(AutoDownload.expiredWatched(items, after: .week, now: base).map(\.id) == ["aaaaaaaaaa4"])
-        #expect(AutoDownload.expiredWatched(items, after: .month, now: base).isEmpty)
+        #expect(WatchedCleanup.never.expired(items, now: base).isEmpty)
+        #expect(WatchedCleanup.day.expired(items, now: base).map(\.id) == ["aaaaaaaaaa1", "aaaaaaaaaa4"])
+        #expect(WatchedCleanup.week.expired(items, now: base).map(\.id) == ["aaaaaaaaaa4"])
+        #expect(WatchedCleanup.month.expired(items, now: base).isEmpty)
         #expect(WatchedCleanup.allCases.map(\.label) == ["Never", "1 day", "1 week", "1 month"])
     }
 }
@@ -127,31 +101,24 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
 @Suite struct HomeSearchDownloadRepositoryTests {
     private func makeDemo(defaults: UserDefaults = freshDefaults(), directory: URL = temporaryDirectory(),
                           youtube: FakeYouTube = FakeYouTube()) -> Repository {
-        Repository(config: nil, youtube: youtube, demo: true, defaults: defaults, directory: directory,
-                   tokenStore: InMemoryTokenStore(), network: FixedNetwork(.wifi))
+        Repository(youtube: youtube, demo: true, defaults: defaults, directory: directory,
+                   network: FixedNetwork(.wifi))
     }
 
-    @Test func prefsKeepTheNewSettings() {
+    @Test func prefsKeepTheCleanUp() {
         let defaults = freshDefaults()
         let prefs = Prefs(defaults: defaults)
         #expect(prefs.deleteWatchedAfter == .never)
-        #expect(prefs.autoDownloadChannels.isEmpty)
         prefs.deleteWatchedAfter = .week
-        prefs.setAutoDownload("UCa", true, since: base)
-        prefs.setAutoDownload("UCb", true, since: base)
-        prefs.setAutoDownload("UCb", false)
-        // Turning it on again keeps the first time (videos since then still count).
-        prefs.setAutoDownload("UCa", true, since: base.addingTimeInterval(500))
         let again = Prefs(defaults: defaults)
         #expect(again.deleteWatchedAfter == .week)
-        #expect(again.autoDownloadChannels == ["UCa": base])
     }
 
     @Test func aStreamedVideoStaysOnTheShelfAfterARelaunch() {
         let saved = ["part0000001": SavedPosition(positionMs: 120_000, durationMs: 600_000, video: video("part0000001")),
                      "nometa00001": SavedPosition(positionMs: 120_000, durationMs: 600_000),
                      "done0000001": SavedPosition(positionMs: 590_000, durationMs: 600_000, video: video("done0000001"))]
-        let merged = Repository.mergeItems(sent: [], channels: [], local: [:], watchedHere: [], feeds: YouTubeFeeds(), searched: [], saved: saved)
+        let merged = Repository.mergeItems(channels: [], local: [:], watchedHere: [], feeds: YouTubeFeeds(), searched: [], saved: saved)
         #expect(merged.order == ["part0000001"])
         let item = merged.items["part0000001"]
         #expect(item?.fromSearch == true && item?.saved?.positionMs == 120_000)
@@ -195,7 +162,7 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
 
     @Test func aVideoOnlyInHistoryStaysListed() {
         let watched = video("found000001")
-        let merged = Repository.mergeItems(sent: [], channels: [], local: [:], watchedHere: [], feeds: YouTubeFeeds(), searched: [],
+        let merged = Repository.mergeItems(channels: [], local: [:], watchedHere: [], feeds: YouTubeFeeds(), searched: [],
                                            history: [watched])
         #expect(merged.order == ["found000001"])
         // Kept out of Home and the other lists, like a search result.
@@ -215,24 +182,6 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(repository.prefs.recentSearches == ["cats"])
     }
 
-    @Test func newVideosFromAChannelSetToDownloadAutomaticallyAreQueued() async throws {
-        let defaults = freshDefaults()
-        let rick = "UCuAXFkgsw1L7xaCfnd5JJOw"
-        // Turned on before the samples' dates, so all of them are new.
-        Prefs(defaults: defaults).setAutoDownload(rick, true, since: .distantPast)
-        let repository = makeDemo(defaults: defaults)
-        #expect(repository.isAutoDownloading(rick))
-        repository.start()
-        // Rick's newest three; the oldest isn't fetched.
-        for id in ["dQw4w9WgXcQ", "lYBUbBu4W08", "yPYZpwSpKmA"] {
-            #expect(repository.local[id] != nil, "\(id) queued")
-        }
-        #expect(repository.local["AC3Ejf7vPEY"] == nil)
-        await repository.downloads.waitUntilIdle()
-        repository.setAutoDownload(rick, false)
-        #expect(!repository.isAutoDownloading(rick))
-    }
-
     @Test func theCleanUpDeletesOnlyOldWatchedDownloads() async throws {
         let repository = makeDemo()
         repository.start()
@@ -246,25 +195,5 @@ private let base = Date(timeIntervalSince1970: 1_800_000_000)
         // Still listed, no longer downloaded.
         #expect(repository.item(id) != nil)
         #expect(repository.item(id)?.state == nil)
-    }
-}
-
-@MainActor
-@Suite struct StandaloneAutoDownloadTests {
-    @Test func aFollowedChannelsNewVideosAreQueuedOnTheirOwn() async throws {
-        let setup = try StandaloneRepositoryTests.make()
-        let repository = setup.repository
-        repository.chooseStandalone()
-        repository.start()
-        let channel = StandaloneRepositoryTests.channelId
-        // Turned on before the fixtures' dates: all their videos count as new.
-        repository.prefs.setAutoDownload(channel, true, since: .distantPast)
-        let engine = try #require(repository.standalone)
-        _ = try await engine.addChannel(input: "@TestChannel")
-        #expect(await eventually { repository.channel(channel)?.recent.count == 3 })
-        // Queued like a tap on Download (the network is off here, so they wait), the past stream too.
-        #expect(await eventually { Set(repository.downloads.queuedIds) == ["vid00000001", "str00000001", "vid00000002"] })
-        #expect(repository.local["vid00000001"]?.requestedAt == nil)
-        #expect(setup.server.firebaseRequests.isEmpty)
     }
 }

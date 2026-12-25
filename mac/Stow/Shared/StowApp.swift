@@ -24,33 +24,6 @@ enum StowMain {
             Task { exit(await Snapshot.run() ? 0 : 1) }
             NSApplication.shared.run()
         }
-        if CommandLine.arguments.contains(PhoneRestore.argument) {
-            Task { exit(await PhoneRestore.run() ? 0 : 1) }
-            dispatchMain()
-        }
-        if CommandLine.arguments.contains(DeployRules.argument) {
-            Task { exit(await DeployRules.run() ? 0 : 1) }
-            dispatchMain()
-        }
-        if CommandLine.arguments.contains(PhonePush.argument) {
-            Task { exit(await PhonePush.run() ? 0 : 1) }
-            dispatchMain()
-        }
-        if CommandLine.arguments.contains(PhoneHost.argument) {
-            setvbuf(stdout, nil, _IOLBF, 0)
-            Task { exit(await PhoneHost.run() ? 0 : 1) }
-            dispatchMain()
-        }
-        if CommandLine.arguments.contains(PhoneCheck.argument) {
-            setvbuf(stdout, nil, _IOLBF, 0)
-            Task { exit(await PhoneCheck.run() ? 0 : 1) }
-            dispatchMain()
-        }
-        if CommandLine.arguments.contains(RemoteDemo.argument) {
-            setvbuf(stdout, nil, _IOLBF, 0)
-            Task { exit(await RemoteDemo.run() ? 0 : 1) }
-            dispatchMain()
-        }
         if CommandLine.arguments.contains(PlaybackDemo.argument) {
             setvbuf(stdout, nil, _IOLBF, 0)
             Task { exit(await PlaybackDemo.run() ? 0 : 1) }
@@ -85,14 +58,14 @@ struct StowApp: App {
     init() {
         // Unit tests are hosted by the app; don't touch the network, real files or audio devices then.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
-            _model = State(initialValue: AppModel(youtube: YouTubeClient(), account: AccountManager(), alarmServices: .inert))
+            let directory = FileManager.default.temporaryDirectory.appending(path: "StowTestHost-\(getpid())", directoryHint: .isDirectory)
+            _model = State(initialValue: AppModel(youtube: YouTubeClient(), account: AccountManager(), store: Store(directory: directory),
+                                                  notifier: Notifier(), cookiesFile: directory.appending(path: "cookies.txt")))
             return
         }
-        let remote = AlarmRemote(pairingKeyFile: AppPaths.pairingKeyFile)
-        remote.askForLocalNetworkAccess()
         let alarmServices = AlarmServices(
             player: MPVPlayer(showsControls: true), sound: AlarmSound(), outputs: CoreAudioOutputs(), speaker: BluetoothSpeaker(),
-            keepAlive: KeepAlive(), power: PowerAssertions(), videoDetails: YTDLPVideoDetails(), remote: remote)
+            keepAlive: KeepAlive(), power: PowerAssertions(), videoDetails: YTDLPVideoDetails())
         let model = AppModel(youtube: YouTubeClient(), account: AccountManager(), alarmServices: alarmServices)
         Self.cleanUpChildProcesses()
         model.start()

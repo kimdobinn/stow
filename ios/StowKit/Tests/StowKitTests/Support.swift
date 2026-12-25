@@ -99,10 +99,6 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-/// A made-up project: tests never talk to a real one.
-let testConfig = FirebaseConfig(projectId: "stow-test", apiKey: "test-api-key")
-let documentsPrefix = "/v1/projects/stow-test/databases/(default)/documents"
-
 func fixture(_ name: String) throws -> String {
     guard let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures") else {
         throw StowError.parse("No fixture \(name)")
@@ -121,10 +117,6 @@ func freshDefaults() -> UserDefaults {
     let defaults = UserDefaults(suiteName: name)!
     defaults.removePersistentDomain(forName: name)
     return defaults
-}
-
-func validTokens(uid: String = "phone-uid") -> AuthTokens {
-    AuthTokens(uid: uid, idToken: "id-token-1", refreshToken: "refresh-1", expiresAt: .now.addingTimeInterval(3600))
 }
 
 /// Waits (briefly) until `condition` holds, for work the code under test starts in the background.
@@ -196,7 +188,7 @@ final class FakeYouTube: YouTubeTool, @unchecked Sendable {
 
     func release() { lock.withLock { holdDownloads = false } }
 
-    // Standalone mode's listings
+    // Listings
 
     /// By URL (":ytrec", "https://www.youtube.com/channel/UC…/streams", …).
     var flat: [String: String] = [:]
@@ -228,8 +220,8 @@ final class FakeYouTube: YouTubeTool, @unchecked Sendable {
     var flatURLs: [String] { lock.withLock { flatCalls.map(\.url) } }
 }
 
-/// Fails loudly on any request to Firebase's hosts (standalone mode must never make one): the
-/// requests are recorded, answered 500, and tests check none came.
+/// The app never asks Firebase for anything, except to copy a paired phone's channels once (see
+/// MacHandoverTests): stubs answer these hosts 500, and tests check no request came.
 let firebaseHosts: Set<String> = ["firestore.googleapis.com", "identitytoolkit.googleapis.com",
                                   "securetoken.googleapis.com", "fcm.googleapis.com"]
 

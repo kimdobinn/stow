@@ -13,7 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
- * Stream lookups (yt-dlp, a few seconds each), kept until YouTube's links expire and shared by
+ * Stream lookups (a fraction of a second, or a few when yt-dlp has to do it), kept until YouTube's links expire and shared by
  * playing and looking ahead: a video looked up while it sat on screen starts at once when tapped,
  * and one played again (to pick up where you left off) needs no second lookup. A tap on a video
  * being looked up ahead waits for that lookup instead of starting another. Main thread only.
@@ -39,9 +39,13 @@ class StreamLookups(private val context: Context, private val repository: Reposi
             try { it.await() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
         }
 
-    /** After a stream stopped working (its links expired early): the next play looks it up again. */
+    /** Videos whose direct links stopped working: yt-dlp looks those up. */
+    private val notDirect = HashSet<String>()
+
+    /** After a stream stopped working (its links expired early): the next play looks it up again, with yt-dlp. */
     fun forget(id: String) {
         cache.remove(id)
+        notDirect += id
     }
 
     /** The lookup for `item`: from the cache, the one already running, or a new one. */
@@ -64,7 +68,7 @@ class StreamLookups(private val context: Context, private val repository: Reposi
         val video = item.video
         if (item.isPlayable || video.isMembersOnly || video.liveStatus in NOT_PREFETCHED) return
         if (cached(item.id) != null || item.id in running || pending.any { it.id == item.id }) return
-        if (dataSaverOn()) return
+        if (dataSaverOn() || YtDlp.holdsOff) return
         pending.addLast(item)
         while (pending.size > MAX_PENDING) pending.removeFirst()
         if (worker?.isActive != true) worker = scope.launch { drain() }
@@ -73,6 +77,7 @@ class StreamLookups(private val context: Context, private val repository: Reposi
     private suspend fun drain() {
         while (pending.isNotEmpty()) {
             if (waiting > 0) { kotlinx.coroutines.delay(500); continue }
+            if (YtDlp.holdsOff) { pending.clear(); return }
             val now = System.currentTimeMillis()
             while (recentPrefetches.isNotEmpty() && now - recentPrefetches.first() > 60_000) recentPrefetches.removeFirst()
             if (recentPrefetches.size >= MAX_PER_MINUTE) { pending.clear(); return }
@@ -86,7 +91,7 @@ class StreamLookups(private val context: Context, private val repository: Reposi
     private fun start(item: VideoItem): Deferred<StreamInfo> = scope.async {
         val cookies = if (item.video.isMembersOnly) repository.cookiesFile() else null
         try {
-            YtDlp.stream(context, item.video, cookies).also { cache[item.id] = it }
+            YtDlp.stream(context, item.video, cookies, direct = item.id !in notDirect).also { cache[item.id] = it }
         } finally {
             cookies?.delete()
             running.remove(item.id)

@@ -93,7 +93,7 @@ extension EnvironmentValues {
         set { self[CalmKey.self] = newValue }
     }
 
-    /// Channel pictures by channel id (the Mac's channels', YouTube's feeds' and channel pages').
+    /// Channel pictures by channel id (the followed channels', YouTube's feeds' and channel pages').
     nonisolated var channelAvatars: [String: String] {
         get { self[ChannelAvatarsKey.self] }
         set { self[ChannelAvatarsKey.self] = newValue }

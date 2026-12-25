@@ -11,7 +11,6 @@ media3 = "1.11.1"
 work = "2.12.0"
 coreKtx = "1.19.1"
 coil = "3.6.3"
-codeScanner = "16.1.0"
 youtubedl = "0.18.1"
 coroutinesPlayServices = "1.10.2"
 junit = "4.13.2"
@@ -37,11 +36,9 @@ work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work"
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
-firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutinesPlayServices" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScanner" }
 json = { module = "org.json:json", version = "20240303" }
 youtubedl-library = { module = "io.github.junkfood02.youtubedl-android:library", version.ref = "youtubedl" }
 youtubedl-ffmpeg = { module = "io.github.junkfood02.youtubedl-android:ffmpeg", version.ref = "youtubedl" }

@@ -14,33 +14,27 @@ import dev.stow.android.R
 import dev.stow.android.StowApplication
 import dev.stow.android.data.DownloadState
 import dev.stow.android.data.LocalVideo
-import dev.stow.android.data.Remote
 import java.io.File
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 
-/** Downloads one video with yt-dlp as a foreground job, reporting progress to the Mac when paired. */
+/** Downloads one video with yt-dlp as a foreground job. */
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val repository = (context.applicationContext as StowApplication).repository
     private val notificationId = (inputData.getString(KEY_ID) ?: "").hashCode()
 
     override suspend fun doWork(): Result {
         val id = inputData.getString(KEY_ID) ?: return Result.failure()
-        val video = runCatching { repository.findVideo(id) }.getOrElse { e ->
-            return if (e is Remote.NotPaired) Result.failure() else Result.retry()
-        } ?: return Result.failure()
+        val video = repository.findVideo(id) ?: return Result.failure()
         val existing = repository.local[id]
         if (existing?.state == DownloadState.DOWNLOADED && existing.filePath?.let { File(it).exists() } == true) return Result.success()
         if (existing?.state == DownloadState.DELETED) return Result.success()
 
         setForeground(foregroundInfo(video.title, 0))
         repository.local.update(id) { (it ?: LocalVideo(id, DownloadState.QUEUED)).copy(state = DownloadState.DOWNLOADING, progress = 0, error = null) }
-        repository.reportDownload(id, "downloading")
 
-        // Cookies only for members-only videos: sharing the session from a second IP more than
-        // needed risks YouTube rotating it on the Mac too.
+        // Cookies only for members-only videos: the rest don't need the account.
         val cookies = if (video.isMembersOnly) repository.cookiesFile() else null
-        if (video.isMembersOnly && cookies == null && repository.isStandalone) {
+        if (video.isMembersOnly && cookies == null) {
             repository.local.update(id) { it?.copy(state = DownloadState.FAILED, error = MEMBERS_SIGNED_OUT) }
             return Result.failure()
         }
@@ -59,7 +53,6 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     state = DownloadState.DOWNLOADED, progress = 100, error = null, filePath = file.absolutePath,
                     sizeBytes = file.length(), durationMs = durationMs(file), downloadedAt = System.currentTimeMillis())
             }
-            repository.reportDownload(id, "downloaded")
             // Its comments too, to read offline (best effort).
             runCatching { repository.comments(video, fresh = true) }
             return Result.success()
@@ -73,8 +66,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             throw e
         } catch (e: Exception) {
             val message = e.message ?: e.javaClass.simpleName
-            // Standalone: YouTube no longer takes this phone's sign-in.
-            if (video.isMembersOnly && repository.isStandalone &&
+            // YouTube no longer takes this phone's sign-in.
+            if (video.isMembersOnly &&
                 dev.stow.android.standalone.YouTubeFailure.classify(message) == dev.stow.android.standalone.YouTubeFailure.Kind.AUTH) {
                 repository.standalone.markExpired()
                 repository.local.update(id) { it?.copy(state = DownloadState.FAILED, error = AUTH_EXPIRED) }
@@ -86,7 +79,6 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 return Result.retry()
             }
             repository.local.update(id) { it?.copy(state = DownloadState.FAILED, error = message) }
-            repository.reportDownload(id, "failed", message)
             return Result.failure()
         } finally {
             cookies?.delete()

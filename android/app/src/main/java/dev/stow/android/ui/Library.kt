@@ -153,7 +153,9 @@ fun DownloadsScreen(
         }
         // Every row has a key and moves: picking folds the playlists and downloading sections away,
         // a finished download slides from Downloading to Downloaded, deleted ones collapse.
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        OnTabTap("downloads", listState)
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
             if (!selecting && !searching) item(key = "playlists-header") { SectionHeader("Playlists", itemMotion()) }
             if (!selecting && !searching) item(key = "playlists") {
                 LazyRow(itemMotion(), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

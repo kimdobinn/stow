@@ -23,7 +23,7 @@ class StandaloneStoreTest {
         memberAccess = mapOf("a" to MemberAccess.Watchable, "b" to MemberAccess.Locked("Gold"), "c" to MemberAccess.Locked(null), "d" to MemberAccess.NowPublic),
         nonMemberChannels = mapOf(CHANNEL_B to 7),
         noMembersPlaylist = mapOf(CHANNEL_A to 8),
-        accountFeeds = StoredFeeds(listOf(video), listOf(video.copy(id = "vid00000003")), mapOf(CHANNEL_A to "https://a"), 9),
+        accountFeeds = StoredFeeds(listOf(video), listOf(video.copy(id = "vid00000003")), mapOf(CHANNEL_A to "https://a"), 9, 10),
         channelAvatars = mapOf(CHANNEL_B to "https://b"),
         account = AccountInfo(AccountState.EXPIRED, 10, "file", 11),
         syncWatchedWithYouTube = false,
@@ -44,6 +44,12 @@ class StandaloneStoreTest {
         assertEquals(offline, StandaloneJson.decode(StandaloneJson.encode(offline)))
         assertFalse("only said when true", JSONObject(StandaloneJson.encode(state)).getJSONObject("lastCheck").has("offline"))
         assertEquals(StandaloneState(), StandaloneJson.decode(StandaloneJson.encode(StandaloneState())))
+    }
+
+    @Test fun feedsSavedBeforeTheyHadTheirOwnTimes() {
+        val old = JSONObject(StandaloneJson.encode(state)).apply { getJSONObject("accountFeeds").remove("subscriptionsAt") }
+        assertEquals(StoredFeeds(state.accountFeeds!!.recommended, state.accountFeeds!!.subscriptions, state.accountFeeds!!.channelAvatars, 9, 9),
+                     StandaloneJson.decode(old.toString()).accountFeeds)
     }
 
     @Test fun theSchemasNamesAndForms() {

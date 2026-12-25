@@ -24,6 +24,9 @@ struct FeedsTests {
         #expect(video.liveStatus == .wasLive && video.isMembersOnly && video.duration == 600)
         #expect(video.thumbnailURL?.absoluteString == "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg")
         let known = Date(timeIntervalSince1970: 1_700_000_000)
+        // A channel's feed knows better than YouTube's rounded "3 hours ago".
+        #expect(entry.video(knownDate: known).publishedAt == known)
+        #expect(video.hasApproximateDate == true && entry.video(knownDate: known).hasApproximateDate == nil)
         var undated = entry
         undated.timestamp = nil
         #expect(undated.video(knownDate: known).publishedAt == known)

@@ -10,7 +10,7 @@ import dev.stow.android.MainActivity
 import dev.stow.android.R
 
 /**
- * The phone's own YouTube sign-in (standalone mode). Its state machine (signed out, signed in,
+ * The phone's own YouTube sign-in. Its state machine (signed out, signed in,
  * signed out by YouTube) lives in the engine (standalone/Standalone) and standalone.json; the
  * cookies in [CookieVault]. This is the Android side: the notification when YouTube signs you out.
  */

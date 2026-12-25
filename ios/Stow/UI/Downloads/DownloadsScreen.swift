@@ -38,7 +38,7 @@ struct DownloadsScreen: View {
                     bannerRow(banner)
                 }
                 if !searching {
-                    SectionHeader("Playlists").plainRow()
+                    SectionHeader("Playlists").tabTapGoesToTop(.downloads).plainRow()
                     playlistsRow(playable: playable).plainRow()
                 }
                 if !downloading.isEmpty {

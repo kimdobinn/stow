@@ -189,6 +189,8 @@ private val SidePanelWidth = 360.dp
 private const val SIDE_PANEL_SHARE = 0.36f
 /** ...with the video this far inside it. */
 private val MiniVideoInset = 6.dp
+/** Drags that set the brightness or volume don't start this close to the top or bottom of the screen. */
+private val LEVEL_EDGE = 40.dp
 private val MiniPlayerCorner = 14.dp
 
 /**
@@ -301,6 +303,8 @@ fun PlayerScreen(
         }
         onDispose { window?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) } }
     }
+    // Full screen: a drag up or down sets the brightness (left) or the volume (right).
+    val levels = rememberScreenLevels(activity, context, fullscreen, expanded)
     // Shrinking the player (or closing it) gives rotation back to the phone.
     LaunchedEffect(expanded) { if (!expanded) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     DisposableEffect(Unit) { onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } }
@@ -396,21 +400,32 @@ fun PlayerScreen(
         val miniLeft = cardLeft + videoInset
 
         // Drag up and down: follows the finger, then settles at the nearer end (or where it was flicked).
-        // In full screen, a drag down pulls the video with the finger; far enough (or flicked) leaves full screen.
+        // In full screen, a drag down the middle pulls the video with the finger; far enough (or
+        // flicked) leaves full screen. The sides set the brightness and the volume (see DragZone).
         val verticalDrag = Modifier.pointerInput(sheet, range, fullscreen) {
             val tracker = VelocityTracker()
             var total = 0f
             var pullUp = 0f
+            var zone = DragZone.PULL
             val flick = Motion.FLICK_DP_PER_SECOND.dp.toPx()
             // Ended without a let-go (the player went away under the finger): not dragging any more.
             try {
                 detectVerticalDragGestures(
-                    onDragStart = {
+                    onDragStart = { at ->
+                        zone = if (fullscreen) DragZone.at(at.x, at.y, size.width.toFloat(), size.height.toFloat(), LEVEL_EDGE.toPx()) else DragZone.PULL
+                        if (zone != DragZone.PULL) {
+                            levels.start(zone)
+                            return@detectVerticalDragGestures
+                        }
                         dragging = true
                         tracker.resetTracking(); total = 0f; pullUp = 0f
                         if (fullscreen) uiScope.launch(start = CoroutineStart.UNDISPATCHED) { fullscreenDrag.stop() } else sheet.grab()
                     },
                     onVerticalDrag = { change, dy ->
+                        if (zone != DragZone.PULL) {
+                            levels.drag(dy, size.height.toFloat())
+                            return@detectVerticalDragGestures
+                        }
                         total += dy
                         tracker.addPosition(change.uptimeMillis, Offset(0f, total))
                         when {
@@ -422,6 +437,10 @@ fun PlayerScreen(
                         }
                     },
                     onDragEnd = {
+                        if (zone != DragZone.PULL) {
+                            levels.end()
+                            return@detectVerticalDragGestures
+                        }
                         dragging = false
                         val velocity = tracker.calculateVelocity().y
                         when {
@@ -435,11 +454,15 @@ fun PlayerScreen(
                         }
                     },
                     onDragCancel = {
+                        if (zone != DragZone.PULL) {
+                            levels.end()
+                            return@detectVerticalDragGestures
+                        }
                         dragging = false
                         if (fullscreen) uiScope.launch { fullscreenDrag.animateTo(0f, Motion.Settle) } else sheet.settle(0f, range, flick)
                     },
                 )
-            } finally { dragging = false }
+            } finally { dragging = false; levels.end() }
         }
         // The mini player: swipe it sideways to close. It follows the finger and fades; a flick
         // either way closes it even when short, carrying its speed off screen.
@@ -737,6 +760,8 @@ fun PlayerScreen(
                         StreamState.READY -> {}
                     }
                 }
+                // Under the title, so it's clear of it when the controls show.
+                if (fullscreen) LevelPill(levels, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
                 if (resolving != null || streamError != null) {
                     IconButton(onClick = { sheet.collapse() }, modifier = Modifier.align(Alignment.TopStart).padding(4.dp)) {
                         Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Minimize", tint = Color.White)

@@ -13,6 +13,8 @@ import androidx.compose.foundation.border
 import dev.stow.android.data.AppTheme
 import dev.stow.android.data.DownloadQuality
 import dev.stow.android.data.StreamQuality
+import dev.stow.android.data.VideoSize
+import androidx.compose.material.icons.rounded.GridView
 import dev.stow.android.data.WatchedCleanup
 import androidx.compose.material.icons.rounded.AutoDelete
 import androidx.compose.foundation.selection.selectable
@@ -36,24 +38,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.HideImage
-import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,7 +66,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.stow.android.data.DownloadState
 import dev.stow.android.data.Repository
 import dev.stow.android.sync.YtDlp
@@ -78,30 +74,24 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import dev.stow.android.standalone.AccountState
-import dev.stow.android.standalone.AppMode
 import dev.stow.android.standalone.Standalone
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.Login
-import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.Sync
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Downloads, the downloader and the pairing, in YouTube's plain settings style. */
+/** The account, channels, downloads and the app itself, in YouTube's plain settings style. */
 @Composable
-fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, onReport: () -> Unit, onRemote: () -> Unit, onGroups: () -> Unit,
+fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, onReport: () -> Unit, onGroups: () -> Unit,
                    onUpdate: () -> Unit, onBack: () -> Unit,
                    onSignIn: () -> Unit = {}, onManageChannels: () -> Unit = {}, onImport: () -> Unit = {}, notify: (String) -> Unit = {},
-                   onAutoDownloads: () -> Unit = {}) {
-    val mode by repository.mode.collectAsStateWithLifecycle()
-    val standaloneMode = mode == AppMode.STANDALONE
-    var confirmStandalone by remember { mutableStateOf(false) }
-    var confirmMac by remember { mutableStateOf(false) }
+                   /** The feed's first pictures, for the preview under Video size. */
+                   previewThumbnails: List<String?> = emptyList()) {
     val groups by repository.groups.collectAsStateWithLifecycle()
     val autoplay by repository.prefs.autoplay.collectAsStateWithLifecycle()
     val calm by repository.prefs.calm.collectAsStateWithLifecycle()
@@ -110,19 +100,16 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     val quality by repository.prefs.downloadQuality.collectAsStateWithLifecycle()
     var pickQuality by remember { mutableStateOf(false) }
     var pickStreamQuality by remember { mutableStateOf(false) }
+    val videoSize by repository.prefs.videoSize.collectAsStateWithLifecycle()
+    var pickVideoSize by remember { mutableStateOf(false) }
     val cleanup by repository.prefs.watchedCleanup.collectAsStateWithLifecycle()
     var pickCleanup by remember { mutableStateOf(false) }
-    val autoChannels by repository.prefs.autoDownloadChannels.collectAsStateWithLifecycle()
-    val followedChannels by repository.channels.collectAsStateWithLifecycle()
-    // Only channels still followed count (a Mac's channel list can change under the phone).
-    val autoCount = followedChannels.count { it.id in autoChannels }
     val streamQuality by repository.prefs.streamQuality.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var storage by remember { mutableStateOf<Long?>(null) }
     var ytdlp by remember { mutableStateOf<String?>(null) }
     var updating by remember { mutableStateOf(false) }
-    var confirmUnpair by remember { mutableStateOf(false) }
     var confirmDeleteWatched by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
 
@@ -136,9 +123,13 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
         BackTopBar("Settings", onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp + tabBarSpace())) {
-            if (standaloneMode) StandaloneSections(repository, onSignIn, onManageChannels, onImport, notify)
+            AccountSections(repository, onSignIn, onManageChannels, onImport, notify)
             Section("Appearance") {
                 ThemePicker(theme, repository.prefs::setTheme)
+                HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = Stow.colors.divider)
+                SettingRow(Icons.Rounded.GridView, Blue, "Video size",
+                           if (videoSize == VideoSize.LARGE) videoSize.label else "${videoSize.label}: more videos on a screen",
+                           onClick = { pickVideoSize = true }, chevron = true, last = true)
             }
             Section("Watching") {
                 SettingRow(Icons.Rounded.BarChart, Purple, "Your week", "Time watched per day and channel", onClick = onReport, chevron = true)
@@ -161,7 +152,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                     StowSwitch(grayscale, repository.prefs::setGrayscale)
                 }
             }
-            Section("Downloads", footer = downloadsFooter(standaloneMode, autoCount)) {
+            Section("Downloads", footer = "Videos download when you tap the download button or add them to a playlist.") {
                 SettingRow(Icons.Rounded.Wifi, Blue, "Download on Wi-Fi only", if (wifiOnly) "Waits for Wi-Fi" else "Also uses mobile data",
                            onClick = { repository.setWifiOnly(!wifiOnly) }) {
                     StowSwitch(wifiOnly, repository::setWifiOnly)
@@ -169,9 +160,6 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                 SettingRow(Icons.Rounded.HighQuality, Purple, "Quality",
                            if (quality == DownloadQuality.BEST) "Best available" else "Up to ${quality.label}",
                            onClick = { pickQuality = true }, chevron = true)
-                SettingRow(Icons.Rounded.DownloadForOffline, Green, "Download new videos automatically",
-                           if (autoCount == 0) "Off: pick channels whose new videos download by themselves" else "From ${Format.count(autoCount, "channel")}",
-                           onClick = onAutoDownloads, chevron = true)
                 SettingRow(Icons.Rounded.SdStorage, Gray, "Storage used", storage?.let(Format::bytes) ?: "…")
                 SettingRow(Icons.Rounded.AutoDelete, Orange, "Delete watched downloads after",
                            if (cleanup == WatchedCleanup.NEVER) "Never: they stay until you delete them" else "${cleanup.label} · videos stay in your lists",
@@ -194,20 +182,6 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
             }
             Section("About") {
                 UpdateRow(updater, onUpdate)
-            }
-            if (standaloneMode) {
-                Section("Mac") {
-                    SettingRow(Icons.Rounded.Laptop, Indigo, "Use with my Mac", "Pair with Stow on a Mac instead",
-                               onClick = { confirmMac = true }, chevron = true, last = true)
-                }
-            } else {
-                Section("Mac") {
-                    SettingRow(Icons.Rounded.Alarm, Indigo, "Alarm remote", "Control the Mac's morning alarm from this phone", onClick = onRemote, chevron = true)
-                    SettingRow(Icons.Rounded.PhoneAndroid, Teal, "Use on its own", "This phone follows channels and checks them itself",
-                               onClick = { confirmStandalone = true })
-                    SettingRow(Icons.Rounded.LinkOff, Red, "Unpair this phone", "Paired with Firebase project ${repository.prefs.pairedProject ?: "–"}",
-                               onClick = { confirmUnpair = true }, destructive = true, last = true)
-                }
             }
         }
     }
@@ -240,6 +214,37 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                 }
             },
             confirmButton = { TextButton(onClick = { pickQuality = false }) { Text("Done") } },
+        )
+    }
+    if (pickVideoSize) {
+        AlertDialog(
+            onDismissRequest = { pickVideoSize = false },
+            title = { Text("Video size") },
+            text = {
+                // It scrolls on a short screen (a phone on its side).
+                Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val config = androidx.compose.ui.platform.LocalConfiguration.current
+                    FeedPreview(videoSize, previewThumbnails)
+                    Text(FeedPreviewRules.summary(videoSize, config.screenWidthDp, config.screenHeightDp) + " in Home, Subscriptions and search.",
+                         style = StowType.footnote, color = Stow.colors.secondaryText, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                         modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
+                    VideoSize.entries.forEach { option ->
+                        // Picking one shows it in the preview at once; Done closes.
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .selectable(option == videoSize, role = Role.RadioButton) { repository.prefs.setVideoSize(option) }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(option == videoSize, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
+                                        modifier = Modifier.padding(horizontal = 8.dp))
+                            Column {
+                                Text(option.label + if (option == VideoSize.LARGE) " (default)" else "", style = StowType.body, color = Stow.colors.text)
+                                Text(option.detail, style = StowType.footnote, color = Stow.colors.secondaryText)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickVideoSize = false }) { Text("Done") } },
         )
     }
     if (pickStreamQuality) {
@@ -308,55 +313,6 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
             confirmButton = { TextButton(onClick = { pickCleanup = false }) { Text("Done") } },
         )
     }
-    if (confirmUnpair) {
-        AlertDialog(
-            onDismissRequest = { confirmUnpair = false },
-            title = { Text("Unpair this phone?") },
-            text = { Text("It stops getting videos until you scan a new code. Downloads stay. Also unpair it on the Mac (Stow › Phone).") },
-            confirmButton = { TextButton(onClick = { confirmUnpair = false; repository.unpair(); onBack() }) { Text("Unpair") } },
-            dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text("Cancel") } },
-        )
-    }
-    if (confirmStandalone) {
-        val count = remember { repository.channels.value.size }
-        var keep by remember { mutableStateOf(true) }
-        AlertDialog(
-            onDismissRequest = { confirmStandalone = false },
-            title = { Text("Use Stow without your Mac?") },
-            text = {
-                Column {
-                    Text("This phone stops getting videos from the Mac and checks your channels itself. Also remove it on the Mac (Stow › Phone).")
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { keep = !keep }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.Checkbox(checked = keep, onCheckedChange = { keep = it })
-                        Text("Keep the Mac's ${Format.count(count, "channel")} and groups on this phone", style = StowType.subheadline)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmStandalone = false
-                    repository.switchToStandalone(keep)
-                    notify("Stow now works on its own")
-                    onBack()
-                }) { Text("Use on Its Own") }
-            },
-            dismissButton = { TextButton(onClick = { confirmStandalone = false }) { Text("Cancel") } },
-        )
-    }
-    if (confirmMac) {
-        AlertDialog(
-            onDismissRequest = { confirmMac = false },
-            title = { Text("Pair with your Mac instead?") },
-            text = {
-                Text("The Mac's channels replace this phone's while paired. Your channels and groups here are kept for later. " +
-                     "You'll be signed out of YouTube on this phone (the Mac's sign-in is used). Downloads, playlists and watched videos stay.")
-            },
-            confirmButton = { TextButton(onClick = { confirmMac = false; repository.switchToMac() }) { Text("Use with My Mac") } },
-            dismissButton = { TextButton(onClick = { confirmMac = false }) { Text("Cancel") } },
-        )
-    }
     if (confirmDeleteAll) {
         val count = remember { repository.downloadIds().size }
         AlertDialog(
@@ -394,13 +350,6 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     }
 }
 
-/** What starts a download: your taps, the Mac's Send to Phone, and channels set to download by themselves. */
-private fun downloadsFooter(standalone: Boolean, autoChannels: Int): String {
-    val taps = if (standalone) "Videos download when you tap the download button" else "Videos download when you tap the download button, here or with Send to Phone on the Mac"
-    return if (autoChannels == 0) "$taps, or by themselves from channels you pick in Download new videos automatically."
-    else "$taps. New videos from ${Format.count(autoChannels, "channel")} download by themselves."
-}
-
 private val Purple = Color(0xFFAF52DE)
 private val Blue = Color(0xFF007AFF)
 private val Teal = Color(0xFF30B0C7)
@@ -408,11 +357,10 @@ private val Gray = Color(0xFF8E8E93)
 private val Orange = Color(0xFFFF9500)
 private val Red = Color(0xFFFF3B30)
 private val Green = Color(0xFF34C759)
-private val Indigo = Color(0xFF5856D6)
 
-/** Standalone only: the phone's own YouTube sign-in and channels. */
+/** The phone's YouTube sign-in and channels. */
 @Composable
-private fun StandaloneSections(repository: Repository, onSignIn: () -> Unit, onManageChannels: () -> Unit, onImport: () -> Unit,
+private fun AccountSections(repository: Repository, onSignIn: () -> Unit, onManageChannels: () -> Unit, onImport: () -> Unit,
                                notify: (String) -> Unit) {
     val engine = repository.standalone
     val account by engine.account.collectAsStateWithLifecycle()
@@ -453,7 +401,8 @@ private fun StandaloneSections(repository: Repository, onSignIn: () -> Unit, onM
         }
     }
     val signedIn = account.state == AccountState.SIGNED_IN
-    Section("Channels", footer = "Stow checks your channels about every 15 minutes, and when you pull down to refresh.") {
+    Section("Channels", footer = if (signedIn) "While Stow is open, YouTube's Subscriptions is read every minute, and each channel here is also checked about every 15 minutes."
+                               else "Stow checks your channels about every 15 minutes, and when you pull down to refresh.") {
         SettingRow(Icons.Rounded.Subscriptions, Orange, "Your channels (${status.channelCount})", checkStatusText(status),
                    onClick = onManageChannels, chevron = true, last = !signedIn)
         if (signedIn) {

@@ -15,17 +15,16 @@ Each folder has exactly one owner. Owners may add files only inside their own fo
 
 | Folder | Owner | Responsibility |
 |---|---|---|
-| `Stow/Shared/` | architect (frozen) | `Models.swift` (value types, `StowError`), `AlarmModels.swift` (alarm value types), `NowPlaying.swift` (`NowPlaying`, `PlaybackAction`), `Services.swift` and `AlarmServices.swift` (protocols, `AlarmServices`, `AlarmHost`, `AlarmRemoteService`, `AlarmRunControl`), `CookieCopy.swift`, `AppPaths.swift`, `StowApp.swift` (`@main StowMain` entry point, `StowApp` scenes and wiring) |
-| `Stow/YouTube/` | youtube | `YouTubeClient: YouTubeService`; yt-dlp runner, tool lookup, channel resolver, UULF RSS, UUMF via yt-dlp. `VideoDetails.swift` (`YTDLPVideoDetails`) belongs to the alarm engine |
+| `Stow/Shared/` | architect (frozen) | `Models.swift` (value types, `StowError`), `AlarmModels.swift` (alarm value types), `NowPlaying.swift` (`NowPlaying`, `PlaybackAction`), `Services.swift` and `AlarmServices.swift` (protocols, `AlarmServices`, `AlarmHost`), `CookieCopy.swift`, `AppPaths.swift`, `StowApp.swift` (`@main StowMain` entry point, `StowApp` scenes and wiring) |
+| `Stow/YouTube/` | youtube | `YouTubeClient: YouTubeService`; yt-dlp runner, tool lookup, channel resolver, UULF RSS, UUMF via yt-dlp, YouTube's own Home and Subscriptions (`FeedPageReader`, else `AccountFeedClient`). `VideoDetails.swift` (`YTDLPVideoDetails`) belongs to the alarm engine |
 | `Stow/Account/` | account | `AccountManager: AccountService`; sign-in window, dedicated `WKWebsiteDataStore`, cookies.txt export, subscriptions |
 | `Stow/Core/` | core | `AppModel` (@Observable; `AppModel.swift` frozen), JSON store, scheduler, diffing, notifications, launch at login |
 | `Stow/Core/Alarm/`, `Core/AppModel+Alarm.swift` | alarm engine | `AlarmController`, schedule, planner, runner, inert services |
 | `Stow/Player/` | player | `MPVPlayer: AlarmPlayer` (mpv + JSON IPC, overlay, SponsorBlock), `AlarmSound: AlarmSoundPlayer` |
-| `Stow/Remote/` | remote | `AlarmRemote: AlarmRemoteService` (phone remote while the alarm runs: `RemoteServer` on Network.framework, `RemoteAPI`, `RemoteAuth`, `RemoteHTTP`) |
 | `Stow/System/` | system | `CoreAudioOutputs`, `BluetoothSpeaker`, `KeepAlive`, `PowerAssertions` |
-| `Stow/UI/` | ui | Main window: sidebar (`MainView`, frozen) with Inbox grid, Channels, Alarm (`UI/Alarm/`), Account (with `UpdatesSection`), Log |
+| `Stow/UI/` | ui | Main window: sidebar (`MainView`, frozen) with Home, Subscriptions, Inbox grid, Channels, Alarm (`UI/Alarm/`), Account (with `UpdatesSection`), Log |
 | `Stow/Update/` | update | `AppUpdater` (Stow updates itself from GitHub pre-releases tagged mac-v*), `YtDlpUpdater` (Stow's own yt-dlp), release feed parsing, checksums, code signature checks, the bundle swap. Depends only on Shared |
-| `Stow/SelfTest/` | integrator | `Stow --selftest` (headless check against real YouTube), `Stow --alarm-dryrun` (`AlarmDryRun`, `AlarmDryRunServices`), Debug-only `Stow --snapshot <dir>` (`Snapshot`), `--playback-demo`, `--remote-demo` |
+| `Stow/SelfTest/` | integrator | `Stow --selftest` (headless check against real YouTube), `Stow --alarm-dryrun` (`AlarmDryRun`, `AlarmDryRunServices`), Debug-only `Stow --snapshot <dir>` (`Snapshot`), `--playback-demo` |
 | `StowTests/<Module>/` | same as module | Swift Testing tests (hosted by the app, `@testable import Stow`) |
 
 Dependency rules:
@@ -34,7 +33,7 @@ Dependency rules:
 - UI depends on Shared and on `AppModel`, which it reads with `@Environment(AppModel.self)`.
 - Core/Alarm depends on Shared, uses Player, System and `YTDLPVideoDetails` only through the alarm protocols, and
   reaches the rest of the app only through `AlarmHost` (implemented by `AppModel`).
-- Player, System and Remote depend only on Shared (Remote also reads the pairing key through `PairingKey`).
+- Player and System depend only on Shared.
 - Update depends only on Shared. `StowApp` creates `AppUpdater` and `YtDlpUpdater`, gives them the alarm gate and the
   log, and puts them in the SwiftUI environment (optional there, so previews and tests work without them); the UI
   reads them with `@Environment(AppUpdater.self) var updater: AppUpdater?`. `ToolLocator` prefers `AppPaths.binDirectory`.
@@ -57,6 +56,9 @@ Dependency rules:
                          UI observes AppModel
 ```
 
+- The Mac works on its own: it shares nothing with the phone apps (up to 0.3.1 it synced with them through Firebase and
+  the phone could control a running alarm). `firebase-key.json` and `pairing-key` from then may still be in Stow's
+  folder; nothing reads them, and the `phone` part of an old state.json is dropped at the next save.
 - First-add rule: a new channel (no `seenVideoIds` entry, including one added to settings.json by
   hand) puts its 2 newest videos across both feeds in the Inbox; undated members videos rank below
   dated public ones. `checkedFeeds` records which feeds of a channel have been fetched; a feed fetched
@@ -87,6 +89,35 @@ Dependency rules:
   Saving keeps keys the app doesn't know, at the top level and per channel.
   A malformed file is renamed to `settings.corrupt-<epoch>.json`. Defaults are written on first launch.
 - `launchAtLogin` in settings.json is the source of truth and is applied at every launch.
+
+## YouTube's Home and Subscriptions
+
+```
+ every 60 s ── Subscriptions ┐  FeedPageReader: one GET with cookies.txt     ┌─▶ accountFeeds (the two sections)
+ every 5 min ─ Home ─────────┴─▶ ytInitialData → FeedPageParser ─────────────┤
+ 20 s after waking, Refresh     can't be read: yt-dlp, at most every 20 min  └─▶ Subscriptions only: followed channels'
+                                                                                 new videos → Inbox, notification
+```
+
+- Each feed has its own `CheckScheduler` and `AccountFeedSchedule` (when it was read, when yt-dlp last stood in, its
+  backoff), so trouble with one leaves the other alone. Reads need a working sign-in, never overlap, and stop while the
+  Mac sleeps; App Nap is held off so a hidden window doesn't stretch the minute.
+- 429 or 5xx: automatic reads of that feed wait 30 minutes, then twice as long each time, up to 4 hours, until the page
+  answers. yt-dlp isn't tried then. Refresh still reads. Offline: the next turn tries again.
+- A page that can't be read (new layout, no videos, signed out) goes through yt-dlp (`:ytrec`, `:ytsubs`), at most every
+  20 minutes. The sign-in counts as expired only when yt-dlp says so too. Trouble is logged when it starts, not every minute.
+- Home's page lists about 20 videos; while Home has fewer than 100, yt-dlp adds what's below them (once per launch in practice).
+  A new page goes on top of the older entries, 150 at most (`AccountFeedMerge`).
+- New videos (`VideoDiffer.newOnSubscriptions`): of a followed channel's videos on the page, the unseen ones above the
+  newest seen one. When none on the page was seen, only those surely newer than the newest known. They become seen, so
+  the channel's check doesn't bring them again, and are filed and announced like a check's (`file`, `announce`: watch
+  history, members-only access, Inbox, alarm). Everything doubtful stays unseen for the check. A channel or feed that was never checked is left
+  to the check, which seeds it; so neither the first read nor a new channel brings a back catalogue.
+- The page's dates are rounded ("3 hours ago"): such a video has `hasApproximateDate`, never replaces a known date, and
+  gets its exact date and original title from the channel's feed at the next check.
+- The channel check stays at `checkIntervalMinutes` as the backup. It covers channels not subscribed to on YouTube.
+- Members-only videos of other channels in the feeds are looked up at a feed's first read and then every 15 minutes, a
+  followed channel's new one at once.
 
 ## Updates
 
@@ -158,7 +189,7 @@ All files are pretty-printed JSON with sorted keys and ISO 8601 dates, and are w
 {
   "channels" : [
     { "avatarURL" : "https://…", "handle" : "@JackhopkinsCEO", "id" : "UC-XMoeMXbYrMlvmyLSwDd3g",
-      "morning" : true, "phone" : true, "title" : "Jack Hopkins" }
+      "morning" : true, "title" : "Jack Hopkins" }
   ],
   "checkIntervalMinutes" : 30,
   "launchAtLogin" : true,
@@ -356,43 +387,10 @@ Out-of-range numbers are clamped, unknown day names and rules with an unknown `k
 ### State additions
 
 `alarmPlayedIds` (newest first, at most 500): videos the alarm started; never auto-picked again (except by
-`replayLatest`). `watchedIds` (newest first, at most 2000): played to ≥ 90 %, for a future phone sync.
+`replayLatest`). `watchedIds` (newest first, at most 2000): played to ≥ 90 %, marked watched, or watched on YouTube.
 `lastAlarmRun`: `AlarmRunRecord` {trigger, scheduledFor, startedAt, endedAt, videoIds, fallbackRule, output,
 outcome (running, played, alarmSound, skippedLate, stopped, failed), error}. It is written when the first video starts
 (outcome `running`, so a crash never replays it) and again when the run ends.
 `lastScheduledAlarm`: the alarm time of the newest scheduled run (played or skipped), so a test run that replaces
 `lastAlarmRun` can't make that morning's alarm fire again after a relaunch. Older files without it fall back to
 `lastAlarmRun` when that was a scheduled run.
-
-## Phone remote
-
-While an alarm run is active (from prep until it ends, test alarms included) the paired phone can control it over
-the home Wi-Fi, so nobody has to touch the Mac. `AlarmController` reports every phase to `AlarmServices.remote`
-(`AlarmRemote`), which serves plain HTTP/1.1 on port 48261 (any free port when it is taken), advertised over Bonjour
-as `_stow-remote._tcp` under the Mac's name. It listens only with a pairing key on disk (a phone was paired) and stops
-when the run ends. macOS holds an advertising listener back until Local Network access is allowed, so if that fails
-the remote listens without Bonjour (the push still carries the address); at launch, with a phone paired, it advertises
-for a few seconds so macOS asks while someone is at the Mac, not first at alarm time.
-
-- Every request is signed with the 32-byte pairing key: `X-Stow-Time` (unix ms), `X-Stow-Nonce` (32 lowercase hex),
-  `X-Stow-Signature` = base64url (no padding) of HMAC-SHA256 over `METHOD\nPATH\nTIME\nNONCE\nhex SHA-256(body)`
-  (PATH without the query). More than 120 s off the Mac's clock, a nonce seen in the last 5 minutes (in any run), or a
-  bad signature → 401. An action reaching a run's server after that run ended → 409. One request per connection (`Connection: close`), bodies by `Content-Length` only (no chunked),
-  at most 64 KB (413).
-- `GET /v1/state` (phase, playlist, what plays, the output and its volume), `GET /v1/choices` (Inbox and recent videos,
-  newest first, at most 40), `POST /v1/action` (`setPaused`, `seekBy`, `seekTo`, `next`, `playIndex`, `playVideo`,
-  `setVolume`, `setMuted`, `stop`) answering with the state; 400 bad input, 404 unknown path, 405 wrong method,
-  409 not applicable (before the videos play only `stop` and `setVolume` work).
-- `setVolume` is the alarm output's own volume (before the output is chosen it replaces the configured volume); the
-  previous volume still comes back when the run ends. `setMuted` is the player's mute, like the window's. `stop` is
-  Stop Alarm. `playIndex`/`playVideo` jump with mpv's `playlist-play-index` and unpause; `playVideo` of a video not in
-  the playlist appends it (`loadfile … append`), and the runner adds it to the playlist and the run record when it starts.
-- When the run first reaches `starting`/`playing` and the server listens, every paired phone gets an FCM data message
-  `{type: alarm, state: playing, port, hosts, macName}` (`hosts`: the Mac's IPv4 addresses, LAN first); when it ends,
-  `{type: alarm, state: ended}` (only after a `playing` one). Pushes go through `AlarmHost.pushToPhones` →
-  `PhoneSync.pushToPhones`, leave one after another in order, are best effort and only logged when they fail. Actions and the first rejected request of
-  a run are logged; polling isn't.
-- Debug builds: `Stow --remote-demo [--remote-key <base64url>]` runs a test alarm on the two newest known public videos
-  through the real engine and remote (port 48261, Bonjour), headless and silent (no window, `--ao=null`), with the
-  volume in memory, no pushes, no cookies and nothing saved. It prints every phase, request and push, and ends on
-  `stop`, when the videos finish, or after 10 minutes.

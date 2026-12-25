@@ -12,7 +12,7 @@
       "bundleIdentifier": "dev.stow.ios",
       "developerName": "Stow",
       "subtitle": "A calmer YouTube, with no Shorts.",
-      "localizedDescription": "Plays and downloads the videos your Mac picks, plus YouTube's Home and Subscriptions and search, with no Shorts. Pairs with the Stow Mac app.",
+      "localizedDescription": "Follows your channels, plays and downloads their videos, and shows YouTube's Home and Subscriptions and search, with no Shorts.",
       "iconURL": "https://raw.githubusercontent.com/kimdobinn/stow/main/docs/icon.png",
       "tintColor": "#FF2D55",
       "category": "entertainment",

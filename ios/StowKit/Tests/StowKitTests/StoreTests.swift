@@ -63,15 +63,20 @@ import Testing
         #expect(prefs.downloadQuality == .p1080)
     }
 
-    @Test func pairingKey() {
-        let prefs = Prefs(defaults: freshDefaults())
-        #expect(prefs.pairingKey == nil && prefs.pairedProject == nil)
-        let key = Data((0..<32).map { UInt8(255 - $0) })
-        prefs.savePairing(projectId: "stow-test", keyBase64URL: key.base64URLEncodedString)
-        #expect(prefs.pairingKey == key)
-        #expect(prefs.pairedProject == "stow-test")
-        prefs.clearPairing()
-        #expect(prefs.pairingKey == nil && prefs.pairedProject == nil)
+    @Test func olderVersionsSettingsGo() {
+        let defaults = freshDefaults()
+        defaults.set("mac", forKey: "appMode")
+        defaults.set(["UCa": 1.0], forKey: "autoDownloadChannels")
+        defaults.set("stow-test", forKey: "pairedProject")
+        defaults.set("a2V5", forKey: "pairingKey")
+        let prefs = Prefs(defaults: defaults)
+        #expect(defaults.object(forKey: "appMode") == nil)
+        #expect(defaults.object(forKey: "autoDownloadChannels") == nil)
+        // The pairing stays until the Mac's channels are copied (MacHandover).
+        #expect(prefs.macPairing == "stow-test")
+        prefs.clearMacPairing()
+        #expect(prefs.macPairing == nil)
+        #expect(defaults.object(forKey: "pairingKey") == nil)
     }
 
     @Test func demoModeFromTheArgumentOrAFile() throws {

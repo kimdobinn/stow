@@ -8,7 +8,7 @@ options:
   createIntermediateGroups: true
   xcodeVersion: "26.6"
 packages:
-  # The data layer: models, Firebase over REST, sync and downloads (tested with `swift test`).
+  # The data layer: models, channels and feeds, and downloads (tested with `swift test`).
   StowKit:
     path: StowKit
 settings:
@@ -44,8 +44,8 @@ targets:
       path: Stow/App/Info.plist
       properties:
         CFBundleDisplayName: Stow
-        CFBundleShortVersionString: "0.2.13"
-        CFBundleVersion: "16"
+        CFBundleShortVersionString: "0.2.14"
+        CFBundleVersion: "17"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIApplicationSceneManifest:
@@ -55,7 +55,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
-        # Playback on the lock screen; polling for new videos; downloads in the background.
+        # Playback on the lock screen; checking for new videos; downloads in the background.
         UIBackgroundModes:
           - audio
           - fetch
@@ -63,12 +63,6 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - dev.stow.ios.refresh
           - dev.stow.ios.downloads
-        NSCameraUsageDescription: Stow uses the camera to scan the pairing code on your Mac.
-        # stow://pair?… links (the Mac's pairing QR code opened from the Camera app).
-        CFBundleURLTypes:
-          - CFBundleURLName: dev.stow.ios.pair
-            CFBundleURLSchemes:
-              - stow
         # The update button hands the new .ipa to SideStore (or AltStore): sidestore://install?url=…
         LSApplicationQueriesSchemes:
           - sidestore

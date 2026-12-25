@@ -23,8 +23,8 @@ android {
         applicationId = "dev.stow.android"
         minSdk = 31
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.9.15"
+        versionCode = 31
+        versionName = "0.9.16"
         // The Galaxy S24+ (and the Apple-silicon emulator) are 64-bit ARM; skipping the other
         // ABIs keeps yt-dlp's bundled Python and ffmpeg out of the APK four times over.
         ndk { abiFilters += "arm64-v8a" }
@@ -84,14 +84,13 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.work.runtime)
+    // Only for the one-time handover from the Mac (standalone/MacHandover); they go with it.
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
-    implementation(libs.firebase.messaging)
     implementation(libs.coroutines.play.services)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
-    implementation(libs.code.scanner)
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
     // The sign-in web view: no X-Requested-With header, and cookies with their real attributes.

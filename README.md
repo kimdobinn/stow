@@ -6,7 +6,8 @@
 
 <p align="center">
   A calmer YouTube: a Mac app that keeps an eye on the channels you follow and wakes you up with
-  their new videos, and an Android app that plays and downloads what you pick, with no Shorts.
+  their new videos, and phone apps that play and download what you pick, with no Shorts. Each works
+  on its own.
 </p>
 
 <p align="center">
@@ -24,12 +25,12 @@
 
 **On the Mac**
 - **Inbox:** new long-form uploads, members-only videos and past live broadcasts from the channels
-  you follow, checked every 30 minutes. Everything else stays in Recent, one shelf per channel.
+  you follow. New ones from channels you're subscribed to show up within about a minute; the rest are
+  checked every 30 minutes. Everything else stays in Recent, one shelf per channel.
 - **Watch in the app:** an mpv player beside the Inbox with YouTube-style controls, timeline
   previews, SponsorBlock skipping, and the video's comments underneath.
 - **Morning alarm:** at the alarm time it plays the morning's new videos fullscreen on your speaker,
-  and falls back to an older one or an alarm sound when there's nothing to play. The phone is its
-  remote while it rings.
+  and falls back to an older one or an alarm sound when there's nothing to play.
 - **Members-only videos, done right:** it checks which ones your membership level can watch. Higher
   tiers and channels you aren't a member of stay hidden, and members-first videos that went public
   lose their badge.
@@ -60,31 +61,17 @@
 
 ## How it works
 
-```
- YouTube (RSS, yt-dlp, your signed-in session)
-        │
-        ▼
- Mac app ── checks channels, runs the alarm, streams with mpv
-        │
-        ▼  your own free Firebase project (Firestore + push)
-        │
-        ▼
- Android app ── shows the feeds, downloads with yt-dlp, plays offline
-```
+The Mac app and the phone apps are separate: they share nothing, and none needs another.
 
-- The Mac does the checking: channel RSS feeds for uploads, yt-dlp for members-only videos, past
-  broadcasts and your YouTube Home and Subscriptions feeds.
-- It shares the results with the phone through a Firebase project you create yourself (free Spark
-  plan). The phone pairs by scanning a QR code on the Mac. Your YouTube sign-in is sent encrypted with
-  the pairing key and is only used for members-only videos.
-- The phone downloads with its own copy of yt-dlp, so videos never pass through the Mac or Firebase.
-
-**Or without the Mac.** On first launch the phone apps ask: *Use with my Mac* or *Use on its own*
-(switch any time in Settings). On its own, the phone follows channels and checks them itself
-(RSS, and yt-dlp for past streams), with no Firebase at all. Signing in to YouTube on the phone is
-optional and adds Home, Subscriptions, members-only videos, importing your subscriptions and
-watched sync. The alarm stays on the Mac. On iPhone, background checks run only when iOS allows,
-so new videos show up when you open the app or when iOS gives it time.
+- Signed in to YouTube, each reads your Subscriptions page every minute (the phone while the app is
+  open, the Mac while it's awake) and Home every 5 minutes.
+- The channels you follow in Stow are also checked one by one: RSS for uploads, yt-dlp for past
+  broadcasts and members-only videos. That covers channels you aren't subscribed to, and works
+  without signing in.
+- The sign-in stays on the device it was made on. With watched sync on, each device syncs with your
+  YouTube history, so a video watched on one shows as watched on the others.
+- The phone downloads with its own copy of yt-dlp, and only what you ask for.
+- With the app closed, Android checks about every 15 minutes, and an iPhone when iOS allows.
 
 ## Getting started
 
@@ -106,17 +93,14 @@ app updates itself: **Account › Updates** offers each new version from GitHub 
 `mac/release.sh`), and it keeps its own copy of yt-dlp current every day. More in
 [mac/README.md](mac/README.md) and [mac/ARCHITECTURE.md](mac/ARCHITECTURE.md).
 
-**Firebase** (once, about 5 minutes): follow [firebase/SETUP.md](firebase/SETUP.md), then choose the
-key file under **Phone** on the Mac.
-
-**Android** (Android 12 or later): put your `google-services.json` in `android/app/`, then
+**Android** (Android 12 or later): put a `google-services.json` in `android/app/` (a placeholder will do), then
 
 ```sh
 cd android
 ./gradlew :app:assembleDebug
 ```
 
-Release builds also need your own signing key in `android/keystore/`. Install the APK, then pair it from **Phone › Pair a Phone** on the Mac, or pick **Use on its own** (no Mac or Firebase needed; the build still wants a `google-services.json`, which can be a placeholder). More in
+Release builds also need your own signing key in `android/keystore/`. More in
 [android/README.md](android/README.md).
 
 ### Installing and updating the phone app with Obtainium
@@ -140,24 +124,18 @@ To publish an update: bump `versionCode` and `versionName` in
 `android/release.sh`. Every release must be signed with the same key, or phones can't update over
 the installed app.
 
-The APKs here are built against my own Firebase project, so they only pair with my Mac. To use
-Stow with yours, fork the repository, build with your `google-services.json` and signing key, and
-point Obtainium at your fork.
-
 **iPhone** (iOS 17 or later, new): a SwiftUI version of the phone app, with yt-dlp running on its
 own copy of Python. Build it with
 
 ```sh
 ios/scripts/fetch-python.sh
-ios/scripts/firebase-config.sh      # from android/app/google-services.json
+ios/scripts/firebase-config.sh      # only for phones paired before 0.2.14; needs android/app/google-services.json
 cd ios && xcodegen generate
 ```
 
 then open `ios/Stow.xcodeproj`. More in [ios/README.md](ios/README.md). It differs from Android in
-a few ways: there are no push notifications (they need a paid Apple developer account), so it checks
-the Mac's list when you open it, every minute while it's open and when iOS lets it refresh in the
-background; downloads stop a few minutes after you leave the app and continue when you come back;
-downloads go up to 1080p; and the alarm remote isn't there yet.
+a few ways: iOS decides when it may check in the background; downloads stop a few minutes after you leave the app and continue when you come back;
+and downloads go up to 1080p.
 
 ### Installing and updating the iPhone app with SideStore
 
@@ -168,8 +146,7 @@ source that [SideStore](https://sidestore.io) and [AltStore](https://altstore.io
 1. Install SideStore on the iPhone (its website explains how; you need a computer once).
 2. In SideStore, open **Sources**, tap **+** and add
    `https://raw.githubusercontent.com/kimdobinn/stow/main/ios/source.json`.
-3. Install Stow from that source, then pair it from **Phone › Pair a Phone** on the Mac, the same
-   way as the Android phone. Both phones can stay paired.
+3. Install Stow from that source.
 
 Stow checks GitHub once a day and shows when a new version is out; **Update in SideStore** opens
 SideStore to install it. With a free Apple ID, apps installed this way stop opening after 7 days unless they're refreshed.
@@ -177,6 +154,6 @@ SideStore refreshes them on the phone; AltStore needs your computer on the same 
 
 ## Notes
 
-Stow is a personal project and isn't affiliated with YouTube or Google. It uses your own account and
-your own Firebase project; nothing is sent anywhere else. The screenshots use public music videos as
+Stow is a personal project and isn't affiliated with YouTube or Google. It uses your own account;
+nothing is sent anywhere else. The screenshots use public music videos as
 demo data (`Stow --snapshot <dir> --demo` on the Mac, demo mode on the phone).

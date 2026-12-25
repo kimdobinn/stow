@@ -16,8 +16,8 @@ import UIKit
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: "screen-tests-\(UUID().uuidString)")!
         tool = SlowYouTube()
-        repository = Repository(config: nil, youtube: tool, demo: true, defaults: defaults,
-                                directory: directory, tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        repository = Repository(youtube: tool, demo: true, defaults: defaults,
+                                directory: directory, network: FixedNetwork(.offline))
         repository.start()
         shell = Shell(repository: repository)
     }
@@ -135,7 +135,7 @@ import UIKit
         let entries = [HistoryEntry(video: videos[0], watchedAt: day(0, hour: 12)), HistoryEntry(video: videos[1], watchedAt: day(0, hour: 9)),
                        HistoryEntry(video: videos[2], watchedAt: day(-1)), HistoryEntry(video: videos[3], watchedAt: day(-8))]
         // The last one isn't listed (a Short, say): it's left out.
-        let items = videos.dropLast().map { VideoItem(video: $0, sent: nil, local: nil, watchedOnMac: false) }
+        let items = videos.dropLast().map { VideoItem(video: $0, local: nil, watched: false) }
         let days = HistoryDays.group(entries, items: items, now: now, calendar: calendar, locale: locale)
         #expect(days.map(\.title) == ["Today", "Yesterday"])
         #expect(days.map { $0.items.map(\.id) } == [["aaaaaaaaaa1", "aaaaaaaaaa2"], ["aaaaaaaaaa3"]])

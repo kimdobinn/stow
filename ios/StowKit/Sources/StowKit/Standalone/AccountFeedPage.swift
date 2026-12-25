@@ -1,17 +1,34 @@
 import Foundation
 
-/// YouTube's Home and Subscriptions, read the way the YouTube app gets them: one page request each
-/// with the account's cookies (about a second), instead of a yt-dlp run. The first page of each is
-/// what YouTube shows on opening it: about 100 videos for Subscriptions, 20 for Home.
-public struct AccountFeedReader: Sendable {
-    public struct Feeds: Equatable, Sendable {
-        public var recommended: [Video]
-        public var subscriptions: [Video]
-        public var avatars: [String: String]
+/// One of the two lists YouTube makes for the account. They're read apart, each on its own schedule.
+public enum AccountFeed: String, CaseIterable, Sendable {
+    case home, subscriptions
+
+    public var url: URL {
+        switch self {
+        case .home: URL(string: "https://www.youtube.com/")!
+        case .subscriptions: URL(string: "https://www.youtube.com/feed/subscriptions")!
+        }
     }
 
-    public static let homeURL = URL(string: "https://www.youtube.com/")!
-    public static let subscriptionsURL = URL(string: "https://www.youtube.com/feed/subscriptions")!
+    /// yt-dlp's name for it, for when the page can't be read.
+    var ytDlpURL: String { self == .home ? ":ytrec" : ":ytsubs" }
+
+    /// How often it's read while the app is on screen. Subscriptions is one request for every
+    /// channel at once, so new videos show within a minute; Home isn't in time order, and reading
+    /// it more often would only reshuffle it.
+    public var interval: TimeInterval { self == .home ? 5 * 60 : 60 }
+
+    /// Read this recently, it's current enough when the app comes back on screen.
+    public var fresh: TimeInterval { self == .home ? 60 : 30 }
+
+    var title: String { self == .home ? "Home" : "Subscriptions" }
+}
+
+/// Reads YouTube's Home or Subscriptions the way the YouTube app gets them: one page request with
+/// the account's cookies (about a second), instead of a yt-dlp run. The first page is what
+/// YouTube shows on opening it: about 100 videos for Subscriptions, 20 for Home.
+public struct AccountFeedReader: Sendable {
     /// The page's config when the cookies didn't sign in.
     static let signedOut = #""LOGGED_IN":false"#
 
@@ -23,16 +40,8 @@ public struct AccountFeedReader: Sendable {
 
     /// Throws `.auth` when the cookies no longer sign in, `.rateLimited` or `.server(5xx)` when
     /// YouTube asks to slow down, another error otherwise. `now` dates the videos ("3 days ago").
-    public func read(cookies text: String, now: Date = .now) async throws -> Feeds {
-        let header = NetscapeCookies.cookieHeader(NetscapeCookies.parse(text), now: now)
-        async let home = page(Self.homeURL, cookie: header, now: now)
-        async let subscriptions = page(Self.subscriptionsURL, cookie: header, now: now)
-        let (h, s) = try await (home, subscriptions)
-        return Feeds(recommended: h.videos, subscriptions: s.videos, avatars: h.avatars.merging(s.avatars) { _, new in new })
-    }
-
-    private func page(_ url: URL, cookie: String, now: Date) async throws -> AccountFeedParser.Page {
-        let response = try await web.get(url, cookie: cookie)
+    public func read(_ feed: AccountFeed, cookies text: String, now: Date = .now) async throws -> AccountFeedParser.Page {
+        let response = try await web.get(feed.url, cookie: NetscapeCookies.cookieHeader(NetscapeCookies.parse(text), now: now))
         if response.url?.absoluteString.contains("accounts.google.com") == true { throw StandaloneError.auth }
         if response.status == 429 { throw StandaloneError.rateLimited }
         if (500...599).contains(response.status) { throw StandaloneError.server(response.status) }

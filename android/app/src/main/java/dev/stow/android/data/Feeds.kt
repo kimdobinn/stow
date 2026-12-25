@@ -3,7 +3,7 @@ package dev.stow.android.data
 /** Pure list logic for Home and Subscriptions (unit-tested). */
 object Feeds {
     /**
-     * YouTube's Subscriptions feed (newest first, mostly undated) with your Mac channels' videos
+     * YouTube's Subscriptions feed (newest first, mostly undated) with your channels' videos
      * it doesn't have (dated) slotted in by date. An undated feed video counts as being as old as
      * the dated one above it, so YouTube's own order is kept.
      */
@@ -21,7 +21,7 @@ object Feeds {
     fun group(group: ChannelGroup, all: Collection<VideoItem>): List<VideoItem> {
         val ids = group.channelIds
         return all.filter { it.video.channelId in ids }.distinctBy { it.id }
-            .sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0L }
+            .sortedByDescending { it.video.publishedAt?.time ?: 0L }
     }
 
     /** A channel's past live streams, and its other videos. */

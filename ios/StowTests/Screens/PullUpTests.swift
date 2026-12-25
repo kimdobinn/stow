@@ -16,6 +16,12 @@ import Testing
         #expect(PullUpRules.progress(200) == 1)
     }
 
+    @Test func theSpinnerSitsAboveTheTabBarWhereverTheListIs() {
+        // A full-screen list with an 83 pt tab bar over its end: 12 pt above the bar, centred.
+        let frame = PullUpRules.indicatorFrame(in: CGRect(x: 0, y: 0, width: 402, height: 874), insetBottom: 83)
+        #expect(frame == CGRect(x: 179, y: 735, width: 44, height: 44))
+    }
+
     @Test func aShortListEndsAtItsTop() {
         // 300 pt of content in an 800 pt view: any pull up from the top counts.
         #expect(PullUpRules.overscroll(offset: -100, contentHeight: 300, viewHeight: 800, insetTop: 100, insetBottom: 100) == 0)

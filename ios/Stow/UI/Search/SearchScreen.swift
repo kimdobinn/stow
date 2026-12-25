@@ -74,9 +74,7 @@ struct SearchScreen: View {
         SearchFilterChips(filters: search.filters) { search.filter($0, repository: repository) }
             .plainListRow()
         if search.loading {
-            ForEach(0..<3, id: \.self) { index in
-                PlaceholderVideo(card: true, label: index == 0 ? "Loading" : nil).plainListRow()
-            }
+            FeedPlaceholders(inList: true)
         } else if let error = search.error {
             LoadErrorView(title: "Couldn't search YouTube.", message: error) { run(submitted) }
                 .plainListRow()
@@ -87,7 +85,7 @@ struct SearchScreen: View {
                                                     : "No videos found for “\(submitted)” with these filters.").plainListRow()
             } else {
                 let actions = shell.actions.playing { shell.play(results, start: $0) }
-                ForEach(results) { VideoCard(item: $0, actions: actions).plainListRow() }
+                FeedVideos(items: results, actions: actions, inList: true)
                 EmptyState("Shorts and live streams are left out.").plainListRow()
             }
         }

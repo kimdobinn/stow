@@ -2,8 +2,8 @@ import BackgroundTasks
 import os
 import StowKit
 
-/// With no push on a sideloaded iPhone, iOS wakes the app now and then instead: a refresh polls
-/// the Mac's Firebase (new videos join the download queue), and a processing task, asked for when
+/// With no push on a sideloaded iPhone, iOS wakes the app now and then instead: a refresh
+/// checks the channels for new videos, and a processing task, asked for when
 /// downloads are waiting, gives them time to run.
 @MainActor
 enum BackgroundWork {
@@ -68,7 +68,7 @@ enum BackgroundWork {
             let ok = await repository.backgroundRefresh()
             services.cleanUpWatchedDownloads()
             if !downloads { await services.checkForUpdatesIfDue() }
-            // New videos queued by the refresh (automatic downloads) get their time later.
+            // Downloads still waiting get their time later.
             if !downloads, !repository.downloads.queuedIds.isEmpty { scheduleDownloads() }
             if downloads { await repository.downloads.waitUntilIdle() }
             if downloads { keeper.inProcessingTask = false }

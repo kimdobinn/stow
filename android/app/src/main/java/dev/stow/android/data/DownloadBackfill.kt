@@ -2,11 +2,10 @@ package dev.stow.android.data
 
 /**
  * Downloads made before 0.9.0 don't carry their [LocalVideo.video]: they were listed only through
- * the Mac's sent videos. These rules give them one, so they stay listed without the Mac. Pure, so
- * they're tested.
+ * what the Mac sent. These rules give them one, so they stay listed. Pure, so they're tested.
  */
 object DownloadBackfill {
-    /** The title a download shows while what it is isn't known yet (standalone, before its lookup). */
+    /** The title a download shows while what it is isn't known yet (before its lookup). */
     const val PLACEHOLDER_TITLE = "Downloaded video"
 
     /** Downloads (not deleted) without their video, that one of `known` (first one wins) describes. */

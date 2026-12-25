@@ -1,36 +1,12 @@
 import StowKit
 import SwiftUI
 
-/// First launch: the Welcome screen (with the Mac, or on its own). With the Mac: the pair screen
-/// until paired, then the app; when the Mac unpairs this phone, the repository says so and the pair
-/// screen comes back with the reason. On its own (or in demo mode): the app.
+/// The app, with its theme.
 struct RootView: View {
     @Environment(Repository.self) private var repository
-    @Environment(Shell.self) private var shell
-
-    enum Screen: Hashable { case welcome, pair, app }
-
-    static func screen(mode: AppMode, paired: Bool) -> Screen {
-        switch mode {
-        case .choosing: .welcome
-        case .mac: paired ? .app : .pair
-        case .standalone: .app
-        }
-    }
 
     var body: some View {
-        let screen = Self.screen(mode: repository.mode, paired: repository.pairState == .paired)
-        Group {
-            switch screen {
-            case .welcome: ModeChooser().transition(.opacity)
-            case .pair: PairScreen().transition(.opacity)
-            case .app: MainView().transition(.opacity)
-            }
-        }
-        .animation(Motion.screen, value: screen)
-        // Another mode, or unpaired: the app comes back on Home, not on screens of the old one.
-        .onChange(of: repository.mode) { shell.resetNavigation() }
-        .onChange(of: screen) { _, screen in if screen != .app { shell.resetNavigation() } }
+        MainView()
         .stowTheme(repository.prefs, avatars: repository.avatars)
         .onChange(of: repository.prefs.theme, initial: true) { old, theme in
             // A change of theme cross-fades the whole screen at once (UIKit's bars included).
@@ -97,17 +73,6 @@ struct MainView: View {
             SignInScreen().sheetTheme(repository)
         }
         .modifier(CookiesImporter())
-        .alert("Pair with this Mac?", isPresented: Binding(get: { shell.pairingLink != nil }, set: { if !$0 { shell.pairingLink = nil } })) {
-            Button("Cancel", role: .cancel) { shell.pairingLink = nil }
-            Button("Pair") {
-                guard let link = shell.pairingLink else { return }
-                shell.pairingLink = nil
-                shell.closePlayer()
-                Task { await repository.pair(link) }
-            }
-        } message: {
-            Text("Stow stops working on its own; your channels on this phone are kept for later.")
-        }
         // The watch page and mini player (UI/Player), over the tabs so the sheets above still show.
         .playerHost()
         .nameAlert("New group", isPresented: $shell.namingNewGroup, confirm: "Create") { name in
@@ -125,19 +90,18 @@ struct RouteView: View {
     var body: some View {
         switch route {
         case .channel(let id): ChannelScreen(channelId: id)
-        case .channels: ChannelsScreen()
         case .history: HistoryScreen()
         case .groups: GroupsScreen()
         case .group(let id): GroupScreen(groupId: id)
         case .playlist(let id): PlaylistScreen(playlistId: id)
         case .search: SearchScreen()
         case .settings: SettingsScreen()
+        case .videoSize: VideoSizeScreen()
         case .report: ReportScreen()
         case .ytdlp: YtDlpDebugView()
         case .account: AccountScreen()
         case .channelsManage: ManageChannelsScreen()
         case .importChannels: ImportChannelsScreen()
-        case .autoDownloads: AutoDownloadsScreen()
         }
     }
 }

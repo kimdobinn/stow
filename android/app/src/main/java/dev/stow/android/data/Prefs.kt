@@ -2,14 +2,20 @@ package dev.stow.android.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Base64
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Pairing (from the Mac's QR code) and settings, in app-private preferences. */
+/** Settings, in app-private preferences. */
 class Prefs(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("stow", Context.MODE_PRIVATE)
+
+    init {
+        // Settings of what went in 0.9.16: the link to the Mac, its alarm, automatic downloads. The
+        // pairing itself stays until the Mac's channels are taken over (standalone/MacHandover).
+        val gone = GONE.filter(prefs::contains)
+        if (gone.isNotEmpty()) prefs.edit().apply { gone.forEach(::remove) }.apply()
+    }
 
     private val _wifiOnly = MutableStateFlow(prefs.getBoolean(KEY_WIFI_ONLY, true))
     /** Download only on Wi-Fi (default) or also on mobile data. */
@@ -62,6 +68,15 @@ class Prefs(context: Context) {
         _streamQuality.value = quality
     }
 
+    private val _videoSize = MutableStateFlow(
+        runCatching { VideoSize.valueOf(prefs.getString(KEY_VIDEO_SIZE, null) ?: "") }.getOrDefault(VideoSize.LARGE))
+    /** How big videos are drawn in Home, Subscriptions and search results. */
+    val videoSize: StateFlow<VideoSize> = _videoSize.asStateFlow()
+    fun setVideoSize(size: VideoSize) {
+        prefs.edit().putString(KEY_VIDEO_SIZE, size.name).apply()
+        _videoSize.value = size
+    }
+
     /** Play the next video when one ends (off: stop with a "done" screen). PlaybackService reads it too. */
     private val _autoplay = flag(KEY_AUTOPLAY, false)
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
@@ -101,7 +116,7 @@ class Prefs(context: Context) {
         _recentSearches.value = list
     }
 
-    /** Videos marked watched on the phone that were never sent to it (streamed). */
+    /** Videos watched. */
     private val _watchedHere = MutableStateFlow(prefs.getStringSet(KEY_WATCHED_HERE, emptySet()).orEmpty().toSet())
     val watchedHere: StateFlow<Set<String>> = _watchedHere.asStateFlow()
     @Synchronized
@@ -111,7 +126,7 @@ class Prefs(context: Context) {
         _watchedHere.value = updated
     }
 
-    /** Several at once (YouTube's history, the Mac's watched videos when switching to standalone). */
+    /** Several at once (YouTube's history, the Mac's watched videos when taking over from it). */
     @Synchronized
     fun addWatchedHere(ids: Collection<String>) {
         if (ids.all { it in _watchedHere.value }) return
@@ -120,13 +135,8 @@ class Prefs(context: Context) {
         _watchedHere.value = updated
     }
 
-    /** "mac" or "standalone" (see standalone/AppMode); null until chosen. */
-    var appMode: String?
-        get() = prefs.getString(KEY_APP_MODE, null)
-        set(value) { prefs.edit().apply { if (value == null) remove(KEY_APP_MODE) else putString(KEY_APP_MODE, value) }.commit() }
-
     private val _signInPrompt = flag(KEY_SIGN_IN_PROMPT, false)
-    /** Home's "Sign in to YouTube on this phone" card, after switching from the Mac. */
+    /** Home's "Sign in to YouTube on this phone" card, after taking over from the Mac. */
     val signInPrompt: StateFlow<Boolean> = _signInPrompt.asStateFlow()
     fun setSignInPrompt(on: Boolean) = set(_signInPrompt, KEY_SIGN_IN_PROMPT, on)
 
@@ -135,48 +145,11 @@ class Prefs(context: Context) {
     val expiredBannerDismissed: StateFlow<Boolean> = _expiredBannerDismissed.asStateFlow()
     fun setExpiredBannerDismissed(on: Boolean) = set(_expiredBannerDismissed, KEY_EXPIRED_DISMISSED, on)
 
-        /** The Firebase project the Mac paired this phone with, once paired. */
+    /** The Firebase project of the Mac this phone was paired with, until its channels are taken over. */
     val pairedProject: String? get() = prefs.getString(KEY_PROJECT, null)
 
-    /** Decrypts what only paired phones may read (the YouTube cookies). */
-    val pairingKey: ByteArray?
-        get() = prefs.getString(KEY_KEY, null)?.let { Base64.decode(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP) }
-
-    fun savePairing(projectId: String, keyBase64Url: String) {
-        prefs.edit().putString(KEY_PROJECT, projectId).putString(KEY_KEY, keyBase64Url).apply()
-    }
-
     fun clearPairing() {
-        prefs.edit().remove(KEY_PROJECT).remove(KEY_KEY).apply()
-    }
-
-    private val _alarm = MutableStateFlow(readAlarm())
-    /** The Mac's latest "alarm playing" push (where to reach it), until its "ended" push. */
-    val alarm: StateFlow<AlarmPush?> = _alarm.asStateFlow()
-
-    fun saveAlarm(alarm: AlarmPush) {
-        prefs.edit().putString(KEY_ALARM_HOSTS, alarm.hosts.joinToString(",")).putInt(KEY_ALARM_PORT, alarm.port)
-            .putString(KEY_ALARM_MAC, alarm.macName).putLong(KEY_ALARM_AT, alarm.at).apply()
-        _alarm.value = alarm
-    }
-
-    fun clearAlarm() {
-        prefs.edit().remove(KEY_ALARM_HOSTS).remove(KEY_ALARM_PORT).remove(KEY_ALARM_MAC).remove(KEY_ALARM_AT).apply()
-        _alarm.value = null
-    }
-
-    /**
-     * When the Mac sent its latest "ended" push (FCM's clock). FCM doesn't keep pushes in order,
-     * so a "playing" sent before it is a late one from a run that's already over.
-     */
-    var alarmEndedSentAt: Long
-        get() = prefs.getLong(KEY_ALARM_ENDED, 0)
-        set(value) { prefs.edit().putLong(KEY_ALARM_ENDED, value).apply() }
-
-    private fun readAlarm(): AlarmPush? {
-        val at = prefs.getLong(KEY_ALARM_AT, 0).takeIf { it > 0 } ?: return null
-        return AlarmPush(prefs.getString(KEY_ALARM_HOSTS, null).orEmpty().split(",").filter { it.isNotBlank() },
-                         prefs.getInt(KEY_ALARM_PORT, AlarmPush.DEFAULT_PORT), prefs.getString(KEY_ALARM_MAC, null) ?: "the Mac", at)
+        prefs.edit().remove(KEY_PROJECT).remove("pairingKey").apply()
     }
 
     var lastYtDlpUpdate: Long
@@ -201,23 +174,6 @@ class Prefs(context: Context) {
         _dismissedUpdate.value = version
     }
 
-    private val _autoDownloadChannels = MutableStateFlow(readAutoDownloadChannels())
-    /** Channels whose new videos download by themselves: channel id → when that was turned on (epoch ms). */
-    val autoDownloadChannels: StateFlow<Map<String, Long>> = _autoDownloadChannels.asStateFlow()
-    @Synchronized
-    fun setAutoDownload(channelId: String, on: Boolean, now: Long = System.currentTimeMillis()) {
-        val current = _autoDownloadChannels.value
-        if (on == (channelId in current)) return
-        val updated = if (on) current + (channelId to now) else current - channelId
-        prefs.edit().putStringSet(KEY_AUTO_DOWNLOAD, updated.mapTo(HashSet()) { (id, since) -> "$id $since" }).apply()
-        _autoDownloadChannels.value = updated
-    }
-    private fun readAutoDownloadChannels(): Map<String, Long> =
-        prefs.getStringSet(KEY_AUTO_DOWNLOAD, emptySet()).orEmpty().mapNotNull { entry ->
-            val (id, since) = entry.split(" ").takeIf { it.size == 2 } ?: return@mapNotNull null
-            since.toLongOrNull()?.let { id to it }
-        }.toMap()
-
     private val _watchedCleanup = MutableStateFlow(
         runCatching { WatchedCleanup.valueOf(prefs.getString(KEY_WATCHED_CLEANUP, null) ?: "") }.getOrDefault(WatchedCleanup.NEVER))
     /** How long watched downloads stay before they're deleted by themselves. */
@@ -228,14 +184,12 @@ class Prefs(context: Context) {
     }
 
     companion object {
-        const val KEY_AUTO_DOWNLOAD = "autoDownloadChannels"
         const val KEY_WATCHED_CLEANUP = "watchedCleanup"
         const val KEY_UPDATE_CHECK = "lastUpdateCheck"
         const val KEY_UPDATE_AVAILABLE = "availableUpdate"
         const val KEY_UPDATE_DISMISSED = "dismissedUpdate"
         const val KEY_WIFI_ONLY = "wifiOnly"
         const val KEY_PROJECT = "pairedProject"
-        const val KEY_KEY = "pairingKey"
         const val KEY_YTDLP_UPDATE = "lastYtDlpUpdate"
         const val KEY_SORT = "downloadSort"
         const val KEY_AUTOPLAY = "autoplay"
@@ -246,15 +200,11 @@ class Prefs(context: Context) {
         const val KEY_THEME = "theme"
         const val KEY_QUALITY = "downloadQuality"
         const val KEY_STREAM_QUALITY = "streamQuality"
+        const val KEY_VIDEO_SIZE = "videoSize"
         const val KEY_RECENT_SEARCHES = "recentSearches"
-        const val KEY_ALARM_HOSTS = "alarmHosts"
-        const val KEY_ALARM_PORT = "alarmPort"
-        const val KEY_ALARM_MAC = "alarmMac"
-        const val KEY_ALARM_AT = "alarmAt"
-        const val KEY_ALARM_ENDED = "alarmEndedSentAt"
-        const val KEY_APP_MODE = "appMode"
         const val KEY_SIGN_IN_PROMPT = "signInPrompt"
         const val KEY_EXPIRED_DISMISSED = "expiredBannerDismissed"
+        private val GONE = listOf("appMode", "autoDownloadChannels", "alarmHosts", "alarmPort", "alarmMac", "alarmAt", "alarmEndedSentAt")
     }
 }
 
@@ -286,15 +236,20 @@ enum class DownloadQuality(val height: Int?, val label: String, val detail: Stri
     val formatSort: String get() = "${height?.let { "res:$it" } ?: "res"},fps,vcodec:h264,acodec:m4a"
 }
 
-/** From the Mac's "alarm" push: its LAN addresses (likeliest first), the remote's port and its name. */
-data class AlarmPush(val hosts: List<String>, val port: Int, val macName: String, val at: Long) {
-    /** Recent enough that the alarm is probably still going (Home shows the remote banner). */
-    fun isRecent(now: Long = System.currentTimeMillis()) = now - at < MAX_AGE_MS
+/**
+ * How big videos are drawn in Home, Subscriptions and search results: the smaller, the more fit on
+ * one screen. Large is YouTube's card; Medium a smaller card, side by side; Small a list row.
+ */
+enum class VideoSize(val label: String, val detail: String) {
+    LARGE("Large", "The biggest pictures, as on YouTube"),
+    MEDIUM("Medium", "Smaller, side by side"),
+    SMALL("Small", "A list with small pictures");
 
-    companion object {
-        const val DEFAULT_PORT = 48261
-        /** No alarm runs this long; past it a missed "ended" push no longer leaves the remote up. */
-        const val MAX_AGE_MS = 2 * 60 * 60 * 1000L
+    /** How many go side by side on a screen `widthDp` wide: more on a tablet or a phone on its side. */
+    fun columns(widthDp: Int): Int = when (this) {
+        LARGE -> (widthDp / 360).coerceIn(1, 4)
+        MEDIUM -> maxOf(LARGE.columns(widthDp) + 1, widthDp / 240).coerceAtMost(6)
+        SMALL -> (widthDp / 400).coerceIn(1, 3)
     }
 }
 

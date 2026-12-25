@@ -70,12 +70,12 @@ struct SignInScreen: View {
     }
 
     private func signedIn(_ cookies: String) {
-        guard let standalone = repository.standalone, !verifying else { return }
+        guard !verifying else { return }
         verifying = true
         Task {
             defer { verifying = false }
             do {
-                try await standalone.signIn(cookies: cookies, source: .web)
+                try await repository.standalone.signIn(cookies: cookies, source: .web)
                 dismiss()
                 shell.notify("Signed in to YouTube")
             } catch is CancellationError {

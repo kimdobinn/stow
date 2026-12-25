@@ -2,6 +2,7 @@ package dev.stow.android.standalone
 
 import dev.stow.android.account.InMemorySecretStore
 import dev.stow.android.data.GroupChannel
+import dev.stow.android.standalone.FeedPages.Feed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,6 +13,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,8 +24,7 @@ import java.nio.file.Files
 
 /**
  * The standalone engine end to end, with youtube.com and yt-dlp faked: follow → seed, pulls, the
- * sign-in expiring, signing out, and leaving for the Mac and coming back. FakeWeb fails the test
- * on any Firebase host; nothing here has a Firebase class on its path.
+ * sign-in expiring, and signing out. FakeWeb fails the test on any Firebase host.
  */
 class StandaloneEngineTest {
     private lateinit var dir: File
@@ -225,14 +226,99 @@ class StandaloneEngineTest {
         waitUntil { engine.state.value.accountFeeds != null }
         wait { engine.youtubeFeeds.first { feeds -> feeds.subscriptions.any { it.id == "video000001" } } }
         assertFalse("yt-dlp didn't read the feeds", tool.runs.any { it.first.last() == ":ytsubs" && Standalone.FEEDS_LIMIT.toString() in it.first })
-        val reads = web.requests.count { it == AccountFeedReader.SUBSCRIPTIONS_URL }
+        val subscriptions = reads(AccountFeedReader.SUBSCRIPTIONS_URL)
+        val home = reads(AccountFeedReader.HOME_URL)
         // Just read: not again yet.
-        assertTrue(wait { engine.refreshFeeds(60_000) })
-        assertEquals(reads, web.requests.count { it == AccountFeedReader.SUBSCRIPTIONS_URL })
+        assertTrue(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        assertEquals(subscriptions, reads(AccountFeedReader.SUBSCRIPTIONS_URL))
+        // A minute on, Subscriptions alone.
+        now += CheckPlan.MINUTE
+        assertTrue(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        assertEquals(subscriptions + 1, reads(AccountFeedReader.SUBSCRIPTIONS_URL))
+        assertEquals(home, reads(AccountFeedReader.HOME_URL))
+        assertEquals(now, engine.state.value.accountFeeds!!.subscriptionsAt)
+        assertEquals(now - CheckPlan.MINUTE, engine.state.value.accountFeeds!!.homeAt)
+    }
+
+    private fun reads(url: String) = web.requests.count { it == url }
+
+    /** Signed in, with both pages answering and everything the sign-in started done. */
+    private fun signInWithPages() {
+        web.set(AccountFeedReader.HOME_URL, AccountFeedPages.html())
+        web.set(AccountFeedReader.SUBSCRIPTIONS_URL, AccountFeedPages.html())
+        wait { engine.signIn(fixture("fake-cookies.txt"), Standalone.SOURCE_FILE) }
+        waitUntil { engine.state.value.accountFeeds != null && engine.state.value.lastWatchSync > 0 }
+    }
+
+    @Test fun readingAgainWithNothingNewChangesNothingShown() {
+        followAndSeed()
+        signInWithPages()
+        val before = engine.youtubeFeeds.value
+        val recent = engine.channels.value
+        now += CheckPlan.MINUTE
+        assertTrue(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        // "3 days ago" a minute later is a minute later: the date first seen stays.
+        assertEquals(before, engine.youtubeFeeds.value)
+        assertEquals(recent, engine.channels.value)
+    }
+
+    @Test fun subscriptionsBringsAFollowedChannelsVideosBeforeItsOwnFeedDoes() {
+        followAndSeed()
+        history = """{"entries":[{"id":"streamed001"}]}"""
+        signInWithPages()
+        val recent = engine.state.value.recentVideos.getValue(CHANNEL_A)
+        assertTrue(recent.any { it.video.id == "video000001" } && recent.any { it.video.id == "streamed001" })
+        assertFalse("other channels' videos stay out", recent.any { it.video.id == "oldstyle001" })
+        // When its own feed catches up, that date replaces "3 days ago".
+        assertEquals(now - 3 * 24 * CheckPlan.HOUR, published("video000001"))
+        web.set(uploads, fixture("rss-uploads.xml").replace("vid00000001", "video000001"))
+        now += CheckPlan.CHECK_INTERVAL
+        wait { engine.checkIfDue(Trigger.FOREGROUND) }
+        assertNotEquals(now - CheckPlan.CHECK_INTERVAL - 3 * 24 * CheckPlan.HOUR, published("video000001"))
+        assertEquals(1, engine.state.value.recentVideos.getValue(CHANNEL_A).count { it.video.id == "video000001" })
+    }
+
+    @Test fun oneFeedFailingLeavesTheOtherAlone() {
+        signInWithPages()
+        web.set(AccountFeedReader.HOME_URL, "", 404)
         now += 5 * CheckPlan.MINUTE
-        assertTrue(wait { engine.refreshFeeds(60_000) })
-        assertEquals(reads + 1, web.requests.count { it == AccountFeedReader.SUBSCRIPTIONS_URL })
-        assertEquals(now, engine.state.value.accountFeeds!!.loadedAt)
+        assertTrue(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        // Home's page is gone: yt-dlp stands in once, not on every read.
+        assertTrue(wait { engine.refreshFeed(Feed.HOME, 30_000) })
+        val runs = tool.runs.count { it.first.last() == ":ytrec" }
+        now += 5 * CheckPlan.MINUTE
+        assertFalse(wait { engine.refreshFeed(Feed.HOME, 30_000) })
+        assertEquals(runs, tool.runs.count { it.first.last() == ":ytrec" })
+        assertTrue("what was read stays", engine.state.value.accountFeeds!!.recommended.isNotEmpty())
+        assertTrue(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        assertEquals(0L, engine.state.value.backoffUntil)
+    }
+
+    @Test fun aFeedToldToSlowDownStopsTheMinuteReads() {
+        signInWithPages()
+        web.set(AccountFeedReader.SUBSCRIPTIONS_URL, "", 429)
+        now += CheckPlan.MINUTE
+        assertFalse(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        assertEquals(now + 30 * CheckPlan.MINUTE, engine.state.value.backoffUntil)
+        val requests = web.requests.size
+        repeat(10) {
+            now += CheckPlan.MINUTE
+            assertFalse(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+            assertFalse(wait { engine.refreshFeed(Feed.HOME, 30_000) })
+            assertEquals(Standalone.Outcome.NOT_DUE, wait { engine.checkIfDue(Trigger.TICK) })
+        }
+        assertEquals("nothing asked meanwhile", requests, web.requests.size)
+        // A pull still tries, and working again ends the wait.
+        web.set(AccountFeedReader.SUBSCRIPTIONS_URL, AccountFeedPages.html())
+        assertEquals(Standalone.Outcome.DONE, wait { engine.refresh() })
+        assertEquals(0L, engine.state.value.backoffUntil)
+    }
+
+    @Test fun signedOutTheMinuteReadsAskNothing() {
+        followAndSeed()
+        val requests = web.requests.size
+        assertFalse(wait { engine.refreshFeed(Feed.SUBSCRIPTIONS, 30_000) })
+        assertEquals(requests, web.requests.size)
     }
 
     @Test fun aPageThatFailsFallsBackToYtDlp() {
@@ -333,23 +419,7 @@ class StandaloneEngineTest {
         assertEquals(listOf(CHANNEL_B, CHANNEL_A), engine.state.value.channels.map { it.id })
     }
 
-    @Test fun leavingForTheMacAndComingBack() {
-        followAndSeed()
-        engine.editGroupsLocally { listOf(dev.stow.android.data.ChannelGroup("g", "News", listOf(GroupChannel(CHANNEL_A, "Test")))) }
-        wait { engine.signIn(fixture("fake-cookies.txt"), Standalone.SOURCE_FILE) }
-        waitUntil { engine.state.value.lastWatchSync > 0 }
-        wait { engine.leave() }
-        assertNull("signed out of YouTube", vault.load())
-        assertTrue("standalone.json kept", File(dir, "standalone.json").exists())
-        // Back to standalone: a fresh engine (as after the switch) has it all back.
-        val back = newEngine()
-        assertEquals(listOf(CHANNEL_A), back.state.value.channels.map { it.id })
-        assertEquals("News", back.groups.value.single().name)
-        assertTrue(back.channels.value.single().recent.isNotEmpty())
-        assertEquals(AccountState.SIGNED_OUT, back.account.value.state)
-    }
-
-    @Test fun theMacsChannelsAreKeptWhenSwitching() {
+    @Test fun theMacsChannelsAreKept() {
         val mac = listOf(dev.stow.android.data.Channel(CHANNEL_B, "Bee", null, null, 0, emptyList()))
         engine.adoptMac(mac, emptyList())
         wait { engine.flush() }

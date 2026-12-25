@@ -38,7 +38,7 @@ final class TestClock {
     init() {
         let fake = fake
         let clock = clock
-        cache = StreamCache(now: { clock.now }) { try await fake($0) }
+        cache = StreamCache(now: { clock.now }) { video, _ in try await fake(video) }
     }
 
     private func video(_ id: String, live: String? = nil) -> Video {
@@ -91,7 +91,7 @@ final class TestClock {
     }
 
     @Test func failuresAreNotKept() async throws {
-        let failing = StreamCache { _ in throw StowError.server("Video unavailable") }
+        let failing = StreamCache { _, _ in throw StowError.server("Video unavailable") }
         await #expect(throws: StowError.self) { try await failing.stream(video("aaaaaaaaaaa")) }
         #expect(failing.cached("aaaaaaaaaaa") == nil)
         #expect(!failing.isLookingUp("aaaaaaaaaaa"))
@@ -161,9 +161,8 @@ final class TestClock {
     @Test func picksTheFirstFewWhollyOnScreenThatWouldStream() {
         func item(_ id: String, live: String? = nil, downloaded: Bool = false) -> VideoItem {
             VideoItem(video: video(id, live: live),
-                      sent: nil,
                       local: downloaded ? LocalVideo(id: id, state: .downloaded, fileName: "\(id).mp4") : nil,
-                      watchedOnMac: false)
+                      watched: false)
         }
         let items = ["above": item("above"), "down": item("down", downloaded: true), "live": item("live", live: "live"),
                      "first": item("first"), "second": item("second"), "third": item("third"),
@@ -196,8 +195,8 @@ final class TestClock {
 
     @Test func demoModeDoesntPrefetch() async throws {
         let youtube = FakeYouTube()
-        let repository = Repository(config: nil, youtube: youtube, demo: true, defaults: freshDefaults(),
-                                    directory: temporaryDirectory(), tokenStore: InMemoryTokenStore(), network: FixedNetwork(.wifi))
+        let repository = Repository(youtube: youtube, demo: true, defaults: freshDefaults(),
+                                    directory: temporaryDirectory(), network: FixedNetwork(.wifi))
         repository.prefetchStreams([video("aaaaaaaaaaa")])
         try await Task.sleep(for: .milliseconds(50))
         #expect(repository.streams.cached("aaaaaaaaaaa") == nil)

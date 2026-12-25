@@ -200,7 +200,6 @@ struct PlayerPanel: View {
                        systemImage: isWatched ? "eye.slash" : "checkmark.circle") {
                     model.setWatched(!isWatched, videoId: video.id)
                 }
-                PhoneButton(videoId: video.id, isMembersOnly: video.isMembersOnly)
                 Button("Open on YouTube", systemImage: "safari") {
                     dock.stop()
                     openURL(video.watchURL)
@@ -212,47 +211,6 @@ struct PlayerPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-    }
-}
-
-/// Sends the video to the phone, or says where it is on the way there.
-private struct PhoneButton: View {
-    @Environment(AppModel.self) private var model
-    let videoId: String
-    let isMembersOnly: Bool
-
-    var body: some View {
-        let phone = model.phone
-        let allowed = model.canSendToPhone(videoId: videoId, isMembersOnly: isMembersOnly)
-        if let download = phone.download(videoId: videoId), download.state != .deleted, download.state != .failed {
-            Label(status(download.state), systemImage: download.state == .downloaded ? "iphone" : "arrow.down.circle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-        } else if phone.isSent(videoId: videoId), phone.download(videoId: videoId) == nil {
-            Label("Sent to phone", systemImage: "arrow.down.circle")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-        } else {
-            Button(phone.download(videoId: videoId) == nil ? "Send to Phone" : "Send to Phone Again", systemImage: "iphone.and.arrow.forward") {
-                phone.send(videoId: videoId)
-            }
-            .disabled(!phone.isPaired || !allowed)
-            .help(!phone.isPaired ? "Pair a phone under Phone first"
-                  : !allowed ? (model.isLocked(videoId: videoId) ? "Your membership level can't watch this video"
-                                : "Checking whether your membership level can watch this video")
-                  : "Download this video on the phone")
-        }
-    }
-
-    private func status(_ state: PhoneDownloadState) -> String {
-        switch state {
-        case .queued: "Waiting on phone"
-        case .downloading: "Downloading on phone"
-        case .downloaded: "On phone"
-        case .failed, .deleted: ""
-        }
     }
 }
 

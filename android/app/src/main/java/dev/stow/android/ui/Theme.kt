@@ -136,5 +136,5 @@ fun StowTheme(theme: AppTheme = AppTheme.SYSTEM, content: @Composable () -> Unit
     }
 }
 
-/** Channel pictures by channel id: the Mac's channels', and the ones it looked up for YouTube's feeds. */
+/** Channel pictures by channel id: the followed channels', and the ones YouTube's feeds mention. */
 val LocalChannelAvatars = androidx.compose.runtime.compositionLocalOf<Map<String, String>> { emptyMap() }

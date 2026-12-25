@@ -9,6 +9,7 @@ import dev.stow.android.data.RecentVideo
 import dev.stow.android.data.Video
 import dev.stow.android.data.YouTubeFeeds
 import dev.stow.android.data.YouTubeListing
+import dev.stow.android.standalone.FeedPages.Feed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -30,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Standalone mode's engine: the Mac's jobs on the phone. It follows channels, checks them for new
+ * The app's engine: it follows channels, checks them for new
  * videos (RSS, plus yt-dlp for streams and members-only), reads YouTube's Home and Subscriptions
  * with the phone's own sign-in, and syncs watched videos with YouTube's history. No Firebase:
  * everything is in standalone.json and the cookie vault. Plain Kotlin (the Android parts come in
@@ -93,9 +95,9 @@ class Standalone(
     val channels: StateFlow<List<Channel>> = _channels.asStateFlow()
     private val _youtubeFeeds = MutableStateFlow(YouTubeFeeds())
     val youtubeFeeds: StateFlow<YouTubeFeeds> = _youtubeFeeds.asStateFlow()
-    private val _feedsNext = MutableStateFlow<AccountFeedReader.Next?>(null)
-    /** Where the pages after Home's and Subscriptions' first ones are, from the last read; null once signed out. */
-    val feedsNext: StateFlow<AccountFeedReader.Next?> = _feedsNext.asStateFlow()
+    private val _feedsNext = MutableStateFlow<Map<Feed, AccountFeedReader.Next>>(emptyMap())
+    /** Where the pages after Home's and Subscriptions' first ones are, from their last reads; empty once signed out. */
+    val feedsNext: StateFlow<Map<Feed, AccountFeedReader.Next>> = _feedsNext.asStateFlow()
     private val _groups = MutableStateFlow<List<ChannelGroup>>(emptyList())
     val groups: StateFlow<List<ChannelGroup>> = _groups.asStateFlow()
     private val _account = MutableStateFlow(AccountInfo())
@@ -108,7 +110,7 @@ class Standalone(
     val watchSyncError: StateFlow<String?> = _watchSyncError.asStateFlow()
     private val checking = AtomicInteger(0)
 
-    /** Reads standalone.json (entering standalone mode, or at launch in it). */
+    /** Reads standalone.json, at launch. */
     fun load() {
         val loaded = synchronized(lock) {
             _state.value = store.load()
@@ -214,33 +216,56 @@ class Standalone(
         return start(Trigger.PULL, null).await()
     }
 
+    /** One read of each feed at a time. Apart from [runLock]: a long channel check doesn't hold the feeds back. */
+    private val feedLocks = Feed.entries.associateWith { Mutex() }
+
     /**
-     * Only YouTube's Home and Subscriptions, while the app is on screen (every few minutes): not
-     * when they were read less than `freshMs` ago, signed out, backing off, or while a check runs.
-     * Whether they're current.
+     * Only YouTube's Home or Subscriptions, while the app is on screen (each on its own timer): not
+     * when it was read less than `freshMs` ago, signed out, backing off, or while it's being read
+     * already. Whether it's current.
      */
-    suspend fun refreshFeeds(freshMs: Long): Boolean {
-        val s = _state.value
-        if (s.account.state != AccountState.SIGNED_IN || clock() < s.backoffUntil) return false
-        if (clock() - (s.accountFeeds?.loadedAt ?: 0) < freshMs) return true
-        if (!runLock.tryLock()) return false
+    suspend fun refreshFeed(feed: Feed, freshMs: Long): Boolean {
+        fun ready() = _state.value.let { it.account.state == AccountState.SIGNED_IN && clock() >= it.backoffUntil }
+        fun fresh() = clock() - readAt(feed) < freshMs
+        if (!ready()) return false
+        if (fresh()) return true
+        val lock = feedLocks.getValue(feed)
+        if (!lock.tryLock()) return false
         try {
+            if (!ready()) return false
+            if (fresh()) return true
             val cookies = cookiesForCheck() ?: return false
-            readFeeds(cookies)
-            Logs.i("Read YouTube's Home and Subscriptions")
+            // yt-dlp's stand-in run is heavy: not every minute.
+            val newMembers = readFeed(feed, cookies, fallback = clock() - fallbackAt.getValue(feed) >= CheckPlan.FEEDS_EVERY)
+            // A new members-only video stays hidden until it's known to be watchable: find out now.
+            if (newMembers && feed == Feed.SUBSCRIPTIONS) scope.launch { checkMemberAccess(cookies) }
             return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: SignedOutByYouTube) {
             markExpired()
             return false
+        } catch (e: SlowDown) {
+            // Home and Subscriptions told so in the same moment count once.
+            if (ready()) backOff(clock())
+            Logs.w("YouTube's ${feed.title}: ${e.message}; waiting before the next automatic read")
+            return false
         } catch (e: Exception) {
-            Logs.w("Couldn't read YouTube's Home and Subscriptions: ${e.message}")
+            Logs.w("Couldn't read YouTube's ${feed.title}: ${e.message}")
             return false
         } finally {
-            runLock.unlock()
+            lock.unlock()
             flush()
         }
+    }
+
+    private fun readAt(feed: Feed): Long =
+        _state.value.accountFeeds?.let { if (feed == Feed.HOME) it.homeAt else it.subscriptionsAt } ?: 0
+
+    /** YouTube asked to slow down: automatic checks and reads wait, longer each time. */
+    private fun backOff(now: Long) = edit { st ->
+        val minutes = CheckPlan.nextBackoffMinutes(st.backoffMinutes)
+        st.copy(backoffMinutes = minutes, backoffUntil = now + minutes * CheckPlan.MINUTE)
     }
 
     /** A check now, due or not (after switching to standalone). */
@@ -294,6 +319,27 @@ class Standalone(
         s = _state.value
         val channels = plan.channels.keys.mapNotNull { id -> s.channels.firstOrNull { it.id == id } }
 
+        // YouTube's pages first: a second or so, and what you're looking at (the channels take longer).
+        // One failing doesn't hold back the other, unless YouTube asked to slow down or signed the phone out.
+        val feedErrors = ArrayList<String>()
+        var slowDown = false
+        if (plan.feeds && cookies != null) for (feed in Feed.entries) {
+            if (slowDown || _state.value.account.state != AccountState.SIGNED_IN) break
+            try {
+                feedLocks.getValue(feed).withLock { readFeed(feed, cookies) }
+            } catch (e: SlowDown) {
+                slowDown = true
+                feedErrors += "YouTube's ${feed.title}: ${e.message}"
+            } catch (e: SignedOutByYouTube) {
+                markExpired()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                feedErrors += "YouTube's ${feed.title}: ${e.message}"
+            }
+        }
+        if (_state.value.account.state != AccountState.SIGNED_IN) cookies = null
+
         val stop = AtomicBoolean(false)
         val permits = Semaphore(MAX_CONCURRENT_CHANNELS)
         val fetches = coroutineScope {
@@ -310,56 +356,39 @@ class Standalone(
                 }
             }.awaitAll().filterNotNull()
         }
-        val errors = fetches.flatMap { it.errors }.toMutableList()
+        val errors = feedErrors + fetches.flatMap { it.errors }
         if (fetches.any { it.authExpired }) markExpired()
         updateMembership()
-        var slowDown = stop.get()
+        slowDown = slowDown || stop.get()
 
-        if (!slowDown && cookies != null && _state.value.account.state == AccountState.SIGNED_IN) {
-            if (plan.feeds) {
-                try {
-                    readFeeds(cookies)
-                } catch (e: SlowDown) {
-                    slowDown = true
-                    errors += "YouTube's Home and Subscriptions: ${e.message}"
-                } catch (e: SignedOutByYouTube) {
-                    markExpired()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    errors += "YouTube's Home and Subscriptions: ${e.message}"
-                }
-            }
-            if (!slowDown && plan.accessChecks && _state.value.account.state == AccountState.SIGNED_IN) checkMemberAccess(cookies)
-        }
+        if (!slowDown && plan.accessChecks && cookies != null && _state.value.account.state == AccountState.SIGNED_IN) checkMemberAccess(cookies)
         if (!slowDown && plan.history) syncWatched()
 
         val now = clock()
         val networkFailures = fetches.count { it.networkFailed }
         val offline = channels.isNotEmpty() && networkFailures * 2 > channels.size
-        val record = CheckRecord(trigger.key, startedAt, now, channels.size, errors.toList(), offline)
+        val record = CheckRecord(trigger.key, startedAt, now, channels.size, errors, offline)
         if (only == null) {
             edit { st ->
+                // A feed read told to slow down while this check ran keeps its wait.
+                val clears = errors.isEmpty() && st.backoffUntil == s.backoffUntil
                 val streak = if (errors.isEmpty()) 0 else st.failedCheckStreak + 1
                 val backoffMinutes = when {
                     slowDown -> CheckPlan.nextBackoffMinutes(st.backoffMinutes)
-                    errors.isEmpty() -> 0
+                    clears -> 0
                     else -> st.backoffMinutes
                 }
                 st.copy(
                     lastCheck = record,
                     failedCheckStreak = streak,
                     backoffMinutes = backoffMinutes,
-                    backoffUntil = if (slowDown) now + backoffMinutes * CheckPlan.MINUTE else if (errors.isEmpty()) 0 else st.backoffUntil,
+                    backoffUntil = if (slowDown) now + backoffMinutes * CheckPlan.MINUTE else if (clears) 0 else st.backoffUntil,
                     lastPullAt = if (trigger == Trigger.PULL) now else st.lastPullAt,
                 )
             }
         } else if (slowDown) {
             // A seed covers only the new channels: it isn't "the last check", but YouTube slowing down still counts.
-            edit { st ->
-                val minutes = CheckPlan.nextBackoffMinutes(st.backoffMinutes)
-                st.copy(backoffMinutes = minutes, backoffUntil = now + minutes * CheckPlan.MINUTE)
-            }
+            backOff(now)
         }
         Logs.i("Check (${trigger.key}): ${channels.size} channels, ${errors.size} errors, ${now - startedAt} ms")
         errors.forEach { Logs.w(it) }
@@ -404,48 +433,74 @@ class Standalone(
 
     // YouTube's Home and Subscriptions
 
-    private suspend fun readFeeds(cookies: String) {
-        // The pages themselves first (a second, as the YouTube app does), and yt-dlp only when that fails.
+    /** When yt-dlp last stood in for each feed's page. */
+    private val fallbackAt = java.util.concurrent.ConcurrentHashMap(Feed.entries.associateWith { 0L })
+
+    /**
+     * Reads one feed's first page into the state. The page itself first (a second, as the YouTube
+     * app does); when that fails, yt-dlp, which also tells whether YouTube signed the phone out.
+     * Without `fallback` a failed page is just an error, and the next read tries again. Whether it
+     * brought members-only videos that weren't there before.
+     */
+    private suspend fun readFeed(feed: Feed, cookies: String, fallback: Boolean = true): Boolean {
+        val since = _state.value.account.since
         val direct = try {
-            feedReader.read(cookies)
+            feedReader.read(feed, cookies)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SlowDown) {
             throw e
         } catch (e: Exception) {
-            Logs.w("Reading YouTube's Home and Subscriptions directly failed (${e.message}); trying yt-dlp")
+            if (!fallback) throw if (e is SignedOutByYouTube) IOException("the page came back signed out") else e
+            Logs.w("Reading YouTube's ${feed.title} directly failed (${e.message}); trying yt-dlp")
             null
         }
-        direct?.next?.let { _feedsNext.value = it }
-        val (recommended, subscriptions) = if (direct != null) {
-            val stored = _state.value.accountFeeds
-            AccountFeedMerge.merge(direct.recommended, stored?.recommended.orEmpty(), FEEDS_LIMIT) to
-                AccountFeedMerge.merge(direct.subscriptions, stored?.subscriptions.orEmpty(), FEEDS_LIMIT)
-        } else coroutineScope {
-            val rec = async { tool.flat(":ytrec", FEEDS_LIMIT, cookies) }
-            val subs = async { tool.flat(":ytsubs", FEEDS_LIMIT, cookies) }
-            rec.await() to subs.await()
-        }.let { (rec, subs) ->
-            if (rec.cookiesRejected || subs.cookiesRejected) throw SignedOutByYouTube()
-            YouTubeListing.parse(rec.json).distinctBy { it.id } to YouTubeListing.parse(subs.json).distinctBy { it.id }
+        val videos = if (direct != null) direct.videos else {
+            fallbackAt[feed] = clock()
+            val output = tool.flat(if (feed == Feed.HOME) ":ytrec" else ":ytsubs", FEEDS_LIMIT, cookies)
+            if (output.cookiesRejected) throw SignedOutByYouTube()
+            YouTubeListing.parse(output.json).distinctBy { it.id }
         }
-        // A video without a date takes the one its channel's feed gave.
-        val known = _state.value.recentVideos.values.flatten().associate { it.video.id to it.video.publishedAt }
-        fun dated(list: List<Video>) = list.map { v -> if (v.publishedAt == null) v.copy(publishedAt = known[v.id]) else v }
-        val rec = dated(recommended)
-        val subs = dated(subscriptions)
-        val avatars = direct?.avatars.orEmpty() + lookUpAvatars(rec + subs, direct?.avatars.orEmpty().keys)
+        val avatars = direct?.avatars.orEmpty() + lookUpAvatars(videos, direct?.avatars.orEmpty().keys)
         val now = clock()
-        edit { s ->
+        var watchedAlready = emptyList<String>()
+        var newMembers = false
+        val updated = edit { s ->
+            // Signed out, or in as someone else, while this was read: it isn't this account's.
+            if (s.account.state == AccountState.SIGNED_OUT || s.account.since != since) return@edit s
+            val stored = s.accountFeeds ?: StoredFeeds()
+            val before = if (feed == Feed.HOME) stored.recommended else stored.subscriptions
+            // The page's dates are "3 hours ago": the date its channel's feed gave wins, then the one
+            // first seen (the closest, and it doesn't move with every read).
+            val known = HashMap<String, java.util.Date>()
+            for (v in stored.recommended + stored.subscriptions) v.publishedAt?.let { known[v.id] = it }
+            for (entry in s.recentVideos.values.flatten()) entry.video.publishedAt?.let { known[entry.video.id] = it }
+            val had = before.mapTo(HashSet()) { it.id }
+            newMembers = videos.any { it.isMembersOnly && it.id !in had && it.id !in s.memberAccess }
+            val fresh = videos.map { v -> known[v.id]?.let { v.copy(publishedAt = it) } ?: v }
+            // yt-dlp reads the whole list; a page is only its beginning, with the last reads' below it.
+            val list = if (direct != null) AccountFeedMerge.merge(fresh, before, FEEDS_LIMIT) else fresh
+            var feeds = if (feed == Feed.HOME) stored.copy(recommended = list, homeAt = now) else stored.copy(subscriptions = list, subscriptionsAt = now)
+            val shown = feeds.recommended + feeds.subscriptions
             var cache = s.channelAvatars
             if (cache.size + avatars.size > AVATAR_CACHE) {
-                val current = (rec + subs).mapTo(HashSet()) { it.channelId }
+                val current = shown.mapTo(HashSet()) { it.channelId }
                 cache = cache.filterKeys { it in current }
             }
             cache = cache + avatars
-            val feedAvatars = (rec + subs).mapNotNull { v -> cache[v.channelId]?.let { v.channelId to it } }.toMap()
-            s.copy(accountFeeds = StoredFeeds(rec, subs, feedAvatars, now), channelAvatars = cache)
+            feeds = feeds.copy(channelAvatars = shown.mapNotNull { v -> cache[v.channelId]?.let { v.channelId to it } }.toMap())
+            val next = s.copy(accountFeeds = feeds, channelAvatars = cache)
+            if (feed == Feed.HOME) return@edit next
+            val (recent, found) = Merge.fromSubscriptions(next, fresh, now)
+            val history = s.youTubeHistory.toHashSet()
+            watchedAlready = found.filter { it in history }
+            next.copy(recentVideos = recent)
         }
+        if (watchedAlready.isNotEmpty()) host.addWatchedHere(watchedAlready)
+        if (updated.account.state != AccountState.SIGNED_OUT && updated.account.since == since) {
+            direct?.next?.let { next -> _feedsNext.update { it + (feed to next) } }
+        }
+        return newMembers
     }
 
     /** Pictures of channels in the feeds Stow doesn't know yet, from their pages: at most 20 per read, 3 at a time. */
@@ -694,7 +749,7 @@ class Standalone(
                     noMembersPlaylist = emptyMap(), youTubeHistory = emptyList(), pendingYouTubeWatched = emptyList(), lastWatchSync = 0)
         }
         _watchSyncError.value = null
-        _feedsNext.value = null
+        _feedsNext.value = emptyMap()
     }
 
     /** The cookies.txt text for a yt-dlp call (members-only downloads), when signed in or signed out by YouTube. */
@@ -831,15 +886,9 @@ class Standalone(
 
     // Mode switches
 
-    /** Mac → standalone: the Mac's channels and groups join this phone's (when kept). */
+    /** The handover from the Mac: its channels and groups join this phone's. */
     fun adoptMac(channels: List<Channel>, groups: List<ChannelGroup>) {
-        edit { ModeSwitch.adoptMac(it, channels, groups, clock()) }
-    }
-
-    /** Standalone → Mac: signs out of YouTube here and drops queued watched marks; channels, groups and check state stay on disk. */
-    suspend fun leave() {
-        signOut()
-        flush()
+        edit { MacHandover.adopt(it, channels, groups, clock()) }
     }
 
     companion object {

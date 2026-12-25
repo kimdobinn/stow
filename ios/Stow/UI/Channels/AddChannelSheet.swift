@@ -1,7 +1,7 @@
 import StowKit
 import SwiftUI
 
-/// Standalone: follow a channel by what you paste or type: a channel URL, an @handle, a channel
+/// Follow a channel by what you paste or type: a channel URL, an @handle, a channel
 /// ID, or a video's URL (its channel).
 struct AddChannelSheet: View {
     @Environment(Repository.self) private var repository
@@ -55,13 +55,13 @@ struct AddChannelSheet: View {
 
     private func add() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !adding, let standalone = repository.standalone else { return }
+        guard !text.isEmpty, !adding else { return }
         adding = true
         failure = nil
         Task {
             defer { adding = false }
             do {
-                let channel = try await standalone.addChannel(input: text)
+                let channel = try await repository.standalone.addChannel(input: text)
                 dismiss()
                 shell.notify("Following \(channel.title)")
             } catch {

@@ -47,7 +47,10 @@ struct MembersFetcher: Sendable {
             guard let original = byId[video.id] else { return video }
             var corrected = video
             corrected.title = original.title
-            corrected.publishedAt = original.publishedAt ?? video.publishedAt
+            if let exact = original.publishedAt {
+                corrected.publishedAt = exact
+                corrected.hasApproximateDate = nil
+            }
             corrected.channelTitle = original.channelTitle
             return corrected
         }
@@ -75,7 +78,8 @@ struct MembersFetcher: Sendable {
                 thumbnailURL: URL(string: "https://i.ytimg.com/vi/\(entry.id)/hqdefault.jpg"),
                 isMembersOnly: true,
                 liveStatus: liveStatus(entry.liveStatus),
-                duration: entry.duration
+                duration: entry.duration,
+                hasApproximateDate: entry.timestamp ?? entry.releaseTimestamp == nil ? nil : true
             )
         }
     }

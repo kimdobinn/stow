@@ -24,8 +24,8 @@ import Testing
         var ytdlp = FakeYtDlp()
         ytdlp.streamURL = directory.appending(path: "stream.mp4")
         ytdlp.listenURL = directory.appending(path: "sound.m4a")
-        repository = Repository(config: nil, youtube: YtDlpTool(ytdlp: ytdlp), demo: true, defaults: defaults,
-                                directory: directory, tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        repository = Repository(youtube: YtDlpTool(ytdlp: ytdlp), demo: true, defaults: defaults,
+                                directory: directory, network: FixedNetwork(.offline))
         repository.start()
         shell = Shell(repository: repository)
         controller = PlaybackController(repository: repository, detailsDirectory: directory.appending(path: "details"))

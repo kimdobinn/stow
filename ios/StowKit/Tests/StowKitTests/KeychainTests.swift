@@ -17,18 +17,18 @@ private var keychainAvailable: Bool {
 @Suite(.enabled(if: keychainAvailable, "This test host has no keychain entitlement"))
 struct KeychainTests {
 
-    @Test func savesReadsAndRemovesTheTokens() {
-        let store = KeychainTokenStore(service: "dev.stow.ios.tests.\(UUID().uuidString)")
-        #expect(store.load() == nil)
-        let tokens = validTokens()
+    @Test func savesReadsAndRemovesTheTokens() throws {
+        let store = KeychainMacPairingTokens(service: "dev.stow.ios.tests.\(UUID().uuidString)")
+        #expect(try store.load() == nil)
+        let tokens = MacPairingTokens(uid: "phone-uid", idToken: "id-token-1", refreshToken: "refresh-1", expiresAt: .now)
         store.save(tokens)
-        #expect(store.load() == tokens)
+        #expect(try store.load()?.idToken == "id-token-1")
         var renewed = tokens
         renewed.idToken = "id-token-2"
         store.save(renewed)
-        #expect(store.load() == renewed)
+        #expect(try store.load()?.idToken == "id-token-2")
         store.save(nil)
-        #expect(store.load() == nil)
+        #expect(try store.load() == nil)
     }
 }
 #endif

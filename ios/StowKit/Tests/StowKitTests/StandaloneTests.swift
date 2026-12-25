@@ -3,35 +3,6 @@ import Testing
 @testable import StowKit
 
 /// Standalone mode's pure parts: the same cases as the Android app's JVM tests.
-@Suite struct AppModeTests {
-    @Test func storedValuesWin() {
-        #expect(AppMode.resolve(stored: "mac", hasPairing: false) == (.mac, nil))
-        #expect(AppMode.resolve(stored: "standalone", hasPairing: true) == (.standalone, nil))
-    }
-
-    @Test func aPairedInstallBecomesMacMode() {
-        #expect(AppMode.resolve(stored: nil, hasPairing: true) == (.mac, "mac"))
-        #expect(AppMode.resolve(stored: "nonsense", hasPairing: true) == (.mac, "mac"))
-    }
-
-    @Test func aFreshInstallChooses() {
-        #expect(AppMode.resolve(stored: nil, hasPairing: false) == (.choosing, nil))
-    }
-
-    @MainActor @Test func prefsWriteTheMigration() {
-        let defaults = freshDefaults()
-        let prefs = Prefs(defaults: defaults)
-        #expect(prefs.resolveMode() == .choosing)
-        #expect(prefs.appMode == nil)
-        prefs.savePairing(projectId: "stow-test", keyBase64URL: "a2V5")
-        #expect(prefs.resolveMode() == .mac)
-        #expect(defaults.string(forKey: "appMode") == "mac")
-        // Unpaired later: still Mac mode (the pair screen), as today.
-        prefs.clearPairing()
-        #expect(prefs.resolveMode() == .mac)
-    }
-}
-
 @Suite struct NetscapeCookiesTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -488,11 +459,10 @@ import Testing
     }
 
     @Test func homeAndSubscriptionsAndHistory() {
-        let recent = CheckPlan.Account(state: .signedIn, lastWatchSync: ago(5 * 60), feedsLoadedAt: ago(10 * 60))
-        let stale = CheckPlan.Account(state: .signedIn, lastWatchSync: ago(16 * 60), feedsLoadedAt: ago(21 * 60))
-        #expect(!plan(.foreground, account: recent).accountFeeds)
-        #expect(plan(.foreground, account: stale).accountFeeds)
-        #expect(plan(.tick, account: stale).accountFeeds)
+        let recent = CheckPlan.Account(state: .signedIn, lastWatchSync: ago(5 * 60))
+        let stale = CheckPlan.Account(state: .signedIn, lastWatchSync: ago(16 * 60))
+        // On their own timers while the app is open; a check reads them only when asked for.
+        for trigger in [CheckTrigger.launch, .foreground, .tick] { #expect(!plan(trigger, account: stale).accountFeeds) }
         #expect(plan(.pull, account: recent).accountFeeds)
         #expect(plan(.signIn, account: recent).accountFeeds)
         #expect(!plan(.channelAdded, account: stale).accountFeeds)
@@ -508,7 +478,7 @@ import Testing
     }
 
     @Test func theBackgroundRunIsTheRSSRoundAndADueSync() {
-        let stale = CheckPlan.Account(state: .signedIn, lastWatchSync: ago(16 * 60), feedsLoadedAt: ago(3 * 3600))
+        let stale = CheckPlan.Account(state: .signedIn, lastWatchSync: ago(16 * 60))
         let background = plan(.background, account: stale)
         #expect(background.channels.allSatisfy { $0.feeds == .init(uploads: true, streams: false, members: false) })
         #expect(!background.accountFeeds)
@@ -741,7 +711,7 @@ import Testing
 @Suite struct DownloadSearchTests {
     private func item(_ title: String, _ channel: String) -> VideoItem {
         VideoItem(video: Video(id: "v", channelId: "UC1", channelTitle: channel, title: title, publishedAt: nil, thumbnailURL: nil, isMembersOnly: false),
-                  sent: nil, local: nil, watchedOnMac: false)
+                  local: nil, watched: false)
     }
 
     @Test func everyWordInTheTitleOrChannel() {

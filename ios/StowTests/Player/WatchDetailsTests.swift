@@ -17,8 +17,8 @@ import Testing
         let directory = FileManager.default.temporaryDirectory.appending(path: "details-tests-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: "details-tests-\(UUID().uuidString)")!
-        repository = Repository(config: nil, youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
-                                directory: directory, tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        repository = Repository(youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
+                                directory: directory, network: FixedNetwork(.offline))
         repository.start()
         detailsDirectory = directory.appending(path: "details")
         controller = PlaybackController(repository: repository, detailsDirectory: detailsDirectory)

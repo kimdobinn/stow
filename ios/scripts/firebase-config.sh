@@ -1,6 +1,6 @@
 #!/bin/sh
 # Writes ios/Stow/Config/Firebase.plist (ProjectID, APIKey) from android/app/google-services.json,
-# so the iPhone app talks to the same Firebase project as the Android app. The plist is
+# for phones an older version paired with the Mac: they copy its channels once (MacHandover). The plist is
 # git-ignored. The key is never printed.
 #
 #   ios/scripts/firebase-config.sh [path/to/google-services.json [output.plist]]

@@ -106,7 +106,7 @@ import Testing
     init() {
         let fake = fake
         let clock = clock
-        cache = StreamCache(now: { clock.now }) { try await fake($0) }
+        cache = StreamCache(now: { clock.now }) { video, _ in try await fake(video) }
     }
 
     private func video(_ id: String) -> Video {

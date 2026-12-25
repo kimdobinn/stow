@@ -2,7 +2,7 @@ import StowKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// What Settings says about the phone's YouTube sign-in (standalone mode).
+/// What Settings says about the phone's YouTube sign-in.
 enum AccountText {
     static func row(_ account: StandaloneAccount, calendar: Calendar = .current, locale: Locale = .current) -> String {
         switch account.state {
@@ -22,7 +22,7 @@ enum AccountText {
     }
 
     /// Under "Your channels": "Checked 4 min ago · 23 channels" (when the channels were last read:
-    /// a check, a new channel's first fetch or the Mac's channels adopted), errors, that YouTube
+    /// a check or a new channel's first fetch), errors, that YouTube
     /// couldn't be reached, or that checks are failing.
     static func checkStatus(_ status: CheckStatus, now: Date = .now) -> String {
         if let failing = status.failingMessage { return failing }
@@ -57,49 +57,48 @@ struct AccountSection: View {
     @State private var confirmSignOut = false
 
     var body: some View {
-        if let standalone = repository.standalone {
-            let account = standalone.accountInfo
-            Section {
-                AccountRow(text: AccountText.row(account), expired: account.state == .expired, signedIn: account.state != .signedOut)
-                switch account.state {
-                case .signedOut:
-                    Button { shell.signingIn = true } label: { Label("Sign in to YouTube", systemImage: "person.badge.key") }
-                    Button { shell.importingCookies = true } label: { Label("Use a cookies.txt file", systemImage: "doc.text") }
-                case .signedIn:
-                    Toggle(isOn: Binding(get: { standalone.state.syncWatchedWithYouTube }, set: { standalone.setSyncWatched($0) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Sync watched with YouTube").foregroundStyle(colors.text)
-                            Text(standalone.watchSyncError ?? "Watched here marks it watched on YouTube, and the other way round")
-                                .font(.footnote)
-                                .foregroundStyle(standalone.watchSyncError == nil ? colors.secondaryText : colors.destructive)
-                        }
-                    }
-                    .tint(.green)
-                    Button { shell.importingCookies = true } label: { Label("Use a cookies.txt file", systemImage: "doc.text") }
-                    Button(role: .destructive) { confirmSignOut = true } label: {
-                        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right").foregroundStyle(colors.destructive)
-                    }
-                case .expired:
-                    Button { shell.signingIn = true } label: { Label("Sign in again", systemImage: "person.badge.key") }
-                    Button { shell.importingCookies = true } label: { Label("Use a cookies.txt file", systemImage: "doc.text") }
-                    Button(role: .destructive) { confirmSignOut = true } label: {
-                        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right").foregroundStyle(colors.destructive)
+        let standalone = repository.standalone
+        let account = standalone.accountInfo
+        Section {
+            AccountRow(text: AccountText.row(account), expired: account.state == .expired, signedIn: account.state != .signedOut)
+            switch account.state {
+            case .signedOut:
+                Button { shell.signingIn = true } label: { Label("Sign in to YouTube", systemImage: "person.badge.key") }
+                Button { shell.importingCookies = true } label: { Label("Use a cookies.txt file", systemImage: "doc.text") }
+            case .signedIn:
+                Toggle(isOn: Binding(get: { standalone.state.syncWatchedWithYouTube }, set: { standalone.setSyncWatched($0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sync watched with YouTube").foregroundStyle(colors.text)
+                        Text(standalone.watchSyncError ?? "Watched here marks it watched on YouTube, and the other way round")
+                            .font(.footnote)
+                            .foregroundStyle(standalone.watchSyncError == nil ? colors.secondaryText : colors.destructive)
                     }
                 }
-            } header: {
-                Text("YouTube account")
-            } footer: {
-                Text("Without a sign-in, public channels and videos work as they are. Signing in adds YouTube's Home and Subscriptions, importing your subscriptions, members-only videos and watched sync.")
-            }
-            .alert("Sign out of YouTube?", isPresented: $confirmSignOut) {
-                Button("Cancel", role: .cancel) {}
-                Button("Sign out", role: .destructive) {
-                    standalone.signOut()
-                    shell.notify("Signed out of YouTube")
+                .tint(.green)
+                Button { shell.importingCookies = true } label: { Label("Use a cookies.txt file", systemImage: "doc.text") }
+                Button(role: .destructive) { confirmSignOut = true } label: {
+                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right").foregroundStyle(colors.destructive)
                 }
-            } message: {
-                Text("Home and Subscriptions go back to your channels' videos. Downloads stay.")
+            case .expired:
+                Button { shell.signingIn = true } label: { Label("Sign in again", systemImage: "person.badge.key") }
+                Button { shell.importingCookies = true } label: { Label("Use a cookies.txt file", systemImage: "doc.text") }
+                Button(role: .destructive) { confirmSignOut = true } label: {
+                    Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right").foregroundStyle(colors.destructive)
+                }
             }
+        } header: {
+            Text("YouTube account")
+        } footer: {
+            Text("Without a sign-in, public channels and videos work as they are. Signing in adds YouTube's Home and Subscriptions, importing your subscriptions, members-only videos and watched sync.")
+        }
+        .alert("Sign out of YouTube?", isPresented: $confirmSignOut) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign out", role: .destructive) {
+                standalone.signOut()
+                shell.notify("Signed out of YouTube")
+            }
+        } message: {
+            Text("Home and Subscriptions go back to your channels' videos. Downloads stay.")
         }
     }
 }
@@ -129,32 +128,32 @@ private struct AccountRow: View {
     }
 }
 
-/// Settings › Channels (standalone): the followed channels, the import, and how the checks went.
-struct StandaloneChannelsSection: View {
+/// Settings › Channels: the followed channels, the import, and how the checks went.
+struct ChannelsSection: View {
     @Environment(Repository.self) private var repository
     @Environment(\.stowColors) private var colors
 
     var body: some View {
-        if let standalone = repository.standalone {
-            Section {
-                NavigationLink(value: Route.channelsManage) {
-                    Label("Your channels (\(standalone.channels.count))", systemImage: "person.2")
-                }
-                if standalone.isSignedIn {
-                    NavigationLink(value: Route.importChannels) {
-                        Label("Import from YouTube", systemImage: "square.and.arrow.down")
-                    }
-                }
-                TimelineView(.periodic(from: .now, by: 30)) { context in
-                    Text(AccountText.checkStatus(standalone.checkStatus, now: context.date))
-                        .font(.footnote)
-                        .foregroundStyle(standalone.checkStatus.failingMessage == nil ? colors.secondaryText : colors.destructive)
-                }
-            } header: {
-                Text("Channels")
-            } footer: {
-                Text("Stow checks your channels about every 15 minutes, and when you pull down to refresh.")
+        let standalone = repository.standalone
+        Section {
+            NavigationLink(value: Route.channelsManage) {
+                Label("Your channels (\(standalone.channels.count))", systemImage: "person.2")
             }
+            if standalone.isSignedIn {
+                NavigationLink(value: Route.importChannels) {
+                    Label("Import from YouTube", systemImage: "square.and.arrow.down")
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(AccountText.checkStatus(standalone.checkStatus, now: context.date))
+                    .font(.footnote)
+                    .foregroundStyle(standalone.checkStatus.failingMessage == nil ? colors.secondaryText : colors.destructive)
+            }
+        } header: {
+            Text("Channels")
+        } footer: {
+            Text(standalone.isSignedIn ? "While Stow is open, it looks for new videos in your YouTube subscriptions every minute, and checks each channel about every 15 minutes. Pull down to refresh to check now."
+                 : "Stow checks your channels about every 15 minutes, and when you pull down to refresh.")
         }
     }
 }
@@ -166,7 +165,7 @@ struct AccountScreen: View {
     var body: some View {
         List {
             AccountSection().listRowBackground(colors.raised)
-            StandaloneChannelsSection().listRowBackground(colors.raised)
+            ChannelsSection().listRowBackground(colors.raised)
         }
         .scrollContentBackground(.hidden)
         .background(colors.groupedBackground)
@@ -243,7 +242,7 @@ private struct CookiesFileSheet: View {
     }
 
     private func importFile(_ url: URL) {
-        guard let standalone = repository.standalone else { return }
+        let standalone = repository.standalone
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let text: String

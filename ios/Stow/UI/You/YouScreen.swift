@@ -1,7 +1,7 @@
 import StowKit
 import SwiftUI
 
-/// Like YouTube's You tab: who the phone is signed in as (or the Mac it's paired with), what you
+/// Like YouTube's You tab: who the phone is signed in as, what you
 /// watched lately, your playlists, and the way to your downloads, channels, time watched and
 /// settings.
 struct YouScreen: View {
@@ -21,6 +21,7 @@ struct YouScreen: View {
                     .padding(.top, 20)
             }
             .padding(.bottom, 24)
+            .tabTapGoesToTop(.you)
         }
         .background(colors.background)
         .navigationTitle("You")
@@ -49,7 +50,7 @@ struct YouScreen: View {
     }
 }
 
-/// The top of the tab: the YouTube sign-in on its own, or the Mac it's paired with.
+/// The top of the tab: the YouTube sign-in.
 private struct AccountHeader: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
@@ -57,8 +58,10 @@ private struct AccountHeader: View {
 
     var body: some View {
         Group {
-            if repository.mode == .standalone, let standalone = repository.standalone {
-                let account = standalone.accountInfo
+            if repository.isDemo {
+                row(title: "Sample videos", subtitle: "Nothing is sent anywhere", icon: "play.rectangle.fill", fill: AnyShapeStyle(StowGradient.linear))
+            } else {
+                let account = repository.standalone.accountInfo
                 switch account.state {
                 case .signedIn:
                     // The details (since when, cookies.txt, sign out) are on the account screen.
@@ -77,15 +80,12 @@ private struct AccountHeader: View {
                             .fixedSize()
                     }
                 }
-            } else {
-                row(title: "Paired with your Mac", subtitle: repository.isDemo ? "Sample videos: nothing is sent anywhere" : syncText,
-                    icon: "desktopcomputer", fill: AnyShapeStyle(StowGradient.linear))
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 4)
-        .animation(Motion.standard, value: repository.standalone?.accountInfo.state)
+        .animation(Motion.standard, value: repository.standalone.accountInfo.state)
     }
 
     private func row(title: String, subtitle: String, icon: String, fill: AnyShapeStyle,
@@ -116,13 +116,6 @@ private struct AccountHeader: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// "Checked 2 minutes ago", or why it couldn't (as in Settings).
-    private var syncText: String {
-        if let error = repository.syncError { return error }
-        guard let last = repository.lastSync else { return "Not checked yet" }
-        let ago = Format.ago(last)
-        return "Checked " + ago.prefix(1).lowercased() + ago.dropFirst()
-    }
 }
 
 /// The latest you watched, in a row that scrolls sideways; "View all" opens History.
@@ -237,24 +230,19 @@ private struct YouRows: View {
                 shell.selectRoot(.downloads)
             }
             divider
-            row(SettingLabel("Your channels", "\(channelCount) followed", icon: "person.2.fill", color: .orange)) {
-                // On its own the phone's channels can be ordered and removed; with the Mac, it lists the Mac's.
-                shell.open(repository.mode == .standalone ? .channelsManage : .channels)
+            row(SettingLabel("Your channels", "\(repository.standalone.channels.count) followed", icon: "person.2.fill", color: .orange)) {
+                shell.open(.channelsManage)
             }
             divider
             row(SettingLabel("Time watched", "Today: \(Format.minutes(seconds: today))", icon: "chart.bar.fill", color: .purple)) {
                 shell.open(.report)
             }
             divider
-            row(SettingLabel("Settings", "Look, playback, downloads and the Mac", icon: "gearshape.fill", color: .gray)) {
+            row(SettingLabel("Settings", "Look, playback, downloads and channels", icon: "gearshape.fill", color: .gray)) {
                 shell.open(.settings)
             }
         }
         .task(id: downloaded) { storage = await repository.storageUsed() }
-    }
-
-    private var channelCount: Int {
-        repository.mode == .standalone ? repository.standalone?.channels.count ?? 0 : repository.subscribedChannels.count
     }
 
     private func downloadsText(_ count: Int) -> String {

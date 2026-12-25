@@ -57,20 +57,20 @@ class AccountFeedPageTest {
         val web = FakeWeb()
         web.set(AccountFeedReader.HOME_URL, AccountFeedPages.html())
         web.set(AccountFeedReader.SUBSCRIPTIONS_URL, AccountFeedPages.html())
-        val feeds = AccountFeedReader(web) { now }.read(fixture("fake-cookies.txt"))
-        assertEquals(5, feeds.recommended.size)
-        assertEquals(5, feeds.subscriptions.size)
-        assertEquals(setOf(AccountFeedReader.HOME_URL, AccountFeedReader.SUBSCRIPTIONS_URL), web.requests.toSet())
+        val reader = AccountFeedReader(web) { now }
+        assertEquals(5, reader.read(FeedPages.Feed.HOME, fixture("fake-cookies.txt")).videos.size)
+        assertEquals("only the page asked for", listOf(AccountFeedReader.HOME_URL), web.requests)
+        assertEquals(5, reader.read(FeedPages.Feed.SUBSCRIPTIONS, fixture("fake-cookies.txt")).videos.size)
+        assertEquals(listOf(AccountFeedReader.HOME_URL, AccountFeedReader.SUBSCRIPTIONS_URL), web.requests)
     }
 
     @Test fun signedOutAndSlowDownAreTold() = runBlocking {
         val web = FakeWeb()
+        suspend fun error() = runCatching { AccountFeedReader(web) { now }.read(FeedPages.Feed.HOME, fixture("fake-cookies.txt")) }.exceptionOrNull()
         web.set(AccountFeedReader.HOME_URL, AccountFeedPages.html(loggedIn = false))
-        web.set(AccountFeedReader.SUBSCRIPTIONS_URL, AccountFeedPages.html(loggedIn = false))
-        assertTrue(runCatching { AccountFeedReader(web) { now }.read(fixture("fake-cookies.txt")) }.exceptionOrNull() is SignedOutByYouTube)
+        assertTrue(error() is SignedOutByYouTube)
         web.set(AccountFeedReader.HOME_URL, "", status = 429)
-        web.set(AccountFeedReader.SUBSCRIPTIONS_URL, AccountFeedPages.html())
-        assertTrue(runCatching { AccountFeedReader(web) { now }.read(fixture("fake-cookies.txt")) }.exceptionOrNull() is SlowDown)
+        assertTrue(error() is SlowDown)
     }
 
     @Test fun theNextPagesTokenIsTheLastContinuation() {
@@ -83,15 +83,13 @@ class AccountFeedPageTest {
 
     @Test fun nextPagesAskTheBrowseApiWithThePagesClient() = runBlocking {
         val web = PagedWeb()
-        val feeds = AccountFeedReader(web) { now }.read(fixture("fake-cookies.txt"))
-        val next = feeds.next!!
-        assertEquals("next-1", next.home)
-        assertEquals("next-1", next.subscriptions)
+        val next = AccountFeedReader(web) { now }.read(FeedPages.Feed.HOME, fixture("fake-cookies.txt")).next!!
+        assertEquals("next-1", next.token)
         assertFalse(next.config.has("BIG"))
         web.pages["next-1"] = AccountFeedPages.more(listOf("more0000001", "more0000002"), "next-2")
-        val more = AccountFeedReader(web) { now }.more(next, "next-1")
+        val more = AccountFeedReader(web) { now }.more(next)
         assertEquals(listOf("more0000001", "more0000002"), more.videos.map { it.id })
-        assertEquals("next-2", more.token)
+        assertEquals("next-2", more.next!!.token)
         val (body, headers) = web.posts.single()
         assertEquals("next-1", JSONObject(body).getString("continuation"))
         assertEquals("WEB", JSONObject(body).getJSONObject("context").getJSONObject("client").getString("clientName"))
@@ -103,11 +101,12 @@ class AccountFeedPageTest {
         val web = PagedWeb()
         val reader = AccountFeedReader(web) { now }
         val pages = FeedPages(reader)
-        val first = reader.read(fixture("fake-cookies.txt"))
-        val shown = first.recommended.mapTo(HashSet()) { it.id }
+        val first = reader.read(FeedPages.Feed.HOME, fixture("fake-cookies.txt"))
+        val shown = first.videos.mapTo(HashSet()) { it.id }
         // Nothing to ask before the first pages are read.
         assertFalse(pages.loadMore(FeedPages.Feed.HOME, shown))
-        pages.start(first.next)
+        pages.start(FeedPages.Feed.HOME, first.next)
+        pages.start(FeedPages.Feed.SUBSCRIPTIONS, reader.read(FeedPages.Feed.SUBSCRIPTIONS, fixture("fake-cookies.txt")).next)
         assertEquals(setOf(FeedPages.Feed.HOME, FeedPages.Feed.SUBSCRIPTIONS), pages.state.value.hasMore)
         // Repeats and members-only videos are skipped; a page with nothing new is passed over.
         web.pages["next-1"] = AccountFeedPages.more(listOf("video000001", "membersonlm"), "next-2")
@@ -119,10 +118,33 @@ class AccountFeedPageTest {
         assertEquals(listOf("more0000001", "more0000002", "more0000003"), pages.state.value.more.recommended.map { it.id })
         assertEquals(setOf(FeedPages.Feed.SUBSCRIPTIONS), pages.state.value.hasMore)
         assertFalse(pages.loadMore(FeedPages.Feed.HOME, shown))
-        val joined = FeedPages.joined(dev.stow.android.data.YouTubeFeeds(first.recommended, first.subscriptions), pages.state.value.more)
-        assertEquals(first.recommended.map { it.id } + listOf("more0000001", "more0000002", "more0000003"), joined.recommended.map { it.id })
+        val joined = FeedPages.joined(dev.stow.android.data.YouTubeFeeds(first.videos, emptyList()), pages.state.value.more)
+        assertEquals(first.videos.map { it.id } + listOf("more0000001", "more0000002", "more0000003"), joined.recommended.map { it.id })
         pages.clear()
         assertTrue(pages.state.value.more.isEmpty)
+        assertTrue(pages.state.value.hasMore.isEmpty())
+    }
+
+    @Test fun aScrolledListKeepsItsPlaceWhenTheFirstPageIsReadAgain() = runBlocking {
+        val web = PagedWeb()
+        val reader = AccountFeedReader(web) { now }
+        val pages = FeedPages(reader)
+        val feed = FeedPages.Feed.SUBSCRIPTIONS
+        suspend fun readAgain() = pages.start(feed, reader.read(feed, fixture("fake-cookies.txt")).next)
+        readAgain()
+        web.pages["next-1"] = AccountFeedPages.more(listOf("more0000001"), "next-2")
+        web.pages["next-2"] = AccountFeedPages.more(listOf("more0000002"), "next-3")
+        web.pages["next-3"] = AccountFeedPages.more(listOf("more0000003"), null)
+        assertTrue(pages.loadMore(feed, emptySet()))
+        // A minute later: the third page comes next, not the second again.
+        readAgain()
+        assertTrue(pages.loadMore(feed, emptySet()))
+        assertEquals("next-2", JSONObject(web.posts.last().first).getString("continuation"))
+        readAgain()
+        assertTrue(pages.loadMore(feed, emptySet()))
+        assertEquals(listOf("more0000001", "more0000002", "more0000003"), pages.state.value.more.subscriptions.map { it.id })
+        // And the end stays the end.
+        readAgain()
         assertTrue(pages.state.value.hasMore.isEmpty())
     }
 
@@ -130,7 +152,7 @@ class AccountFeedPageTest {
         val web = PagedWeb()
         val reader = AccountFeedReader(web) { now }
         val pages = FeedPages(reader)
-        pages.start(reader.read(fixture("fake-cookies.txt")).next)
+        pages.start(FeedPages.Feed.SUBSCRIPTIONS, reader.read(FeedPages.Feed.SUBSCRIPTIONS, fixture("fake-cookies.txt")).next)
         assertFalse(pages.loadMore(FeedPages.Feed.SUBSCRIPTIONS, emptySet()))
         assertEquals(setOf(FeedPages.Feed.SUBSCRIPTIONS), pages.state.value.failed)
         web.pages["next-1"] = AccountFeedPages.more(listOf("more0000001"), null)

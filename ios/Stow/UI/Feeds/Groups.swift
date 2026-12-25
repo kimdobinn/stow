@@ -121,8 +121,7 @@ struct GroupScreen: View {
             } header: {
                 Text("Channels")
             } footer: {
-                Text(repository.mode == .standalone ? "Any video's ⋯ menu can add its channel too. Channels you don't follow yet get followed."
-                                                    : "Any video's ⋯ menu can add its channel too. Channels the Mac doesn't follow yet get added there (with Morning off).")
+                Text("Any video's ⋯ menu can add its channel too. Channels you don't follow yet get followed.")
             }
             .listRowBackground(colors.raised)
             Section {
@@ -191,8 +190,7 @@ private struct AddChannelsSheet: View {
             .background(colors.groupedBackground)
             .overlay {
                 if known.isEmpty {
-                    EmptyState(repository.mode == .standalone ? "No channels yet: follow some, or sign in to YouTube for your feeds."
-                                                              : "No channels yet: they come from the Mac and your YouTube feeds.")
+                    EmptyState("No channels yet: follow some, or sign in to YouTube for your feeds.")
                 }
             }
             .navigationTitle("Add to \(group?.name ?? "group")")
@@ -244,8 +242,7 @@ struct GroupPickerSheet: View {
                         Label("New group", systemImage: "plus")
                     }
                 } footer: {
-                    Text(repository.mode == .standalone ? "Home can show just a group's channels. Stow follows any channel it doesn't follow yet."
-                                                        : "Home can show just a group's channels. The Mac adds any channel it doesn't follow yet.")
+                    Text("Home can show just a group's channels. Stow follows any channel it doesn't follow yet.")
                 }
                 .listRowBackground(colors.raised)
             }
@@ -257,7 +254,7 @@ struct GroupPickerSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .nameAlert("New group", isPresented: $creating, confirm: "Create") { name in
-                let followedBefore = repository.mode != .standalone || repository.followedIds.contains(channel.id)
+                let followedBefore = repository.followedIds.contains(channel.id)
                 actions.create(name, with: channel)
                 // Otherwise create's own toast says it's followed too.
                 if followedBefore { shell.notify("Added to \(name)") }

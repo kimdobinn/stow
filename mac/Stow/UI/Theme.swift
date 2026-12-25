@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// How the app looks (View › Theme). Paper is a light theme in warm off-white with a terracotta
-/// accent; the phone has the same four.
+/// accent.
 enum AppTheme: String, CaseIterable, Identifiable {
     case system, light, dark, paper
 
@@ -32,7 +32,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 }
 
-/// Paper's colors (the same as the phone's).
+/// Paper's colors.
 enum Paper {
     static let background = Color(nsColor: nsBackground)
     static let nsBackground = NSColor(srgbRed: 0xFA / 255, green: 0xF9 / 255, blue: 0xF5 / 255, alpha: 1)

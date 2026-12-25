@@ -85,48 +85,12 @@ import Testing
 }
 
 @Suite struct YouTubeFeedsTests {
-    /// The Mac's AccountFeeds JSON (Swift's JSONEncoder leaves out nil fields).
-    @Test func parsesTheMacsJSON() throws {
-        let json = """
-            {"recommended":[
-              {"channelId":"UCa","channelTitle":"Chan A","duration":754.0,"id":"aaaaaaaaaaa","isLive":false,
-               "isMembersOnly":false,"thumbnailURL":"https:\\/\\/i.ytimg.com\\/vi\\/aaaaaaaaaaa\\/big.jpg","title":"First","wasLive":false},
-              {"channelId":"UCb","channelTitle":"Chan B","id":"bbbbbbbbbbb","isLive":false,"isMembersOnly":true,"title":"Stream",
-               "wasLive":true,"timestamp":1800000000},
-              {"channelId":"UCl","channelTitle":"Chan L","id":"lllllllllll","isLive":true,"isMembersOnly":false,"title":"Live now"},
-              {"channelId":"UCs","channelTitle":"Chan S","id":"sssssssssss","duration":40,"isLive":false,"isMembersOnly":false,"title":"Short"}
-            ],"subscriptions":[]}
-            """
-        let feeds = try YouTubeFeeds.parse(json)
-        // Nothing live now, no Shorts.
-        #expect(feeds.recommended.map(\.id) == ["aaaaaaaaaaa", "bbbbbbbbbbb"])
-        let first = feeds.recommended[0]
-        #expect(first.channelTitle == "Chan A")
-        #expect(first.durationSeconds == 754)
-        #expect(first.thumbnailURL == "https://i.ytimg.com/vi/aaaaaaaaaaa/big.jpg")
-        #expect(first.liveStatus == nil)
-        #expect(first.publishedAt == nil)
-        let stream = feeds.recommended[1]
-        #expect(stream.durationSeconds == nil)
-        #expect(stream.thumbnailURL == nil)
-        #expect(stream.isPastStream)
-        #expect(stream.isMembersOnly)
-        #expect(stream.publishedAt == Date(timeIntervalSince1970: 1_800_000_000))
-        #expect(feeds.subscriptions.isEmpty)
-        #expect(feeds.channelAvatars.isEmpty)
-    }
-
-    @Test func readsTheChannelPictures() throws {
-        let json = #"{"recommended":[],"subscriptions":[],"channelAvatars":{"UCa":"https:\/\/yt3.googleusercontent.com\/a=s176","UCb":""}}"#
-        #expect(try YouTubeFeeds.parse(json).channelAvatars == ["UCa": "https://yt3.googleusercontent.com/a=s176"])
-    }
-
     @Test func durationFallsBackToTheFeed() {
         let video = Video(id: "aaaaaaaaaaa", channelId: "UCa", channelTitle: "A", title: "T", publishedAt: nil, thumbnailURL: nil,
                           isMembersOnly: false, durationSeconds: 90)
-        #expect(VideoItem(video: video, sent: nil, local: nil, watchedOnMac: false).durationMs == 90_000)
+        #expect(VideoItem(video: video, local: nil, watched: false).durationMs == 90_000)
         let local = LocalVideo(id: "aaaaaaaaaaa", state: .downloaded, durationMs: 91_500)
-        #expect(VideoItem(video: video, sent: nil, local: local, watchedOnMac: false).durationMs == 91_500)
+        #expect(VideoItem(video: video, local: local, watched: false).durationMs == 91_500)
     }
 }
 
@@ -135,7 +99,7 @@ import Testing
         VideoItem(video: Video(id: id, channelId: channel, channelTitle: channel, title: id,
                                publishedAt: minutesAgo.map { Date(timeIntervalSince1970: 1_800_000_000 - Double($0) * 60) },
                                thumbnailURL: nil, isMembersOnly: false, liveStatus: live, durationSeconds: seconds),
-                  sent: nil, local: nil, watchedOnMac: false)
+                  local: nil, watched: false)
     }
 
     @Test func subscriptionsKeepYouTubesOrderAndSlotInTheMacsByDate() {
@@ -174,7 +138,7 @@ import Testing
         let c = item("c", channel: "alpha", seconds: 200)
         a.local = LocalVideo(id: "a", state: .downloaded, downloadedAt: Date(timeIntervalSince1970: 2))
         b.local = LocalVideo(id: "b", state: .downloaded, downloadedAt: Date(timeIntervalSince1970: 1))
-        b.watchedOnMac = true
+        b.watched = true
         let all = [a, b, c]
         #expect(Feeds.sorted(all, by: .newest).map(\.id) == ["b", "a", "c"])
         #expect(Feeds.sorted(all, by: .oldest).map(\.id) == ["a", "b", "c"])

@@ -3,7 +3,6 @@ package dev.stow.android
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
-import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -11,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,7 +43,6 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Subscriptions
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,26 +61,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import dev.stow.android.data.PairState
-import dev.stow.android.standalone.AppMode
-import dev.stow.android.ui.ModeScreen
 import dev.stow.android.data.VideoItem
-import dev.stow.android.remote.RemoteModel
 import dev.stow.android.ui.ChannelScreen
-import dev.stow.android.ui.ChannelsScreen
 import dev.stow.android.ui.DownloadsScreen
 import dev.stow.android.ui.Format
 import dev.stow.android.ui.HomeScreen
-import dev.stow.android.ui.PairScreen
 import dev.stow.android.ui.PlayerScreen
 import dev.stow.android.ui.PlaylistScreen
-import dev.stow.android.ui.RemoteScreen
 import dev.stow.android.ui.SaveToPlaylistSheet
 import dev.stow.android.ui.SearchScreen
 import dev.stow.android.ui.SettingsScreen
@@ -125,11 +113,8 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val app get() = application as StowApplication
     private val repository get() = app.repository
-    /** The alarm remote's state, here so the volume keys can reach it while its screen shows. */
-    private val remote by lazy { RemoteModel(app, app.remoteClient, repository.prefs, lifecycleScope) }
-    /** A screen to open from an intent (the alarm notification), taken by the NavHost. */
+    /** A screen to open from an intent (a notification), taken by the NavHost. */
     private var openRoute by mutableStateOf<String?>(null)
-    private var shownRoute: String? = null
     /**
      * The entry a tab switch just showed (the tab's root, or what was left open over it): the
      * switch is instant, as in YouTube, rather than sliding like a push or a back. Cleared by the
@@ -197,18 +182,11 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** A pairing link that arrived in standalone mode, waiting for "Pair with this Mac?". */
-    private var pendingPair by mutableStateOf<String?>(null)
-
-    /** stow://pair?… opened from the phone's camera app, the alarm notification, or the sign-in notification. */
+    /** The sign-in notification's tap. */
     private fun handle(intent: Intent?) {
-        if (intent?.action == ACTION_OPEN_REMOTE) {
-            if (repository.mode.value == AppMode.MAC) openRoute = "remote"
-            // Not again when the activity is recreated with the same intent.
-            intent.action = null
-        }
         if (intent?.action == ACTION_OPEN_SETTINGS) {
             openRoute = "settings"
+            // Not again when the activity is recreated with the same intent.
             intent.action = null
         }
         // Debug builds: `--es stow.route settings|account|channels|import|search` opens that screen.
@@ -222,30 +200,10 @@ class MainActivity : ComponentActivity() {
             }
             intent.removeExtra(EXTRA_ROUTE)
         }
-        val data = intent?.data ?: return
-        if (data.scheme == "stow" && data.host == "pair") {
-            intent.data = null
-            if (repository.mode.value == AppMode.STANDALONE) pendingPair = data.toString() else repository.pair(data.toString())
-        }
-    }
-
-    /** On the alarm remote, the volume keys turn the Mac's speaker up and down instead of the phone's. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val up = when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> true
-            KeyEvent.KEYCODE_VOLUME_DOWN -> false
-            else -> null
-        }
-        if (up != null && shownRoute == "remote" && remote.volumeControllable) {
-            if (event.action == KeyEvent.ACTION_DOWN) remote.nudgeVolume(up)
-            return true
-        }
-        return super.dispatchKeyEvent(event)
     }
 
     @Composable
     private fun App() {
-        val pairState by repository.pairState.collectAsStateWithLifecycle()
         val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
         LaunchedEffect(Unit) { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
         // An update the package installer wants confirmed: show Android's screen (only while the app is in front).
@@ -255,37 +213,7 @@ class MainActivity : ComponentActivity() {
             runCatching { startActivity(confirm.intent) }
             app.updater.confirmShown(confirm)
         }
-        val mode by repository.mode.collectAsStateWithLifecycle()
-        val screen = when {
-            mode == AppMode.CHOOSING -> Root.MODE
-            mode == AppMode.STANDALONE -> Root.STANDALONE_SHELL
-            pairState != PairState.Paired -> Root.PAIR
-            else -> Root.MAC_SHELL
-        }
-        // Choosing a mode, pairing and the app itself crossfade into each other instead of cutting.
-        // Each mode gets its own Shell (a fresh start, as before), and one mode's Shell never fades
-        // into the other's: the old one would keep running for the fade in a mode it doesn't belong to.
-        AnimatedContent(screen, transitionSpec = {
-            if (initialState.isShell && targetState.isShell) EnterTransition.None togetherWith ExitTransition.None
-            else fadeIn(tween(dev.stow.android.ui.Motion.MEDIUM)) togetherWith fadeOut(tween(dev.stow.android.ui.Motion.MEDIUM))
-        }, label = "root") { shown ->
-            when (shown) {
-                Root.MODE -> ModeScreen(onMac = repository::chooseMac, onStandalone = repository::chooseStandalone)
-                Root.PAIR -> PairScreen(pairState, onScanned = repository::pair, onStandalone = repository::chooseStandalone)
-                Root.MAC_SHELL, Root.STANDALONE_SHELL -> Shell()
-            }
-        }
-        pendingPair?.let { link ->
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { pendingPair = null },
-                title = { Text("Pair with this Mac?") },
-                text = { Text("Stow stops working on its own; your channels on this phone are kept for later.") },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = { pendingPair = null; repository.pair(link) }) { Text("Pair") }
-                },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingPair = null }) { Text("Cancel") } },
-            )
-        }
+        Shell()
     }
 
     @Composable
@@ -295,7 +223,6 @@ class MainActivity : ComponentActivity() {
         // At most every few frames: each change rebuilds every list below (see Repository.screenItems).
         val itemsById by repository.screenItems.collectAsStateWithLifecycle()
         val continueWatching by repository.continueWatching.collectAsStateWithLifecycle()
-        val autoDownloadChannels by repository.prefs.autoDownloadChannels.collectAsStateWithLifecycle()
         val channels by repository.channels.collectAsStateWithLifecycle()
         val playlists by repository.playlists.collectAsStateWithLifecycle()
         val sort by repository.prefs.downloadSort.collectAsStateWithLifecycle()
@@ -306,24 +233,18 @@ class MainActivity : ComponentActivity() {
         val route = nav.currentBackStackEntryAsState().value?.destination?.route
         val backStack by nav.currentBackStack.collectAsStateWithLifecycle()
         val ownerTab = Nav.owningTab(backStack.map { it.destination.route })
+        val tabTaps = remember { dev.stow.android.ui.TabTaps() }
+        val videoSize by repository.prefs.videoSize.collectAsStateWithLifecycle()
         // Any other move (a push, back) makes the next transition a normal one again.
         DisposableEffect(nav) {
             val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, _, _ -> tabSwitchEntry = null }
             nav.addOnDestinationChangedListener(listener)
             onDispose { nav.removeOnDestinationChangedListener(listener) }
         }
-        val mode by repository.mode.collectAsStateWithLifecycle()
-        val standaloneMode = mode == AppMode.STANDALONE
-        // Cleared when Shell goes (e.g. the Mac unpaired this phone), so the volume keys work again.
-        DisposableEffect(route) {
-            shownRoute = route
-            onDispose { shownRoute = null }
-        }
         LaunchedEffect(openRoute) {
             openRoute?.let { nav.navigate(it) { launchSingleTop = true } }
             openRoute = null
         }
-        val alarm by repository.prefs.alarm.collectAsStateWithLifecycle()
         val updater = app.updater
         val updateCheck by updater.check.collectAsStateWithLifecycle()
         val updateInstall by updater.install.collectAsStateWithLifecycle()
@@ -350,22 +271,22 @@ class MainActivity : ComponentActivity() {
         // this screen (the player's state, a snackbar, a dialog): sorting every video on the main
         // thread each time was much of what kept it busy at launch.
         val all = remember(itemsById) { itemsById.values.filterNot { it.onlyInYouTubeFeeds } }
-        // Downloads also include videos from searches and YouTube's feeds (standalone never "sends" them).
+        // Downloads also include videos from searches and YouTube's feeds .
         val downloads = remember(itemsById) { itemsById.values.filter { !it.onlyInYouTubeFeeds || it.state != null } }
         val youtubeFeeds by repository.youtubeFeeds.collectAsStateWithLifecycle()
         val feedPages by repository.feedPagesState.collectAsStateWithLifecycle()
         fun morePages(feed: dev.stow.android.standalone.FeedPages.Feed) = dev.stow.android.ui.MorePages(
             feed in feedPages.hasMore, feed in feedPages.loading, feed in feedPages.failed) { repository.loadMoreFeed(feed) }
         val groups by repository.groups.collectAsStateWithLifecycle()
-        val feed = remember(all) { all.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 } }
+        val feed = remember(all) { all.sortedByDescending { it.video.publishedAt?.time ?: 0 } }
         val everything = remember(itemsById) {
-            itemsById.values.filterNot { it.fromSearch }.sortedByDescending { it.video.publishedAt?.time ?: it.sent?.sentAt?.time ?: 0 }
+            itemsById.values.filterNot { it.fromSearch }.sortedByDescending { it.video.publishedAt?.time ?: 0 }
         }
         val recommended = remember(youtubeFeeds, itemsById) { youtubeFeeds.recommended.mapNotNull { itemsById[it.id] } }
         val subscriptionsFeed = remember(youtubeFeeds, itemsById, feed) {
             dev.stow.android.data.Feeds.subscriptions(youtubeFeeds.subscriptions.mapNotNull { itemsById[it.id] }, feed)
         }
-        // The Mac's channels first (with their pictures), then the rest YouTube's feeds mention.
+        // The channels you follow first (with their pictures), then the rest YouTube's feeds mention.
         val knownChannels = remember(channels, youtubeFeeds) {
             (channels.map { dev.stow.android.ui.SubscriptionChannel(it.id, it.title, it.avatarUrl) } +
                 (youtubeFeeds.subscriptions + youtubeFeeds.recommended).filter { it.channelId.isNotEmpty() }
@@ -375,7 +296,7 @@ class MainActivity : ComponentActivity() {
             val subscribed = channels.mapTo(HashSet()) { it.id } + youtubeFeeds.subscriptions.map { it.channelId }
             knownChannels.filter { it.id in subscribed }
         }
-        // The Mac's channels' pictures, then the ones it looked up for channels only in YouTube's feeds.
+        // Every channel picture known: its page's, YouTube's feeds', a followed channel's own.
         val channelPages by repository.channelPages.collectAsStateWithLifecycle()
         val avatars = remember(channelPages, youtubeFeeds, channels) {
             channelPages.mapNotNull { (id, page) -> page.avatarUrl?.let { id to it } }.toMap() +
@@ -386,7 +307,7 @@ class MainActivity : ComponentActivity() {
         var sizing by remember { mutableStateOf<VideoItem?>(null) }
         val groupActions = dev.stow.android.ui.GroupActions(
             create = repository::createGroup, rename = repository::renameGroup, delete = repository::deleteGroup,
-            setChannel = repository::setInGroup, move = repository::moveGroup, standalone = standaloneMode,
+            setChannel = repository::setInGroup, move = repository::moveGroup,
         )
         val engine = repository.standalone
         val followedIds by engine.followedIds.collectAsStateWithLifecycle()
@@ -399,15 +320,13 @@ class MainActivity : ComponentActivity() {
         val refresh: suspend () -> Unit = {
             when (repository.refresh()) {
                 dev.stow.android.data.Repository.RefreshResult.DONE -> notify("Up to date")
-                dev.stow.android.data.Repository.RefreshResult.NO_ANSWER -> notify("The Mac didn't answer. Is Stow running on it?")
-                dev.stow.android.data.Repository.RefreshResult.FAILED -> notify("Couldn't reach the Mac's Firebase. Check the connection.")
                 dev.stow.android.data.Repository.RefreshResult.YOUTUBE_FAILED -> notify("Couldn't reach YouTube. Check the connection.")
                 dev.stow.android.data.Repository.RefreshResult.SLOWED_DOWN -> notify("YouTube asked Stow to slow down. It'll try again later.")
             }
         }
-        val cookiesImport = if (standaloneMode) dev.stow.android.ui.rememberCookiesImport(engine, ::notify) {
+        val cookiesImport = dev.stow.android.ui.rememberCookiesImport(engine, ::notify) {
             if (route == "account-signin") nav.popBackStack()
-        } else null
+        }
         LaunchedEffect(all.count { it.isPlayable }) {
             storage = withContext(Dispatchers.IO) { "${Format.bytes(repository.storageUsedBytes())} used on this phone" }
         }
@@ -464,11 +383,10 @@ class MainActivity : ComponentActivity() {
             openChannel = { id -> if (id.isNotEmpty()) nav.push("channel/$id") },
             notify = ::notify,
             addToGroup = { item -> grouping = dev.stow.android.data.GroupChannel(item.video.channelId, item.video.channelTitle) },
-            follow = if (standaloneMode) ({ item -> repository.follow(item.video.channelId, item.video.channelTitle, avatars[item.video.channelId]) }) else null,
+            follow = { item -> repository.follow(item.video.channelId, item.video.channelTitle, avatars[item.video.channelId]) },
             followed = followedIds,
-            markAnyWatched = standaloneMode,
         )
-        val standaloneHome = if (standaloneMode) dev.stow.android.ui.StandaloneHome(
+        val homeNotes = dev.stow.android.ui.HomeNotes(
             signedIn = account.state == dev.stow.android.standalone.AccountState.SIGNED_IN,
             expiredBanner = account.state == dev.stow.android.standalone.AccountState.EXPIRED && !expiredDismissed,
             signInPrompt = signInPrompt,
@@ -478,7 +396,7 @@ class MainActivity : ComponentActivity() {
             onDismissPrompt = { repository.prefs.setSignInPrompt(false) },
             onAddChannel = { addingChannel = true },
             onImport = { nav.push("import") },
-        ) else null
+        )
 
         val tabs = listOf(
             Tab("home", "Home", Icons.Filled.Home, Icons.Outlined.Home),
@@ -486,14 +404,16 @@ class MainActivity : ComponentActivity() {
             Tab("downloads", "Downloads", Icons.Filled.Download, Icons.Outlined.Download),
             Tab("you", "You", Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle),
         )
-        val fullScreen = route == "remote" || route == "account-signin"
+        val fullScreen = route == "account-signin"
 
         val gray = if (grayscale) Modifier.graphicsLayer {
             renderEffect = android.graphics.RenderEffect.createColorFilterEffect(
                 android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
             ).asComposeRenderEffect()
         } else Modifier
-        androidx.compose.runtime.CompositionLocalProvider(dev.stow.android.ui.LocalCalm provides calm, dev.stow.android.ui.LocalUpdateAvailable provides (update != null), dev.stow.android.ui.LocalChannelAvatars provides avatars) {
+        androidx.compose.runtime.CompositionLocalProvider(dev.stow.android.ui.LocalCalm provides calm, dev.stow.android.ui.LocalUpdateAvailable provides (update != null), dev.stow.android.ui.LocalChannelAvatars provides avatars,
+                                                          dev.stow.android.ui.LocalTabTaps provides tabTaps,
+                                                          dev.stow.android.ui.LocalVideoSize provides videoSize) {
         Box(Modifier.fillMaxSize().then(gray)) {
         // The tabs (and the mini player above them) float over the screens, as in iOS: the screens
         // run to the bottom of the screen and their lists scroll on under the tabs, ending with
@@ -535,10 +455,9 @@ class MainActivity : ComponentActivity() {
                                    onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                                    onRefresh = refresh, onNewGroup = { newGroup = true },
                                    onEditGroup = { nav.push("group/$it") },
-                                   alarmMac = alarm?.takeIf { it.isRecent() && !standaloneMode }?.macName, onRemote = { nav.push("remote") },
                                    update = update?.version?.takeIf { it != dismissedUpdate }, onUpdate = { showUpdate = true },
                                    onHideUpdate = { update?.let { repository.prefs.dismissUpdate(it.version) } },
-                                   standalone = standaloneHome,
+                                   notes = homeNotes,
                                    continueWatching = continueWatching,
                                    onRemoveFromContinueWatching = { item ->
                                        repository.removeFromContinueWatching(item.id)
@@ -548,12 +467,11 @@ class MainActivity : ComponentActivity() {
                     }
                     screen("subscriptions") {
                         SubscriptionsScreen(subscriptionsFeed, subscribedChannels, actions,
-                                            onAllChannels = { nav.push(if (standaloneMode) "channels-manage" else "channels") },
+                                            onAllChannels = { nav.push("channels-manage") },
                                             onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
                                             onRefresh = refresh,
-                                            emptyText = if (standaloneMode) {
-                                                if (followedIds.isEmpty()) "Follow channels to see their new videos here." else "No videos yet. Pull down to check your channels."
-                                            } else "No videos yet. Pull down to ask the Mac for new ones.",
+                                            emptyText = if (followedIds.isEmpty()) "Sign in to YouTube or follow channels to see their new videos here."
+                                                        else "No videos yet. Pull down to check your channels.",
                                             more = morePages(dev.stow.android.standalone.FeedPages.Feed.SUBSCRIPTIONS))
                     }
                     screen("groups") {
@@ -580,10 +498,6 @@ class MainActivity : ComponentActivity() {
                             backEnabled = !sheet.isExpanded,
                         )
                     }
-                    screen("channels") {
-                        val counts = everything.groupingBy { it.video.channelId }.eachCount()
-                        ChannelsScreen(subscribedChannels, counts, onOpen = { nav.push("channel/$it") }, onBack = { nav.back() })
-                    }
                     screen("channel/{id}") { entry ->
                         val id = entry.arguments?.getString("id")
                         val channel = channels.firstOrNull { it.id == id }
@@ -595,9 +509,9 @@ class MainActivity : ComponentActivity() {
                         var knownTitle by remember(id) { mutableStateOf("") }
                         var knownAvatar by remember(id) { mutableStateOf<String?>(null) }
                         val followed = channel != null
-                        // Not followed (on the Mac, or here): get its latest videos from YouTube here. Standalone,
-                        // again when it stops being followed (removed from this page), so it shows them and Follow.
-                        LaunchedEffect(id, dev.stow.android.ui.ChannelPageRules.loadKey(attempt, standaloneMode, followed)) {
+                        // Not followed: get its latest videos from YouTube. Again when it stops being followed
+                        // (removed from this page), so it shows them and Follow.
+                        LaunchedEffect(id, attempt, followed) {
                             if (id == null || !dev.stow.android.ui.ChannelPageRules.loads(followed)) return@LaunchedEffect
                             loading = true
                             loadError = null
@@ -630,18 +544,12 @@ class MainActivity : ComponentActivity() {
                                       onBack = { nav.back() },
                                       page = page, loading = loading, loadError = loadError, onRetry = { attempt++ },
                                       avatarUrl = avatar,
-                                      follow = if (standaloneMode && id != null) dev.stow.android.ui.FollowState(
+                                      follow = if (id != null) dev.stow.android.ui.FollowState(
                                           followed = id in followedIds,
                                           onFollow = { repository.follow(id, title, avatar, page?.handle) },
                                           onUnfollow = { repository.unfollow(id) },
                                       ) else null,
-                                      onRefresh = if (standaloneMode) refresh else null,
-                                      // A followed channel's new videos can download by themselves.
-                                      autoDownload = if (channel != null && id != null) id in autoDownloadChannels else null,
-                                      onAutoDownload = { on ->
-                                          if (id != null) repository.setAutoDownload(id, on)
-                                          notify(if (on) "New videos from $title will download automatically" else "New videos from $title won't download automatically")
-                                      })
+                                      onRefresh = refresh)
                     }
                     screen("playlist/{id}") { entry ->
                         val playlist = playlists.firstOrNull { it.id == entry.arguments?.getString("id") }
@@ -677,14 +585,16 @@ class MainActivity : ComponentActivity() {
                     }
                     screen("settings") {
                         SettingsScreen(repository, updater, wifiOnly, onReport = { nav.push("report") },
-                                       onRemote = { nav.push("remote") }, onGroups = { nav.push("groups") },
+                                       onGroups = { nav.push("groups") },
                                        onUpdate = { showUpdate = true }, onBack = { nav.back() },
                                        onSignIn = { nav.push("account-signin") }, onManageChannels = { nav.push("channels-manage") },
                                        onImport = { nav.push("import") }, notify = ::notify,
-                                       onAutoDownloads = { nav.push("auto-downloads") })
+                                       previewThumbnails = remember(recommended, everything) {
+                                           recommended.ifEmpty { everything }.take(24).map { it.video.thumbnailUrl }
+                                       })
                     }
                     screen("account-signin") {
-                        dev.stow.android.ui.SignInScreen(engine, onImportFile = { cookiesImport?.start?.invoke() },
+                        dev.stow.android.ui.SignInScreen(engine, onImportFile = { cookiesImport.start() },
                                                          onDone = { message -> notify(message); nav.popBackStack() },
                                                          onCancel = { nav.back() })
                     }
@@ -706,28 +616,15 @@ class MainActivity : ComponentActivity() {
                             },
                             onSignIn = { nav.push("account-signin") }, onBack = { nav.back() })
                     }
-                    screen("auto-downloads") {
-                        dev.stow.android.ui.AutoDownloadsScreen(
-                            channels = channels, on = autoDownloadChannels.keys, standalone = standaloneMode,
-                            onToggle = repository::setAutoDownload, onOpen = { nav.push("channel/$it") },
-                            onManageChannels = { nav.push("channels-manage") }, onBack = { nav.back() })
-                    }
-                    screen("remote") { RemoteScreen(remote, alarm?.macName, onBack = { nav.back() }) }
                     screen("you") {
                         val historyItems = remember(history) { history.map { it.first } }
                         val saved = downloads.filter { it.isPlayable }
                         val signedIn = account.state == dev.stow.android.standalone.AccountState.SIGNED_IN
                         dev.stow.android.ui.YouScreen(
-                            account = when {
-                                !standaloneMode -> dev.stow.android.ui.YouAccount.MAC
-                                signedIn -> dev.stow.android.ui.YouAccount.SIGNED_IN
-                                else -> dev.stow.android.ui.YouAccount.SIGNED_OUT
-                            },
+                            signedIn = signedIn,
                             history = historyItems, playlists = playlists, byId = itemsById,
                             downloadsText = listOf(Format.count(saved.size, "video"), storage).filter { it.isNotEmpty() }.joinToString(" · "),
-                            // With the Mac, the list also holds YouTube subscriptions the Mac doesn't follow.
-                            channelsText = if (standaloneMode) Format.count(channels.size, "channel") + " followed"
-                                           else Format.count(subscribedChannels.size, "channel"),
+                            channelsText = Format.count(channels.size, "channel") + " followed",
                             watchedToday = Format.minutes(todaySeconds) + " today",
                             actions = actions.copy(play = { item -> play(historyItems, item) }),
                             onSearch = { nav.push("search") }, onSettings = { nav.push("settings") },
@@ -738,7 +635,7 @@ class MainActivity : ComponentActivity() {
                             onDownloads = {
                                 tabSwitchEntry = nav.selectTab("downloads", toRoot = true)?.id
                             },
-                            onChannels = { nav.push(if (standaloneMode) "channels-manage" else "channels") },
+                            onChannels = { nav.push("channels-manage") },
                             onReport = { nav.push("report") },
                         )
                     }
@@ -763,8 +660,8 @@ class MainActivity : ComponentActivity() {
         // the room kept for the mini player, reaches the screen under it.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .onSizeChanged { tabBarSpace = with(density) { it.height.toDp() } }) {
-            // The remote and the sign-in page take the whole screen: the tabs slide down out of the way
-            // (and back up after), instead of vanishing.
+            // The sign-in page takes the whole screen: the tabs slide down out of the way (and back up
+            // after), instead of vanishing.
             androidx.compose.animation.AnimatedVisibility(!fullScreen,
                 enter = slideInVertically(dev.stow.android.ui.Motion.enter()) { it } + expandVertically(dev.stow.android.ui.Motion.enter()),
                 exit = slideOutVertically(dev.stow.android.ui.Motion.exit()) { it } + shrinkVertically(dev.stow.android.ui.Motion.exit())) {
@@ -778,7 +675,10 @@ class MainActivity : ComponentActivity() {
                     // A layer translation, so the measured height (where the mini player sits) stays put.
                     Box(Modifier.onSizeChanged { bottomBarHeight = with(density) { it.height.toDp() } }
                             .graphicsLayer { translationY = sheet.progress.value * size.height }) {
-                        BottomBar(tabs, ownerTab) { tab -> tabSwitchEntry = nav.selectTab(tab)?.id }
+                        BottomBar(tabs, ownerTab) { tab ->
+                            // The tab you're on, at its first screen: its list goes up, or refreshes.
+                            if (nav.showsRootOf(tab)) tabTaps.tap(tab) else tabSwitchEntry = nav.selectTab(tab)?.id
+                        }
                     }
                 }
             }
@@ -914,19 +814,12 @@ class MainActivity : ComponentActivity() {
         private fun NavGraphBuilder.screen(route: String, content: @Composable (NavBackStackEntry) -> Unit) =
             composable(route) { entry -> Box(Modifier.fillMaxSize().background(Stow.colors.background)) { content(entry) } }
 
-        /** The alarm notification's tap: opens the remote. */
-        const val ACTION_OPEN_REMOTE = "dev.stow.android.OPEN_REMOTE"
         /** The "YouTube signed you out" notification's tap: opens Settings. */
         const val ACTION_OPEN_SETTINGS = "dev.stow.android.OPEN_SETTINGS"
         /** Debug builds: a screen to open at launch. */
         const val EXTRA_ROUTE = "stow.route"
         /** Downloads longer than this ask first, with the size. */
         const val LONG_VIDEO_MS = 20 * 60 * 1000L
-    }
-
-    private enum class Root {
-        MODE, PAIR, MAC_SHELL, STANDALONE_SHELL;
-        val isShell: Boolean get() = this == MAC_SHELL || this == STANDALONE_SHELL
     }
 
     private data class Tab(val route: String, val label: String, val selected: ImageVector, val unselected: ImageVector)

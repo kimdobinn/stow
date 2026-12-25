@@ -1,12 +1,20 @@
 import Foundation
+import os
 import StowKit
 
-/// StowKit's way to YouTube, through the app's embedded yt-dlp.
+/// StowKit's way to YouTube, through the app's embedded yt-dlp. Streams are first asked of
+/// YouTube directly (`DirectStream`), which is several times faster.
 nonisolated struct YtDlpTool: YouTubeTool {
     let ytdlp: any YtDlpService
+    /// nil: only yt-dlp (tests, previews).
+    let direct: DirectStream?
+    /// When YouTube last refused yt-dlp too ("not a bot").
+    private let refusal = OSAllocatedUnfairLock<Date?>(initialState: nil)
+    private let log = Logger(subsystem: "dev.stow.ios", category: "streams")
 
-    init(ytdlp: any YtDlpService = YtDlp.shared) {
+    init(ytdlp: any YtDlpService = YtDlp.shared, direct: DirectStream? = nil) {
         self.ytdlp = ytdlp
+        self.direct = direct
     }
 
     func info(videoId: String, cookies: URL?) async throws -> String {
@@ -35,11 +43,36 @@ nonisolated struct YtDlpTool: YouTubeTool {
         try await ytdlp.markWatched(videoID: videoId, cookies: cookies)
     }
 
-    /// HLS first (AVPlayer picks the quality, capped by the player); then separate H.264 and AAC;
+    func stream(_ video: Video, cookies: URL?) async throws -> StreamInfo {
+        // Refused directly a moment ago: not asked again for a while.
+        let refusedLately = direct?.refusedAt.map { Date.now.timeIntervalSince($0) < StreamCache.pauseAfterRefusal } ?? false
+        if let direct, cookies == nil, !refusedLately, DirectStream.canAsk(video) {
+            do {
+                return try await direct.stream(videoId: video.id)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                log.info("\(video.id, privacy: .public) goes to yt-dlp: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return try await streamAgain(video, cookies: cookies)
+    }
+
+    /// Only once yt-dlp is refused as well: while it's let through, looking ahead still helps.
+    var streamsRefusedAt: Date? { refusal.withLock { $0 } }
+
+    /// yt-dlp's answer. HLS first (AVPlayer picks the quality, capped by the player); then separate H.264 and AAC;
     /// then the single progressive file.
     /// "Listen only" takes the best sound on its own, whichever way the picture comes.
-    func stream(_ video: Video, cookies: URL?) async throws -> StreamInfo {
-        let stream = try await ytdlp.stream(videoID: video.id, cookies: cookies)
+    func streamAgain(_ video: Video, cookies: URL?) async throws -> StreamInfo {
+        let stream: YtDlpStream
+        do {
+            stream = try await ytdlp.stream(videoID: video.id, cookies: cookies)
+        } catch {
+            if cookies == nil, error.localizedDescription.contains("not a bot") { refusal.withLock { $0 = .now } }
+            throw error
+        }
         let listen = stream.bestAudioURL ?? stream.audioURL
         if let hls = stream.hlsURL {
             return StreamInfo(url: hls, headers: stream.headers, expiresAt: stream.expiresAt, details: stream.details, listenURL: listen)

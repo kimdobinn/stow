@@ -2,8 +2,8 @@ import StowKit
 import SwiftUI
 
 /// For checking screens without tapping (simulator screenshots): `-tab downloads` picks a tab and
-/// `-open settings,report` pushes routes on it. Routes: search, settings, report, groups, channels, history,
-/// ytdlp, auto-downloads, account, channels-manage, import, add-channel, signin (standalone mode), channel:<id>,
+/// `-open settings,report` pushes routes on it. Routes: search, settings, video-size, report, groups, history, ytdlp,
+/// account, channels-manage, import, add-channel, signin, channel:<id>,
 /// group:<id>, playlist:<id> (or playlist:first), save:<video id> (the
 /// save-to-playlist sheet), update (the update sheet, once a check finds one; with `-updates-url`). `-search <text>` runs a search when the search screen opens.
 /// `-scroll-end` or `-scroll-to <id>` scroll screens that support it (see `launchScroll`).
@@ -26,13 +26,11 @@ enum LaunchRoutes {
             switch pieces[0] {
             case "search": shell.open(.search)
             case "settings": shell.open(.settings)
+            case "video-size": shell.open(.videoSize)
             case "report": shell.open(.report)
             case "groups": shell.open(.groups)
-            case "channels": shell.open(.channels)
             case "history": shell.open(.history)
             case "ytdlp": shell.open(.ytdlp)
-            case "auto-downloads": shell.open(.autoDownloads)
-            // Standalone mode's screens.
             case "account": shell.open(.account)
             case "channels-manage": shell.open(.channelsManage)
             case "import": shell.open(.importChannels)

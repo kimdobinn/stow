@@ -1,7 +1,7 @@
 import StowKit
 import SwiftUI
 
-/// Standalone: the channels this phone follows, in order. Swipe to remove; Edit to reorder;
+/// The channels this phone follows, in order. Swipe to remove; Edit to reorder;
 /// "+" adds one by URL, @handle or channel ID.
 struct ManageChannelsScreen: View {
     @Environment(Repository.self) private var repository
@@ -10,8 +10,8 @@ struct ManageChannelsScreen: View {
 
     var body: some View {
         let standalone = repository.standalone
-        let channels = standalone?.channels ?? []
-        let errors = standalone?.state.channelErrors ?? [:]
+        let channels = standalone.channels
+        let errors = standalone.state.channelErrors
         List {
             Section {
                 ForEach(channels) { channel in
@@ -47,14 +47,14 @@ struct ManageChannelsScreen: View {
                 }
                 .onMove { source, destination in
                     // The finger already put the row there: no second slide from the list's animation.
-                    withoutAnimation { standalone?.moveChannels(fromOffsets: source, toOffset: destination) }
+                    withoutAnimation { standalone.moveChannels(fromOffsets: source, toOffset: destination) }
                 }
                 Button {
                     shell.addingChannel = true
                 } label: {
                     Label("Add a channel", systemImage: "plus")
                 }
-                if standalone?.isSignedIn == true {
+                if standalone.isSignedIn {
                     NavigationLink(value: Route.importChannels) {
                         Label("Import from YouTube", systemImage: "square.and.arrow.down")
                     }

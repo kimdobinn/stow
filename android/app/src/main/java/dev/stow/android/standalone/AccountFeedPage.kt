@@ -2,8 +2,6 @@ package dev.stow.android.standalone
 
 import dev.stow.android.account.NetscapeCookies
 import dev.stow.android.data.Video
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -16,34 +14,29 @@ import java.util.Date
  * for the pages after it, as YouTube's web client does when its list's end comes on screen.
  */
 class AccountFeedReader(private val web: WebClient, private val clock: () -> Long = System::currentTimeMillis) {
-    data class Feeds(val recommended: List<Video>, val subscriptions: List<Video>, val avatars: Map<String, String>,
-                     /** Where the next pages of each are; null when YouTube's pages gave none. */
-                     val next: Next? = null)
+    /** One feed's first page. `next` asks for the page after it; null when YouTube's page gave no token. */
+    data class First(val videos: List<Video>, val avatars: Map<String, String>, val next: Next? = null)
 
-    /** What asking for a feed's next page takes: the page's client settings, the cookies, and each feed's token. */
-    class Next(val cookieText: String, val config: JSONObject, val home: String?, val subscriptions: String?)
+    /** What asking for a feed's next page takes: the page's client settings, the cookies, and the token. */
+    class Next(val cookieText: String, val config: JSONObject, val token: String)
 
-    /** One more page: its videos, and the token for the one after (null at the end). */
-    data class More(val videos: List<Video>, val avatars: Map<String, String>, val token: String?)
+    /** One more page, and how to ask for the one after (null at the end). */
+    data class More(val videos: List<Video>, val avatars: Map<String, String>, val next: Next?)
 
     /** Throws [SignedOutByYouTube] when the cookies no longer sign in, [SlowDown] on 429 or 5xx, IOException otherwise. */
-    suspend fun read(cookieText: String): Feeds = coroutineScope {
+    suspend fun read(feed: FeedPages.Feed, cookieText: String): First {
         val header = SubscriptionsImport.cookieHeader(NetscapeCookies.parse(cookieText))
-        val home = async { page(HOME_URL, header) }
-        val subscriptions = async { page(SUBSCRIPTIONS_URL, header) }
-        val (h, config) = home.await()
-        val s = subscriptions.await().first
-        val next = if (h.next != null || s.next != null) Next(cookieText, config, h.next, s.next) else null
-        Feeds(h.videos, s.videos, h.avatars + s.avatars, next)
+        val (page, config) = page(if (feed == FeedPages.Feed.HOME) HOME_URL else SUBSCRIPTIONS_URL, header)
+        return First(page.videos, page.avatars, page.next?.let { Next(cookieText, config, it) })
     }
 
     /**
-     * The page after `token` of a feed [read] (or a previous [more]) gave. Throws [SignedOutByYouTube],
+     * The page `next` asks for, as a [read] (or a previous [more]) gave it. Throws [SignedOutByYouTube],
      * [SlowDown] on 429 or 5xx, IOException otherwise.
      */
-    suspend fun more(next: Next, token: String): More {
+    suspend fun more(next: Next): More {
         val cookies = NetscapeCookies.parse(next.cookieText)
-        val body = JSONObject().put("context", next.config.optJSONObject("INNERTUBE_CONTEXT") ?: JSONObject()).put("continuation", token)
+        val body = JSONObject().put("context", next.config.optJSONObject("INNERTUBE_CONTEXT") ?: JSONObject()).put("continuation", next.token)
         val headers = HashMap(SubscriptionsImport.continuationHeaders(next.config, cookies, clock() / 1000))
         headers["Cookie"] = SubscriptionsImport.cookieHeader(cookies)
         val response = web.post(SubscriptionsImport.BROWSE_URL, body.toString(), headers)
@@ -52,7 +45,7 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
         if (response.status !in 200..299) throw IOException("YouTube answered ${response.status}")
         val root = runCatching { JSONObject(response.body) }.getOrElse { throw IOException("YouTube's next page wasn't JSON") }
         val page = AccountFeedParser.parse(root, clock())
-        return More(page.videos, page.avatars, page.next?.takeIf { it != token })
+        return More(page.videos, page.avatars, page.next?.takeIf { it != next.token }?.let { Next(next.cookieText, next.config, it) })
     }
 
     private suspend fun page(url: String, cookieHeader: String): Pair<AccountFeedParser.Page, JSONObject> {

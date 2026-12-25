@@ -62,6 +62,8 @@ import json, sys, datetime
 path, version, build, url, size, notes = sys.argv[1:]
 source = json.load(open(path))
 app = source["apps"][0]
+# The app asks for no permissions (0.2.13 and older had the camera, to pair with the Mac).
+app["appPermissions"] = {"entitlements": [], "privacy": {}}
 app["versions"] = [v for v in app["versions"] if v["version"] != version]
 app["versions"].insert(0, {
     "version": version,

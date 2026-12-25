@@ -302,10 +302,8 @@ struct VideoMenuItems: View {
         if let player, player.currentId == item.id {
             Button("Share from current time", systemImage: "clock") { Share.video(item.video, from: player) }
         }
-        if item.sent != nil || actions.marksAnyWatched {
-            Button(item.watched ? "Mark as unwatched" : "Mark as watched",
-                   systemImage: item.watched ? "eye.slash" : "eye") { actions.setWatched(item, !item.watched) }
-        }
+        Button(item.watched ? "Mark as unwatched" : "Mark as watched",
+               systemImage: item.watched ? "eye.slash" : "eye") { actions.setWatched(item, !item.watched) }
         if !item.video.channelId.isEmpty {
             Button("Go to channel", systemImage: "person.crop.square") { actions.openChannel(item.video.channelId) }
             if let follow = actions.follow, !actions.isFollowing(item.video.channelId) {
@@ -416,12 +414,15 @@ struct RowSelection {
     var toggle: () -> Void
 }
 
-/// Downloads, channel pages, playlists: the thumbnail on the left, the text on the right.
+/// Downloads, channel pages, playlists, and a feed at the Small size: the thumbnail on the left,
+/// the text on the right. `compact` (the feeds) leaves the title more of the row: the download
+/// disc sits on the picture, as on a card.
 struct VideoRow: View {
     let item: VideoItem
     let actions: VideoActions
     var showChannel = true
     var selection: RowSelection?
+    var compact = false
     @Environment(\.calm) private var calm
     @Environment(\.stowColors) private var colors
 
@@ -480,6 +481,9 @@ extension VideoRow {
             .overlay(alignment: .topLeading) {
                 if selecting { SelectionMark(selected: selection!.selected, onImage: true).padding(6).transition(SelectionMark.transition) }
             }
+            .overlay(alignment: .topTrailing) {
+                if compact && !item.isPlayable { DownloadDisc(item: item, actions: actions, size: 30).padding(2) }
+            }
     }
 
     fileprivate var text: some View {
@@ -503,7 +507,8 @@ extension VideoRow {
 
     @ViewBuilder fileprivate var trailing: some View {
         if !selecting {
-            if !item.isPlayable { DownloadDisc(item: item, actions: actions, onMedia: false, size: 34).padding(.top, -6) }
+            // In calm mode there's no picture to put it on.
+            if !item.isPlayable && (!compact || calm) { DownloadDisc(item: item, actions: actions, onMedia: false, size: 34).padding(.top, -6) }
             VideoMoreButton(item: item, actions: actions).padding(.top, -8)
         }
     }

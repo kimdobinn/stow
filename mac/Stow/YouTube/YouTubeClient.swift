@@ -39,8 +39,12 @@ struct YouTubeClient: YouTubeService {
         try await WatchHistoryClient(ytdlp: ytdlp).markWatched(videoId: videoId, cookiesFile: cookiesFile)
     }
 
-    func fetchAccountFeeds(cookiesFile: URL, limit: Int) async throws -> AccountFeeds {
-        try await AccountFeedClient(ytdlp: ytdlp).fetch(cookiesFile: cookiesFile, limit: limit)
+    func fetchFeedPage(_ feed: AccountFeedKind, cookiesFile: URL) async throws -> [FeedVideo] {
+        try await FeedPageReader().read(feed, cookiesFile: cookiesFile)
+    }
+
+    func fetchAccountFeed(_ feed: AccountFeedKind, cookiesFile: URL, limit: Int) async throws -> [FeedVideo] {
+        try await AccountFeedClient(ytdlp: ytdlp).fetch(feed, cookiesFile: cookiesFile, limit: limit)
     }
 
     func memberAccess(videoId: String, cookiesFile: URL) async throws -> MemberAccess {

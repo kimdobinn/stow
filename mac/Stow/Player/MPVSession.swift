@@ -58,7 +58,7 @@ actor MPVSession {
     /// What the controls show now; nil once mpv has exited.
     var latestNowPlaying: NowPlaying? { hasExited ? nil : lastNowPlaying }
 
-    /// Carries out a request from the on-screen controls or the phone.
+    /// Carries out a request from the on-screen controls.
     func perform(_ action: PlaybackAction) async {
         switch action {
         case .setPaused(let paused): send(.setPause(paused))
@@ -68,11 +68,6 @@ actor MPVSession {
             // Like a jump: the next video plays even if this one was paused.
             send(.playlistNext)
             send(.setPause(false))
-        case .playIndex(let index): perform(tracker.play(index: index))
-        case .playVideo(let video):
-            let isNew = !tracker.playlist.contains { $0.video.id == video.video.id }
-            perform(tracker.play(video))
-            if isNew { fetchSegments(videoId: video.video.id) }
         case .setVolume(let volume): send(.setVolume(min(max(volume, 0), 100).rounded()))
         case .setMuted(let muted): send(.setMute(muted))
         case .stop: await stop()

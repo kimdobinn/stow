@@ -37,26 +37,31 @@ protocol YouTubeService: Sendable {
     /// `.processFailed` when the video is unavailable, otherwise like `fetchMembersVideos`.
     func markWatched(videoId: String, cookiesFile: URL) async throws
 
-    /// The signed-in account's YouTube Home recommendations and Subscriptions feed (yt-dlp
-    /// :ytrec / :ytsubs), long-form videos only, at most `limit` each. Throws like
-    /// `fetchMembersVideos`.
-    func fetchAccountFeeds(cookiesFile: URL, limit: Int) async throws -> AccountFeeds
+    /// The first page of the account's YouTube Home or Subscriptions: one page request with the
+    /// cookies (about a second). Long-form videos only, never empty. Throws `.slowDown` on 429 and
+    /// 5xx, `.network` when YouTube can't be reached, `.notSignedIn` without `cookiesFile`,
+    /// `.authExpired` when the page is a signed-out one, `.parse` when it can't be read.
+    func fetchFeedPage(_ feed: AccountFeedKind, cookiesFile: URL) async throws -> [FeedVideo]
+
+    /// The same feed through yt-dlp (:ytrec / :ytsubs), slower but deeper, at most `limit`
+    /// videos. Throws like `fetchMembersVideos`.
+    func fetchAccountFeed(_ feed: AccountFeedKind, cookiesFile: URL, limit: Int) async throws -> [FeedVideo]
+
     /// Whether the signed-in account's membership level can watch the members-only video.
     /// Throws when the lookup fails without saying.
     func memberAccess(videoId: String, cookiesFile: URL) async throws -> MemberAccess
 }
 
-/// What YouTube itself would show the account: its Home recommendations and Subscriptions feed.
-struct AccountFeeds: Codable, Equatable, Sendable {
-    var recommended: [FeedVideo]
-    var subscriptions: [FeedVideo]
-    /// The pictures of the channels in them, by channel id, as far as Stow knows them (yt-dlp's
-    /// feed listings have none).
-    var channelAvatars: [String: URL]? = nil
+/// What YouTube itself shows the account.
+enum AccountFeedKind: String, CaseIterable, Sendable {
+    /// Its recommendations.
+    case home
+    /// The newest videos of every channel subscribed to on YouTube.
+    case subscriptions
 }
 
-/// A video in a YouTube feed (yt-dlp --flat-playlist lists no upload dates).
-struct FeedVideo: Codable, Equatable, Sendable {
+/// A video in a YouTube feed.
+struct FeedVideo: Equatable, Sendable {
     var id: String
     var channelId: String
     var channelTitle: String
@@ -68,7 +73,7 @@ struct FeedVideo: Codable, Equatable, Sendable {
     var isLive: Bool
     /// A finished live stream.
     var wasLive: Bool = false
-    /// Upload time (Unix seconds) when known: YouTube's feed sometimes says, or Stow has the video.
+    /// Upload time (Unix seconds) when the feed says: approximate, from YouTube's "3 days ago".
     var timestamp: Double? = nil
 }
 

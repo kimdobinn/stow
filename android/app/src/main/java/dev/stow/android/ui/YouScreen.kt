@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Subscriptions
@@ -55,16 +54,13 @@ import dev.stow.android.data.Playlist
 import dev.stow.android.data.VideoItem
 import dev.stow.android.data.WatchHistory
 
-/** Who you are, at the top of the You page. */
-enum class YouAccount { SIGNED_IN, SIGNED_OUT, MAC }
-
 /**
  * The You page, as in the YouTube app: your history and playlists, with your downloads, the
  * channels you follow and your watch time a tap away.
  */
 @Composable
 fun YouScreen(
-    account: YouAccount, history: List<VideoItem>, playlists: List<Playlist>, byId: Map<String, VideoItem>,
+    signedIn: Boolean, history: List<VideoItem>, playlists: List<Playlist>, byId: Map<String, VideoItem>,
     downloadsText: String, channelsText: String, watchedToday: String, actions: VideoActions,
     onSearch: () -> Unit, onSettings: () -> Unit, onSignIn: () -> Unit, onHistory: () -> Unit,
     onRemoveFromHistory: (VideoItem) -> Unit, onOpenPlaylist: (String) -> Unit, onNewPlaylist: (String) -> Unit,
@@ -73,8 +69,10 @@ fun YouScreen(
     var newPlaylist by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         LargeTitleBar("You", onSearch, onSettings)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
-            item(key = "account") { AccountHeader(account, onSignIn) }
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        OnTabTap("you", listState)
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
+            item(key = "account") { AccountHeader(signedIn, onSignIn) }
 
             item(key = "history-header") {
                 SectionHeader("History") { if (history.isNotEmpty()) ViewAll(onHistory) }
@@ -123,27 +121,20 @@ fun YouScreen(
     }
 }
 
-/** A round picture and what this phone is to YouTube: signed in, not, or the Mac's. */
+/** A round picture and what this phone is to YouTube: signed in or not. */
 @Composable
-private fun AccountHeader(account: YouAccount, onSignIn: () -> Unit) {
+private fun AccountHeader(signedIn: Boolean, onSignIn: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(64.dp).clip(CircleShape).background(StowGradient), contentAlignment = Alignment.Center) {
-            Icon(if (account == YouAccount.MAC) Icons.Rounded.Laptop else Icons.Rounded.Person, contentDescription = null,
+            Icon(Icons.Rounded.Person, contentDescription = null,
                  tint = Color.White, modifier = Modifier.size(34.dp))
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(when (account) {
-                YouAccount.SIGNED_IN -> "Signed in to YouTube"
-                YouAccount.SIGNED_OUT -> "Not signed in"
-                YouAccount.MAC -> "Paired with your Mac"
-            }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
-            Text(when (account) {
-                YouAccount.SIGNED_IN -> "Your Home, Subscriptions and members-only videos"
-                YouAccount.SIGNED_OUT -> "Optional: for Home, Subscriptions and members-only videos"
-                YouAccount.MAC -> "Your Mac follows your channels and sends videos here"
-            }, style = StowType.footnote, color = Stow.colors.secondaryText)
-            if (account == YouAccount.SIGNED_OUT) {
+            Text(if (signedIn) "Signed in to YouTube" else "Not signed in", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text)
+            Text(if (signedIn) "Your Home, Subscriptions and members-only videos" else "Optional: for Home, Subscriptions and members-only videos",
+                 style = StowType.footnote, color = Stow.colors.secondaryText)
+            if (!signedIn) {
                 Spacer(Modifier.height(8.dp))
                 PillButton("Sign in", null, onSignIn, filled = true)
             }

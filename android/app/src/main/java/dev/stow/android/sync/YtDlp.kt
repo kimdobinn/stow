@@ -123,17 +123,43 @@ object YtDlp {
         }
 
     /**
-     * Looks up everything needed to stream a video (see [StreamInfo]): one lookup serves every
-     * quality. yt-dlp's own pick (the best up to 1080p, H.264 first) is the fallback.
+     * When YouTube last asked for a sign-in to prove this isn't a bot, as it does after too many
+     * requests: of the direct request, and of yt-dlp too (either can be let through alone).
      */
-    suspend fun stream(context: Context, video: Video, cookies: File?): StreamInfo {
+    @Volatile private var directRefusedAt = 0L
+    @Volatile private var refusedAt = 0L
+
+    /** With yt-dlp refused too, looking ahead stops for a while, so it doesn't make things worse. */
+    val holdsOff: Boolean get() = isRecent(refusedAt)
+    private fun isRecent(refusal: Long) = System.currentTimeMillis() - refusal < HOLD_OFF_MS
+    private const val HOLD_OFF_MS = 10 * 60 * 1000L
+
+    /**
+     * Looks up everything needed to stream a video (see [StreamInfo]): one lookup serves every
+     * quality. yt-dlp's own pick (the best up to 1080p, H.264 first) is the fallback. `direct`
+     * false: yt-dlp only (links from the direct request that stopped working).
+     */
+    suspend fun stream(context: Context, video: Video, cookies: File?, direct: Boolean = true): StreamInfo {
         // The fast client first: it takes no cookies (members-only videos) and doesn't do live.
         if (cookies == null && video.liveStatus !in LIVE) {
+            // YouTube asked directly first: a fraction of a second, where a yt-dlp run takes 2-3 s.
+            if (direct && !isRecent(directRefusedAt)) try {
+                val started = System.currentTimeMillis()
+                return DirectLookup.stream(video.id).also {
+                    Log.i("StowStream", "${video.id} looked up in ${System.currentTimeMillis() - started} ms (direct)")
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if ((e as? DirectLookup.Refused)?.tooMany == true) directRefusedAt = System.currentTimeMillis()
+                Log.w("StowStream", "${video.id}: YouTube didn't answer directly, trying yt-dlp: ${e.message}")
+            }
             try {
                 return streamOnce(context, video, null, FAST_CLIENT).also { require(it.videos.isNotEmpty() && it.audioUrl != null) { "no separate streams" } }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if ("not a bot" in e.message.orEmpty()) refusedAt = System.currentTimeMillis()
                 Log.w("StowStream", "${video.id}: the fast lookup failed, trying YouTube's usual clients: ${e.message}")
             }
         }

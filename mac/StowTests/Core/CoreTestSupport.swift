@@ -55,12 +55,24 @@ final class FakeYouTube: YouTubeService {
         WatchHistory(videoIds: Array(try history.withLock { $0 }.get().prefix(limit)))
     }
 
-    let accountFeeds = Mutex<Result<AccountFeeds, StowError>>(.success(AccountFeeds(recommended: [], subscriptions: [])))
-    let accountFeedFetches = Mutex(0)
+    /// YouTube's pages, and yt-dlp's reading of the same feeds. Unset ones fail as unreadable.
+    let feedPages = Mutex<[AccountFeedKind: Result<[FeedVideo], StowError>]>([:])
+    let ytdlpFeeds = Mutex<[AccountFeedKind: Result<[FeedVideo], StowError>]>([:])
+    let pageReads = Mutex<[AccountFeedKind]>([])
+    let ytdlpReads = Mutex<[AccountFeedKind]>([])
+    /// How long a page takes.
+    let pageDelay = Mutex<Duration>(.zero)
 
-    func fetchAccountFeeds(cookiesFile: URL, limit: Int) async throws -> AccountFeeds {
-        accountFeedFetches.withLock { $0 += 1 }
-        return try accountFeeds.withLock { $0 }.get()
+    func fetchFeedPage(_ feed: AccountFeedKind, cookiesFile: URL) async throws -> [FeedVideo] {
+        pageReads.withLock { $0.append(feed) }
+        let delay = pageDelay.withLock { $0 }
+        if delay > .zero { try await Task.sleep(for: delay) }
+        return try (feedPages.withLock { $0[feed] } ?? .failure(.parse("no page"))).get()
+    }
+
+    func fetchAccountFeed(_ feed: AccountFeedKind, cookiesFile: URL, limit: Int) async throws -> [FeedVideo] {
+        ytdlpReads.withLock { $0.append(feed) }
+        return try (ytdlpFeeds.withLock { $0[feed] } ?? .failure(.parse("no yt-dlp"))).get()
     }
 
     /// Members-only videos the account's level can't watch ("" for "join this channel"); anything

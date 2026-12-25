@@ -27,7 +27,7 @@ object DemoData {
     private fun yt(id: String, channelId: String, channel: String, title: String, seconds: Long) =
         Video(id, channelId, channel, title, null, thumb(id), false, durationSeconds = seconds)
 
-    /** What the Mac would share of YouTube's Home and Subscriptions. */
+    /** YouTube's Home and Subscriptions. */
     val youtubeFeeds = YouTubeFeeds(
         recommended = listOf(
             yt("9bZkp7q19f0", "UCrDkAvwZum-UTjHmzDI2iIw", "officialpsy", "PSY - GANGNAM STYLE(강남스타일) M/V", 252),
@@ -40,6 +40,6 @@ object DemoData {
         ),
     )
 
-    /** Sent to the phone, so these download right away. */
-    val sent = listOf(SentVideo(jawed[0], daysAgo(0.1), "mac", false))
+    /** Downloads right away. */
+    val download = jawed[0]
 }

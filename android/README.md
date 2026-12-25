@@ -1,55 +1,61 @@
 # Stow for Android
 
-Two ways to work, picked on the first screen (and switched in Settings › Mac):
-
-- **Use with my Mac:** downloads the videos the Mac sends (Firebase push → yt-dlp) and plays
-  them offline, in the background and on the lock screen.
-- **Use on its own (standalone):** the phone follows channels and checks them itself, with no
-  Firebase at all. Signing in to YouTube on the phone is optional (Home, Subscriptions,
-  members-only videos, watched sync).
+The phone follows channels and reads YouTube itself; it has nothing to do with the Mac app. Signing
+in to YouTube on the phone is optional (Home, Subscriptions, members-only videos, watched sync).
 
 - **Build:** `./gradlew :app:assembleRelease` → `app/build/outputs/apk/release/app-release.apk`
-  (needs `app/google-services.json`, a copy of `../firebase/google-services.json`, and the
-  signing key in `keystore/`; both stay out of git).
+  (needs the signing key in `keystore/` and, until the handover below goes, an
+  `app/google-services.json`, which can be a placeholder; both stay out of git).
 - **Install:** `adb install -r app/build/outputs/apk/release/app-release.apk`. Updates must be
   signed with the same key (`keystore/stow.jks`) or Android refuses them; keep a backup of it.
-- **Pair:** on the Mac, Stow › Phone › Pair a Phone, then scan the code with the app (or the
-  camera; it opens `stow://pair?…`).
 
 ## How it works
 
-- `data/Remote.kt`: Firebase (anonymous sign-in; Firestore videos/channels/members/secrets).
-- `data/Repository.kt`: the Mac's videos merged with local download state (`LocalStore`).
-- `sync/`: FCM wakes `SyncWorker`, which queues one `DownloadWorker` per video (Wi-Fi only by
-  default). yt-dlp comes from youtubedl-android (bundled Python, ffmpeg and QuickJS for
-  YouTube's JS challenges) and updates itself daily.
+- `data/Repository.kt`: the channels' and feeds' videos merged with local download state (`LocalStore`).
+- `sync/`: one `DownloadWorker` per download (Wi-Fi only by default), and `SyncWorker`, the hourly
+  update check and clean-up. yt-dlp comes from youtubedl-android (bundled Python, ffmpeg and QuickJS
+  for YouTube's JS challenges) and updates itself daily.
 - `player/PlaybackService.kt`: Media3 session service for background and lock-screen playback.
-- Cookies (decrypted with the pairing key) are used only for members-only videos.
 - `update/`: once a day (and from Settings › About) asks GitHub for the latest release
   (`/releases/latest`, which skips the iPhone's and Mac's pre-releases; tag `v<version>` with an
   `.apk`), and on Update downloads it and installs it with Android's package installer. Debug
   builds read the feed URL from `files/update-feed` if it exists, to test against a local server.
 
-## Standalone mode
+## Channels and feeds
 
 - `standalone/Standalone.kt` is the engine (plain Kotlin, tested on the JVM): channels, checks,
   YouTube's feeds, member access, watched sync. Everything lives in `files/standalone.json`
   (`StandaloneStore`); the YouTube cookies in `files/youtube/cookies.bin`, encrypted with an
   AndroidKeyStore AES-GCM key (`account/CookieVault`), excluded from backups.
-- Checks: `CheckWorker` (WorkManager, unique `standalone-check`, about every 15 minutes while
-  online), at launch, back on screen (ProcessLifecycleOwner) and pull to refresh. `CheckPlan`
+- YouTube's own pages: while the app is on screen, Subscriptions is read every minute and Home every
+  5 minutes, each on its own timer (`StowApplication.whileOnScreen`), with one page request and the
+  phone's cookies. yt-dlp (`:ytsubs`, `:ytrec`) stands in when a page can't be read, at most every
+  20 minutes. A followed channel's video on the Subscriptions page joins that channel right away.
+- Video size (Settings › Appearance): Home, Subscriptions and search results at Large (the
+  default, YouTube's card), Medium (a smaller card, side by side: `VideoTile`) or Small (a list:
+  `VideoRow`), so more videos fit on a screen. `VideoSize.columns` says how many go side by side
+  at each width; the picker's little screen (`ui/FeedPreview`) is drawn to scale from the same
+  numbers (`FeedPreviewRules`), with the feed's own pictures.
+- Channel checks: `CheckWorker` (WorkManager, unique `standalone-check`, about every 15 minutes while
+  online), at launch, back on screen (ProcessLifecycleOwner) and pull to refresh (or the tab you're
+  on tapped again: it goes to the top of the list, then refreshes; `ui/TabTaps`). `CheckPlan`
   decides which feeds each check reads: uploads from RSS (`UULF…`, long-form only) every time,
-  past streams (yt-dlp Live tab + `UULV` RSS) every 6 h, members-only feeds hourly when signed in,
-  YouTube's Home and Subscriptions (`:ytrec`, `:ytsubs`) every 20 min (2 h in the background).
-  HTTP 429/5xx backs off for 30 min, doubling up to 4 h (pull ignores it). When YouTube's
+  past streams (yt-dlp Live tab + `UULV` RSS) every 6 h, members-only feeds hourly when signed in.
+  YouTube lets RSS be cached for 15 minutes, so asking more often wouldn't be faster. When its
   playlist RSS feeds answer 5xx (they did for days in Nov 2026) uploads come from the Videos tab
   through yt-dlp instead.
+- Starting a video: `sync/DirectLookup.kt` asks YouTube's player endpoint for the stream itself
+  (about 0.2 s). yt-dlp (2-3 s) takes over when that isn't answered: members-only, live, refusals.
+  Chapters and seek previews don't come with it and are looked up once the video plays. "Sign in to
+  confirm you're not a bot" stops looking ahead for 10 min.
+- Full screen (`ui/ScreenLevels.kt`): a drag up or down sets the brightness on the left third and
+  the volume on the right; down the middle leaves full screen.
+- HTTP 429/5xx stops every automatic read for 30 min, doubling up to 4 h (pull ignores it).
 - Sign-in: `ui/SignInScreen.kt` (WebView with Chrome's user agent, no `X-Requested-With`; the
   cookies go to the vault and the web view is wiped) or a cookies.txt file from a desktop browser.
-- Firebase is untouched: `Repository.remote` is created only in Mac mode (debug builds throw
-  "FIREBASE TOUCHED in standalone" otherwise), FCM auto-init is off in the manifest and turned on
-  only for paired installs, `SyncWorker` and the push service do nothing unless paired.
-- Installs paired before 0.9.0 resolve to Mac mode and stay paired (`AppMode.resolve`).
+- `standalone/MacHandover.kt`: up to 0.9.15 a phone could be paired with the Mac through Firebase. A
+  phone that still is reads its channels, groups and watched videos from there once, keeps them, and
+  forgets the pairing. It's the only use of Firebase and goes in a later release.
 
 ### Debug hooks (debug builds only)
 
@@ -57,8 +63,7 @@ Files in the app's `files/` folder, read at start (`Repository.start()`):
 
 | File | Effect |
 |---|---|
-| `standalone` | Standalone mode unless paired (kept) |
-| `choose-mode` | Back to the first screen unless paired (deleted) |
+| `demo` | Sample channels and feeds instead of YouTube's; its own state file (kept) |
 | `standalone-reset` | Deletes standalone.json and the YouTube sign-in (deleted) |
 | `standalone-channels` | One channel per line (UC id, @handle or URL), followed at start (deleted) |
 | `debug-cookies.txt` | Imported as the YouTube sign-in without checking it with YouTube (deleted right away) |

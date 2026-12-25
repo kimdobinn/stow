@@ -6,13 +6,12 @@ import os
 /// What the download queue needs from the rest of the app (the Repository).
 @MainActor
 public protocol DownloadHost: AnyObject {
-    /// The video to download, from what's loaded or from the server; nil when it's gone.
-    /// Throws `.notPaired` when the Mac unpaired this phone.
-    func videoToDownload(_ id: String) async throws -> Video?
+    /// The video to download, from what's loaded; nil when nothing knows it any more.
+    func videoToDownload(_ id: String) -> Video?
     /// A temporary cookies.txt for members-only videos (the queue deletes it), or nil.
     func cookiesFile() async -> URL?
     func downloadFinished(_ video: Video)
-    /// What to say instead of the tool's error (standalone's sign-in messages), or nil.
+    /// What to say instead of the tool's error (about the YouTube sign-in), or nil.
     func downloadFailure(_ video: Video, error: Error?) -> String?
 }
 
@@ -231,30 +230,18 @@ public final class DownloadManager {
 
     private func run(_ entry: Entry) async {
         let id = entry.id
-        let video: Video?
-        do {
-            video = try await host?.videoToDownload(id)
-        } catch StowError.notPaired {
+        guard let video = host?.videoToDownload(id) else {
+            // Nothing knows what it is any more: say so rather than leave it waiting forever.
+            local.update(id) { existing in
+                guard var gone = existing, gone.state == .queued || gone.state == .downloading else { return existing }
+                gone.state = .failed
+                gone.error = "Stow doesn't know this video any more. Search for it to download it again."
+                return gone
+            }
             finish(id)
             return
-        } catch {
-            // Can't reach the server to find it: try again later, without counting it as a failure.
-            postpone(id, by: retryDelay(1))
-            return
         }
-        guard let video, !Task.isCancelled else {
-            if video == nil {
-                // Nothing knows what it is any more: say so rather than leave it waiting forever.
-                local.update(id) { existing in
-                    guard var gone = existing, gone.state == .queued || gone.state == .downloading else { return existing }
-                    gone.state = .failed
-                    gone.error = "This video isn't on the Mac's list any more."
-                    return gone
-                }
-                finish(id)
-            }
-            return
-        }
+        guard !Task.isCancelled else { return }
         if let existing = local[id] {
             if existing.state == .deleted || (existing.state == .downloaded && local.fileURL(for: id) != nil) {
                 finish(id)
@@ -269,8 +256,7 @@ public final class DownloadManager {
             if record.video == nil { record.video = video }
             return record
         }
-        // Cookies only for members-only videos: sharing the session from a second IP more than
-        // needed risks YouTube rotating it on the Mac too.
+        // Cookies only for members-only videos: using the session more than needed risks YouTube rotating it.
         let cookies = video.isMembersOnly ? await host?.cookiesFile() : nil
         defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
         do {
@@ -331,10 +317,6 @@ public final class DownloadManager {
 
     private func finish(_ id: String) {
         queue.removeAll { $0.id == id }
-    }
-
-    private func postpone(_ id: String, by delay: TimeInterval) {
-        if let index = queue.firstIndex(where: { $0.id == id }) { queue[index].notBefore = .now.addingTimeInterval(delay) }
     }
 
     /// The tool may have left the file elsewhere (a temporary folder): it belongs in the downloads folder.

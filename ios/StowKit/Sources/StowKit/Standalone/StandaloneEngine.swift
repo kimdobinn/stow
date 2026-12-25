@@ -11,7 +11,7 @@ public struct CheckStatus: Equatable, Sendable {
     public var failedCheckStreak: Int
     public var channelCount: Int
     /// When the followed channels were last read: the last check that reached YouTube, or a later
-    /// seed (a channel just added) or the Mac's channels just adopted. Nil: never.
+    /// seed (a channel just added). Nil: never.
     public var lastReadAt: Date?
 
     public init(isChecking: Bool, lastCheck: CheckRecord?, channelErrors: [String: String], backoffUntil: Date?,
@@ -50,14 +50,13 @@ public struct CheckStatus: Equatable, Sendable {
     }
 }
 
-/// Standalone mode: the phone does the Mac's jobs itself. It follows channels and checks them for
-/// new videos (RSS over plain HTTP, yt-dlp for past streams and members-only videos), reads
-/// YouTube's Home and Subscriptions with the phone's own sign-in, and syncs watched state with
-/// YouTube's history. Everything lives in standalone.json and the cookie vault; nothing touches
-/// Firebase.
+/// Finds new videos on the phone itself. It follows channels and checks them (RSS over plain HTTP,
+/// yt-dlp for past streams and members-only videos), reads YouTube's Home and Subscriptions with
+/// the phone's own sign-in, and syncs watched state with YouTube's history. Everything lives in
+/// standalone.json and the cookie vault.
 ///
-/// The Repository owns one while the mode is standalone and maps its state into what the screens
-/// already read (`channels`, `youtubeFeeds`, `shared.groups`); `onChange` tells it when.
+/// The Repository owns it and maps its state into what the screens read (`channels`,
+/// `youtubeFeeds`, `groups`); `onChange` tells it when.
 @MainActor
 @Observable
 public final class StandaloneEngine {
@@ -84,8 +83,14 @@ public final class StandaloneEngine {
 
     @ObservationIgnored private var running: Task<RefreshResult, Never>?
     @ObservationIgnored private var runningTrigger: CheckTrigger?
-    /// Only YouTube's Home and Subscriptions, read while the app is on screen (`refreshFeeds`).
-    @ObservationIgnored private var feedsRead: Task<Bool, Never>?
+    /// The reads of YouTube's Home and Subscriptions under way: one of each at most.
+    @ObservationIgnored private var feedReads: [AccountFeed: Task<Void, Error>] = [:]
+    /// When yt-dlp last stood in for each page (see `ytDlpFallbackInterval`).
+    @ObservationIgnored private var ytDlpFallbackAt: [AccountFeed: Date] = [:]
+    /// Channels whose picture was looked up this run, found or not.
+    @ObservationIgnored private var avatarsLookedUp: Set<String> = []
+    /// Counts the backoffs, so one slow-down seen by several requests backs off once.
+    @ObservationIgnored private var backoffs = 0
     @ObservationIgnored private var lastPullResult: RefreshResult?
     @ObservationIgnored private var syncingWatched = false
     @ObservationIgnored private var syncAgain = false
@@ -94,7 +99,6 @@ public final class StandaloneEngine {
     @ObservationIgnored private var authGeneration = 0
     @ObservationIgnored private let log = Logger(subsystem: "dev.stow.ios", category: "standalone")
 
-    // The Mac's numbers.
     public static let recentPerChannel = 30
     public static let maxConcurrentChannels = 3
     public static let feedLimit = 150
@@ -103,6 +107,9 @@ public final class StandaloneEngine {
     public static let avatarCacheLimit = 1000
     public static let pullReuse: TimeInterval = 60
     public static let probeInterval: TimeInterval = 3600
+    /// A page that keeps failing goes through yt-dlp (slow, and several requests) at most this
+    /// often by itself, however often the page is read.
+    public static let ytDlpFallbackInterval: TimeInterval = 5 * 60
 
     public init(directory: URL, youtube: YouTubeTool, prefs: Prefs, vault: CookieVault, session: URLSession? = nil) {
         store = StandaloneStore(directory: directory)
@@ -129,11 +136,25 @@ public final class StandaloneEngine {
         }
     }
 
-    /// Stops for good (leaving standalone mode): a running check's answers are dropped.
+    /// No checks and no reads from here on (demo mode); a running one's answers are dropped.
     public func stop() {
         stopped = true
         running?.cancel()
-        feedsRead?.cancel()
+        cancelFeedReads()
+    }
+
+    /// Demo mode: sample channels, feeds and a sign-in, afresh at every launch, and nothing read
+    /// from YouTube.
+    func showSamples(channels: [Channel], feeds: YouTubeFeeds) {
+        stop()
+        state = StandaloneState()
+        adopt(channels: channels, groups: [])
+        state.account = StandaloneAccount(state: .signedIn, since: now(), source: .web)
+        state.accountFeeds = StoredFeeds(recommended: feeds.recommended.map { StoredVideo($0) },
+                                         subscriptions: feeds.subscriptions.map { StoredVideo($0) })
+        for video in channels.flatMap(\.recent) where video.isMembersOnly { state.memberAccess[video.id] = MemberAccess.watchable.stored }
+        store.save(state)
+        publish()
     }
 
     // What the screens read
@@ -156,7 +177,7 @@ public final class StandaloneEngine {
         state.channels.enumerated().map { index, channel in
             let recent = RecentMerge.visible((state.recentVideos[channel.id] ?? []).map(\.video), access: state.access)
             return Channel(id: channel.id, title: channel.title, handle: channel.handle, avatarURL: channel.avatarURL,
-                           order: index, recent: recent.map { RecentVideo(video: $0, watched: false) })
+                           order: index, recent: recent)
         }
     }
 
@@ -231,41 +252,56 @@ public final class StandaloneEngine {
         return await run(.background) == .done
     }
 
-    /// Only YouTube's Home and Subscriptions, while the app is on screen (every few minutes): not
-    /// when they were read less than `fresh` seconds ago, signed out, backing off, or while a check
-    /// runs. Whether they're current.
-    public func refreshFeeds(fresh: TimeInterval) async -> Bool {
+    /// YouTube's Home or Subscriptions alone, on its own timer while the app is on screen: not when
+    /// read less than `fresh` seconds ago, signed out or backing off. Whether it's current. The
+    /// two don't wait for each other or for a check, and one failing leaves the other alone.
+    @discardableResult
+    public func refreshFeed(_ feed: AccountFeed, fresh: TimeInterval) async -> Bool {
         guard !stopped, state.account.state == .signedIn else { return false }
         if let until = state.backoffUntil, now() < until { return false }
-        if let loaded = state.accountFeeds?.loadedAt, now().timeIntervalSince(loaded) < fresh { return true }
-        guard running == nil, feedsRead == nil else { return false }
-        let task = Task { () -> Bool in
-            defer { self.feedsRead = nil }
-            guard let cookies = self.account.temporaryFile() else { return false }
-            defer { try? FileManager.default.removeItem(at: cookies) }
-            do {
-                // Marks the sign-in expired only when yt-dlp, after the pages failed, says the cookies were rejected.
-                try await self.readAccountFeeds(cookies: cookies, generation: self.authGeneration)
-                self.log.info("Read YouTube's Home and Subscriptions")
-                return true
-            } catch {
-                self.log.warning("Couldn't read YouTube's Home and Subscriptions: \(YouTubeFailure.message(error), privacy: .public)")
-                return false
+        if let loaded = state.accountFeeds?.loadedAt(feed), (0..<fresh).contains(now().timeIntervalSince(loaded)) { return true }
+        let backoffs = backoffs
+        let had = Set(state.accountFeeds?.subscriptions.map(\.id) ?? [])
+        do {
+            try await readFeed(feed, automatic: true)
+            // A new members-only video stays hidden until it's known to be watchable: find out now.
+            if feed == .subscriptions, state.accountFeeds?.subscriptions.contains(where: {
+                $0.isMembersOnly && !had.contains($0.id) && state.access($0.id) == nil
+            }) == true { checkNewMembersVideos() }
+            return true
+        } catch {
+            log.warning("Couldn't read YouTube's \(feed.title, privacy: .public): \(YouTubeFailure.message(error), privacy: .public)")
+            if ChannelChecker.isRateLimit(error), !stopped {
+                backOff(unlessSince: backoffs)
+                store.save(state)
+                publish()
             }
+            return false
         }
-        feedsRead = task
-        let result = await task.value
-        store.save(state)
-        return result
     }
 
-    /// One check at a time: waits for the running one (or a read of the feeds alone), then runs.
-    private func run(_ trigger: CheckTrigger, only: [String]? = nil) async -> RefreshResult {
-        while true {
-            if let current = running { _ = await current.value; continue }
-            if let feeds = feedsRead { _ = await feeds.value; continue }
-            break
+    private func checkNewMembersVideos() {
+        guard state.account.state == .signedIn, let cookies = account.temporaryFile() else { return }
+        let generation = authGeneration
+        Task {
+            defer { try? FileManager.default.removeItem(at: cookies) }
+            await checkMemberAccess(cookies: cookies, generation: generation)
         }
+    }
+
+    /// YouTube asked to slow down: nothing runs by itself for a while (30 minutes, doubling up to
+    /// 4 hours). `count` is `backoffs` when the work began: another request's backoff since then
+    /// was for the same slow-down.
+    private func backOff(unlessSince count: Int) {
+        guard backoffs == count else { return }
+        backoffs += 1
+        state.backoffMinutes = CheckPlan.nextBackoff(previousMinutes: state.backoffMinutes)
+        state.backoffUntil = now().addingTimeInterval(TimeInterval(state.backoffMinutes * 60))
+    }
+
+    /// One check at a time: waits for the running one, then runs.
+    private func run(_ trigger: CheckTrigger, only: [String]? = nil) async -> RefreshResult {
+        while let current = running { _ = await current.value }
         guard !stopped else { return .failed }
         let task = Task { () -> RefreshResult in
             let result = await self.performCheck(trigger, only: only)
@@ -286,6 +322,7 @@ public final class StandaloneEngine {
         let startedAt = now()
         var errors: [String] = []
         var rateLimited = false
+        let backoffs = backoffs
         if state.account.state == .signedIn, account.loginInfoExpired(now: startedAt) { markExpired() }
         if state.account.state == .expired, trigger != .background, state.account.lastProbeAt.map({ startedAt.timeIntervalSince($0) >= Self.probeInterval }) ?? true {
             await probe()
@@ -298,10 +335,14 @@ public final class StandaloneEngine {
         let plan = CheckPlan.plan(
             trigger: trigger, channels: checked.map(\.id), fetchedAt: state.fetchedAt,
             account: .init(state: state.account.state, syncWatched: state.syncWatchedWithYouTube,
-                           pendingMarks: !state.pendingYouTubeWatched.isEmpty, lastWatchSync: state.lastWatchSync,
-                           feedsLoadedAt: state.accountFeeds?.loadedAt),
+                           pendingMarks: !state.pendingYouTubeWatched.isEmpty, lastWatchSync: state.lastWatchSync),
             skippedMembers: CheckPlan.skippedMembers(nonMember: state.nonMemberChannels, noPlaylist: state.noMembersPlaylist, now: startedAt),
             now: startedAt)
+
+        // Home and Subscriptions go first, beside the channels: a pull shows them in a second.
+        let feedReads = plan.accountFeeds ? AccountFeed.allCases.map { feed in
+            (feed, Task { try await self.readFeed(feed, automatic: false) })
+        } : []
 
         // The channels, three at a time; each answer is applied as it comes.
         var offline = 0
@@ -344,14 +385,16 @@ public final class StandaloneEngine {
         updateMembership()
         publish()
 
-        if plan.accountFeeds, !rateLimited, state.account.state == .signedIn, generation == authGeneration {
+        for (feed, read) in feedReads {
             do {
-                try await readAccountFeeds(cookies: cookies, generation: generation)
+                try await read.value
+            } catch is CancellationError {
             } catch {
                 if ChannelChecker.isRateLimit(error) { rateLimited = true }
-                errors.append("Home and Subscriptions failed: \(YouTubeFailure.message(error))")
+                errors.append("\(feed.title) failed: \(YouTubeFailure.message(error))")
             }
         }
+        if rateLimited { backOff(unlessSince: backoffs) }
         guard !stopped else { return .failed }
         if plan.accessChecks, !rateLimited, state.account.state == .signedIn, let cookies {
             await checkMemberAccess(cookies: cookies, generation: generation)
@@ -363,10 +406,6 @@ public final class StandaloneEngine {
         guard !stopped else { return .failed }
 
         let finishedAt = now()
-        if rateLimited {
-            state.backoffMinutes = CheckPlan.nextBackoff(previousMinutes: state.backoffMinutes)
-            state.backoffUntil = finishedAt.addingTimeInterval(TimeInterval(state.backoffMinutes * 60))
-        }
         // A new channel's first fetch (`only`) isn't a check of the channels: the schedule, the
         // failure streak and an active backoff stay as the last full check left them.
         let couldntReach = !checked.isEmpty && offline * 2 > checked.count
@@ -374,7 +413,8 @@ public final class StandaloneEngine {
             state.lastCheck = CheckRecord(trigger: trigger.rawValue, startedAt: startedAt, finishedAt: finishedAt,
                                           channelsChecked: checked.count, errors: errors, offline: couldntReach)
             state.failedCheckStreak = errors.isEmpty ? 0 : state.failedCheckStreak + 1
-            if !rateLimited, errors.isEmpty {
+            // Not one that Home's or Subscriptions' own read started meanwhile.
+            if errors.isEmpty, self.backoffs == backoffs {
                 state.backoffMinutes = 0
                 state.backoffUntil = nil
             }
@@ -390,7 +430,7 @@ public final class StandaloneEngine {
         return .done
     }
 
-    /// One channel's answer: merged into its recent videos (the Mac's `apply`).
+    /// One channel's answer: merged into its recent videos.
     private func apply(_ result: ChannelFetchResult, feeds: CheckPlan.Feeds, now: Date) {
         // Removed while its feeds were loading.
         guard let channel = state.channels.first(where: { $0.id == result.channelId }) else { return }
@@ -406,16 +446,35 @@ public final class StandaloneEngine {
         } else if result.sources[.uploads] != nil {
             state.channelErrors[id] = nil
         }
-        let fetched = result.sources.values.flatMap { $0 }.map { RecentMerge.normalized($0, channel: channel) }
-        guard !fetched.isEmpty else { return }
-        let stored = state.recentVideos[id] ?? []
+        addRecent(result.sources.values.flatMap { $0 }, to: channel, now: now, approximate: result.approximateDates)
+    }
+
+    /// Merges a channel's videos into its recent ones.
+    private func addRecent(_ videos: [Video], to channel: FollowedChannel, now: Date, approximate: Set<String>) {
+        guard !videos.isEmpty else { return }
+        let stored = state.recentVideos[channel.id] ?? []
         let before = Set(stored.map(\.id))
-        state.recentVideos[id] = RecentMerge.merge(stored, with: fetched, now: now, cap: Self.recentPerChannel,
-                                                   approximate: result.approximateDates)
+        let merged = RecentMerge.merge(stored, with: videos.map { RecentMerge.normalized($0, channel: channel) }, now: now,
+                                       cap: Self.recentPerChannel, approximate: approximate)
+        guard merged != stored else { return }
+        state.recentVideos[channel.id] = merged
         // Watched on YouTube before Stow found it: watched here too.
         let history = Set(state.youTubeHistory)
-        for video in fetched where !before.contains(video.id) && history.contains(video.id) {
+        for video in merged where !before.contains(video.id) && history.contains(video.id) {
             prefs.setWatchedHere(video.id, true)
+        }
+    }
+
+    /// YouTube's Subscriptions names a new video within a minute, long before the channel's own
+    /// feeds do: ones by followed channels join those channels. Only new ones: what a channel's
+    /// feed said about a video (its original title, its exact date) stays.
+    private func addNewToChannels(_ videos: [Video], now: Date) {
+        let byChannel = Dictionary(grouping: videos.filter { !$0.isShort }, by: \.channelId)
+        for channel in state.channels {
+            guard let theirs = byChannel[channel.id] else { continue }
+            let known = Set((state.recentVideos[channel.id] ?? []).map(\.id))
+            let new = theirs.filter { !known.contains($0.id) }
+            addRecent(new, to: channel, now: now, approximate: Set(new.map(\.id)))
         }
     }
 
@@ -437,82 +496,134 @@ public final class StandaloneEngine {
 
     // YouTube's Home and Subscriptions
 
-    private func readAccountFeeds(cookies: URL?, generation: Int) async throws {
-        guard let cookies else { return }
-        // The pages themselves first (a second, as the YouTube app does), and yt-dlp only when that
+    /// Reads one of them; a read already under way is joined.
+    private func readFeed(_ feed: AccountFeed, automatic: Bool) async throws {
+        if let current = feedReads[feed] { return try await current.value }
+        let generation = authGeneration
+        let task = Task {
+            defer { if generation == self.authGeneration { self.feedReads[feed] = nil } }
+            try await self.performRead(feed, automatic: automatic, generation: generation)
+        }
+        feedReads[feed] = task
+        try await task.value
+    }
+
+    /// After a new sign-in or a sign-out: the next read uses the cookies of then.
+    private func cancelFeedReads() {
+        feedReads.values.forEach { $0.cancel() }
+        feedReads = [:]
+    }
+
+    private func performRead(_ feed: AccountFeed, automatic: Bool, generation: Int) async throws {
+        guard let text = account.cookiesText else { return }
+        // The page itself first (a second, as the YouTube app does), and yt-dlp only when that
         // fails. A slow-down is YouTube's answer for both; a page that looks signed out isn't
         // trusted alone: yt-dlp's own reading decides.
-        var direct: AccountFeedReader.Feeds?
-        if let text = account.cookiesText {
-            do {
-                direct = try await feedReader.read(cookies: text, now: now())
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch where ChannelChecker.isRateLimit(error) {
-                throw error
-            } catch {
-                log.warning("Reading YouTube's Home and Subscriptions directly failed (\(YouTubeFailure.message(error), privacy: .public)); trying yt-dlp")
-            }
+        let read: (videos: [StoredVideo], avatars: [String: String])
+        do {
+            let page = try await feedReader.read(feed, cookies: text, now: now())
+            guard generation == authGeneration, !stopped else { throw CancellationError() }
+            let fresh = settled(page.videos, in: feed)
+            read = (AccountFeedMerge.merge(fresh, state.accountFeeds?.videos(feed) ?? [], limit: Self.feedLimit, id: \.id), page.avatars)
+            if feed == .subscriptions { addNewToChannels(page.videos, now: now()) }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch where ChannelChecker.isRateLimit(error) {
+            throw error
+        } catch {
+            if automatic, let last = ytDlpFallbackAt[feed], now().timeIntervalSince(last) < Self.ytDlpFallbackInterval { throw error }
+            ytDlpFallbackAt[feed] = now()
+            log.warning("Reading YouTube's \(feed.title, privacy: .public) directly failed (\(YouTubeFailure.message(error), privacy: .public)); trying yt-dlp")
+            let videos = try await readWithYtDlp(feed, generation: generation)
+            read = (settled(videos, in: feed), [:])
+            if feed == .subscriptions { addNewToChannels(videos, now: now()) }
         }
-        let feeds: StoredFeeds
-        if let direct {
-            guard generation == authGeneration, !stopped else { return }
-            let foundAt = now()
-            let stored = state.accountFeeds
-            func merged(_ fresh: [Video], _ older: [StoredVideo]?) -> [StoredVideo] {
-                AccountFeedMerge.merge(fresh.map { StoredVideo($0, foundAt: foundAt) }, older ?? [], limit: Self.feedLimit, id: \.id)
-            }
-            feeds = StoredFeeds(recommended: merged(direct.recommended, stored?.recommended),
-                                subscriptions: merged(direct.subscriptions, stored?.subscriptions),
-                                channelAvatars: [:], loadedAt: foundAt)
-            addAvatars(direct.avatars, for: feeds)
-        } else {
-            let youtube = youtube
-            let limiter = checker.ytdlp
-            async let recommendedListing = limiter.run { try await youtube.flatListing(":ytrec", count: Self.feedLimit, cookies: cookies) }
-            async let subscriptionsListing = limiter.run { try await youtube.flatListing(":ytsubs", count: Self.feedLimit, cookies: cookies) }
-            var listings: (FlatListing, FlatListing)
-            do {
-                listings = try await (recommendedListing, subscriptionsListing)
-            } catch {
-                if YouTubeFailure.classify(error) == .auth, generation == authGeneration { markExpired() }
-                throw error
-            }
-            let (recommended, subscriptions) = listings
-            guard generation == authGeneration, !stopped else { return }
-            if recommended.cookiesRejected || subscriptions.cookiesRejected {
-                markExpired()
-                throw StandaloneError.auth
-            }
-            let foundAt = now()
-            feeds = StoredFeeds(recommended: try YouTubeListing.parse(recommended.json).map { StoredVideo($0, foundAt: foundAt) },
-                                subscriptions: try YouTubeListing.parse(subscriptions.json).map { StoredVideo($0, foundAt: foundAt) },
-                                channelAvatars: [:], loadedAt: foundAt)
+        let loadedAt = now()
+        var feeds = state.accountFeeds ?? StoredFeeds()
+        feeds.set(feed, read.videos, loadedAt: loadedAt)
+        state.accountFeeds = feeds
+        // The page's own pictures; only the channels still missing one are looked up.
+        addAvatars(read.avatars)
+        nameAvatars()
+        store.save(state)
+        publish()
+        log.info("Read YouTube's \(feed.title, privacy: .public)")
+        // Not part of the read: the next one doesn't wait for it.
+        Task {
+            guard await self.lookUpAvatars(for: feed), generation == self.authGeneration, !self.stopped else { return }
+            self.nameAvatars()
+            self.store.save(self.state)
+            self.publish()
         }
-        // The pages' own pictures are in the cache now: only the channels still missing are looked up.
-        await lookUpAvatars(for: feeds)
-        var withAvatars = feeds
+    }
+
+    private func readWithYtDlp(_ feed: AccountFeed, generation: Int) async throws -> [Video] {
+        guard let cookies = account.temporaryFile() else { throw StandaloneError.auth }
+        defer { try? FileManager.default.removeItem(at: cookies) }
+        let youtube = youtube
+        let listing: FlatListing
+        do {
+            listing = try await checker.ytdlp.run { try await youtube.flatListing(feed.ytDlpURL, count: Self.feedLimit, cookies: cookies) }
+        } catch {
+            if YouTubeFailure.classify(error) == .auth, generation == authGeneration { markExpired() }
+            throw error
+        }
+        guard generation == authGeneration, !stopped else { throw CancellationError() }
+        if listing.cookiesRejected {
+            markExpired()
+            throw StandaloneError.auth
+        }
+        return try YouTubeListing.parse(listing.json)
+    }
+
+    /// A read's videos as they're kept. YouTube only says "3 hours ago", which would move every
+    /// date at every read: the first one worked out stays (or the channel feed's exact one). So
+    /// does a picture whose link only got a new signature. A read that brought nothing new then
+    /// changes nothing on screen.
+    private func settled(_ videos: [Video], in feed: AccountFeed) -> [StoredVideo] {
+        let foundAt = now()
+        let known = Dictionary((state.accountFeeds?.videos(feed) ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let dates = knownDates()
+        return videos.map { video in
+            let old = known[video.id]
+            var stored = StoredVideo(video, foundAt: old?.foundAt ?? foundAt)
+            stored.publishedAt = dates[video.id] ?? old?.publishedAt ?? video.publishedAt
+            if Self.isSamePicture(old?.thumbnailURL, video.thumbnailURL) { stored.thumbnailURL = old?.thumbnailURL }
+            return stored
+        }
+    }
+
+    /// The same picture, whatever its size ("…=s88-c-k") or signature ("…?sqp=…").
+    private static func isSamePicture(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b else { return false }
+        func base(_ url: String) -> Substring { url.prefix { $0 != "=" && $0 != "?" } }
+        return base(a) == base(b)
+    }
+
+    /// The pictures of the feeds' channels, from the followed channels and the cache.
+    private func nameAvatars() {
+        guard var feeds = state.accountFeeds else { return }
         var avatars: [String: String] = [:]
         for video in feeds.recommended + feeds.subscriptions where avatars[video.channelId] == nil {
             avatars[video.channelId] = state.channels.first { $0.id == video.channelId }?.avatarURL ?? state.channelAvatars[video.channelId]
         }
-        withAvatars.channelAvatars = avatars
-        state.accountFeeds = withAvatars
-        store.save(state)
-        publish()
+        feeds.channelAvatars = avatars
+        state.accountFeeds = feeds
     }
 
-    /// The feeds name each video's channel but not its picture: the ones Stow doesn't know come
-    /// from the channel pages (at most 20 per read, 3 at a time).
-    private func lookUpAvatars(for feeds: StoredFeeds) async {
+    /// The feeds name each video's channel but not always its picture: the ones Stow doesn't know
+    /// come from the channel pages (at most 20 per read, 3 at a time, each channel once a run).
+    /// Whether any were found.
+    private func lookUpAvatars(for feed: AccountFeed) async -> Bool {
         var missing: [String] = []
-        for video in feeds.recommended + feeds.subscriptions
+        for video in state.accountFeeds?.videos(feed) ?? []
         where !video.channelId.isEmpty && state.channelAvatars[video.channelId] == nil && !isFollowing(video.channelId)
-            && !missing.contains(video.channelId) {
+            && !avatarsLookedUp.contains(video.channelId) && !missing.contains(video.channelId) {
             missing.append(video.channelId)
         }
         missing = Array(missing.prefix(Self.avatarLookupsPerRead))
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else { return false }
+        avatarsLookedUp.formUnion(missing)
         let web = web
         let found = await withTaskGroup(of: (String, String?).self) { group in
             var found: [String: String] = [:]
@@ -526,17 +637,19 @@ public final class StandaloneEngine {
             for await (id, url) in group { found[id] = url }
             return found.compactMapValues { $0 }
         }
-        addAvatars(found, for: feeds)
+        addAvatars(found)
+        return !found.isEmpty
     }
 
     /// Channel pictures into the cache (at most 1000: past that, only the feeds' channels stay).
-    private func addAvatars(_ found: [String: String], for feeds: StoredFeeds) {
-        guard !found.isEmpty else { return }
-        if state.channelAvatars.count + found.count > Self.avatarCacheLimit {
-            let current = Set((feeds.recommended + feeds.subscriptions).map(\.channelId))
+    private func addAvatars(_ found: [String: String]) {
+        let new = found.filter { !Self.isSamePicture(state.channelAvatars[$0.key], $0.value) }
+        guard !new.isEmpty else { return }
+        if state.channelAvatars.count + new.count > Self.avatarCacheLimit {
+            let current = Set((state.accountFeeds.map { $0.recommended + $0.subscriptions } ?? []).map(\.channelId))
             state.channelAvatars = state.channelAvatars.filter { current.contains($0.key) }
         }
-        state.channelAvatars.merge(found) { _, new in new }
+        state.channelAvatars.merge(new) { _, new in new }
     }
 
     // Members-only access
@@ -603,6 +716,8 @@ public final class StandaloneEngine {
             throw StandaloneError.other("Couldn't keep the sign-in on this phone. Try again.")
         }
         authGeneration += 1
+        cancelFeedReads()
+        ytDlpFallbackAt = [:]
         state.account = StandaloneAccount(state: .signedIn, since: now(), source: source)
         prefs.expiredBannerClosed = false
         prefs.signInPromptPending = false
@@ -615,6 +730,7 @@ public final class StandaloneEngine {
     /// Signs out: the vault item goes, and so does everything read with it.
     public func signOut() {
         authGeneration += 1
+        cancelFeedReads()
         clearAccount()
         store.save(state)
         publish()
@@ -681,7 +797,7 @@ public final class StandaloneEngine {
 
     public func closeExpiredBanner() { prefs.expiredBannerClosed = true }
 
-    /// After switching from the Mac: one card on Home suggests signing in here.
+    /// After the Mac's channels were copied here: one card on Home suggests signing in.
     public var showsSignInPrompt: Bool { prefs.signInPromptPending && state.account.state == .signedOut }
 
     public func closeSignInPrompt() { prefs.signInPromptPending = false }
@@ -846,7 +962,7 @@ public final class StandaloneEngine {
         }
     }
 
-    /// Unfollows (the Mac's `removeChannel`): its videos, check state and members state go, and it
+    /// Unfollows: its videos, check state and members state go, and it
     /// leaves every group (it would be followed again otherwise). Downloads stay.
     public func unfollow(_ channelId: String) {
         guard isFollowing(channelId) else { return }
@@ -867,7 +983,7 @@ public final class StandaloneEngine {
         publish()
     }
 
-    /// Moves a channel just before `target` (nil: to the end), as on the Mac.
+    /// Moves a channel just before `target` (nil: to the end).
     public func moveChannel(_ channelId: String, before target: String?) {
         guard channelId != target, let from = state.channels.firstIndex(where: { $0.id == channelId }) else { return }
         let channel = state.channels.remove(at: from)
@@ -893,10 +1009,10 @@ public final class StandaloneEngine {
         publish()
     }
 
-    // Groups (local, in the same shape as Firestore's shared/phone)
+    // Groups
 
-    /// Applies a group edit. Channels a group gains that aren't followed get followed (the Mac's
-    /// rule); returns those.
+    /// Applies a group edit. Channels a group gains that aren't followed
+    /// get followed; returns those.
     @discardableResult
     public func editGroups(_ change: ([ChannelGroup]) -> [ChannelGroup]) -> [GroupChannel] {
         state.groups = change(state.groups)
@@ -908,7 +1024,7 @@ public final class StandaloneEngine {
         return missing
     }
 
-    // Switching from the Mac
+    // Moving from the Mac (`Repository.handOverIfNeeded`), and the samples
 
     /// Keeps the Mac's channels (with their recent videos, so nothing is fetched again right
     /// away) and groups, after what's here already.
@@ -919,7 +1035,7 @@ public final class StandaloneEngine {
                 state.channels.append(FollowedChannel(id: channel.id, title: channel.title, handle: channel.handle,
                                                       avatarURL: channel.avatarURL, addedAt: now))
             }
-            let recent = channel.recent.map { RecentMerge.normalized($0.video, channel: FollowedChannel(id: channel.id, title: channel.title)) }
+            let recent = channel.recent.map { RecentMerge.normalized($0, channel: FollowedChannel(id: channel.id, title: channel.title)) }
             state.recentVideos[channel.id] = RecentMerge.merge(state.recentVideos[channel.id] ?? [], with: recent, now: now, cap: Self.recentPerChannel)
             var times = state.fetchedAt[channel.id] ?? FeedTimes()
             times.uploads = now
@@ -934,12 +1050,6 @@ public final class StandaloneEngine {
         }
         store.save(state)
         publish()
-    }
-
-    /// Saves and stops (switching to the Mac): standalone.json stays for later.
-    public func saveForLater() {
-        store.save(state)
-        stop()
     }
 
     private func publish() { onChange?() }

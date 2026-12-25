@@ -19,8 +19,13 @@ data class StoredFeeds(
     val recommended: List<Video> = emptyList(),
     val subscriptions: List<Video> = emptyList(),
     val channelAvatars: Map<String, String> = emptyMap(),
-    val loadedAt: Long = 0,
-)
+    /** When Home was last read, and Subscriptions (on its own, faster timer). */
+    val homeAt: Long = 0,
+    val subscriptionsAt: Long = 0,
+) {
+    /** When both were read: the older of the two. */
+    val loadedAt: Long get() = minOf(homeAt, subscriptionsAt)
+}
 
 /** The phone's YouTube sign-in, without its cookies (those stay in the vault). `source` is "web" or "file". */
 data class AccountInfo(
@@ -37,7 +42,7 @@ data class CheckRecord(
     val offline: Boolean = false,
 )
 
-/** Everything standalone mode keeps (`files/standalone.json`). Dates are epoch milliseconds. */
+/** Everything the engine keeps (`files/standalone.json`). Dates are epoch milliseconds. */
 data class StandaloneState(
     val channels: List<FollowedChannel> = emptyList(),
     val fetchedAt: Map<String, FetchedAt> = emptyMap(),
@@ -131,7 +136,7 @@ object StandaloneJson {
         root.put("noMembersPlaylist", longs(s.noMembersPlaylist))
         root.put("accountFeeds", s.accountFeeds?.let { f ->
             JSONObject().put("recommended", videos(f.recommended)).put("subscriptions", videos(f.subscriptions))
-                .put("channelAvatars", strings(f.channelAvatars)).put("loadedAt", f.loadedAt)
+                .put("channelAvatars", strings(f.channelAvatars)).put("loadedAt", f.homeAt).put("subscriptionsAt", f.subscriptionsAt)
         } ?: JSONObject.NULL)
         root.put("channelAvatars", strings(s.channelAvatars))
         root.put("account", JSONObject().put("state", s.account.state.key).put("since", s.account.since)
@@ -178,7 +183,9 @@ object StandaloneJson {
             noMembersPlaylist = longMap(obj("noMembersPlaylist")),
             accountFeeds = obj("accountFeeds")?.let { f ->
                 StoredFeeds(videoList(f.optJSONArray("recommended")), videoList(f.optJSONArray("subscriptions")),
-                            stringMap(f.optJSONObject("channelAvatars")), f.optLong("loadedAt"))
+                            stringMap(f.optJSONObject("channelAvatars")), f.optLong("loadedAt"),
+                            // Before 0.9.16 both were read together.
+                            f.optLong("subscriptionsAt", f.optLong("loadedAt")))
             },
             channelAvatars = stringMap(obj("channelAvatars")),
             account = obj("account")?.let { a ->

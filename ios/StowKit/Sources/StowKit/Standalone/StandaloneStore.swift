@@ -84,19 +84,32 @@ public struct FeedTimes: Codable, Hashable, Sendable {
     }
 }
 
-/// YouTube's Home and Subscriptions as last read with the phone's sign-in.
+/// YouTube's Home and Subscriptions as last read with the phone's sign-in, each on its own schedule.
 public struct StoredFeeds: Codable, Hashable, Sendable {
     public var recommended: [StoredVideo]
     public var subscriptions: [StoredVideo]
     public var channelAvatars: [String: String]
-    public var loadedAt: Date?
+    public var homeLoadedAt: Date?
+    public var subscriptionsLoadedAt: Date?
 
     public init(recommended: [StoredVideo] = [], subscriptions: [StoredVideo] = [], channelAvatars: [String: String] = [:],
-                loadedAt: Date? = nil) {
+                homeLoadedAt: Date? = nil, subscriptionsLoadedAt: Date? = nil) {
         self.recommended = recommended
         self.subscriptions = subscriptions
         self.channelAvatars = channelAvatars
-        self.loadedAt = loadedAt
+        self.homeLoadedAt = homeLoadedAt
+        self.subscriptionsLoadedAt = subscriptionsLoadedAt
+    }
+
+    public func videos(_ feed: AccountFeed) -> [StoredVideo] { feed == .home ? recommended : subscriptions }
+
+    public func loadedAt(_ feed: AccountFeed) -> Date? { feed == .home ? homeLoadedAt : subscriptionsLoadedAt }
+
+    mutating func set(_ feed: AccountFeed, _ videos: [StoredVideo], loadedAt: Date) {
+        switch feed {
+        case .home: (recommended, homeLoadedAt) = (videos, loadedAt)
+        case .subscriptions: (subscriptions, subscriptionsLoadedAt) = (videos, loadedAt)
+        }
     }
 }
 
@@ -145,7 +158,7 @@ public struct CheckRecord: Codable, Hashable, Sendable {
     }
 }
 
-/// Everything standalone mode keeps: standalone.json, one schema on both phones.
+/// Everything the phone knows about channels and the account: standalone.json.
 public struct StandaloneState: Codable, Equatable, Sendable {
     public var version = 1
     /// In the user's order.

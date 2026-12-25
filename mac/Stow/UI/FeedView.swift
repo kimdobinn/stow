@@ -10,6 +10,8 @@ struct FeedView: View {
 
     private let columns = [GridItem(.adaptive(minimum: 280, maximum: 420), spacing: 20, alignment: .top)]
 
+    private var feed: AccountFeedKind { kind == .home ? .home : .subscriptions }
+    private var isLoading: Bool { model.loadingFeeds.contains(feed) }
     private var videos: [Video] { kind == .home ? model.homeVideos : model.subscriptionVideos }
 
     var body: some View {
@@ -17,19 +19,20 @@ struct FeedView: View {
             .toolbar {
                 ToolbarItem {
                     Button("Refresh", systemImage: "arrow.trianglehead.2.clockwise") {
-                        Task { await model.loadAccountFeeds(force: true) }
+                        Task { await model.refreshAccountFeed(feed) }
                     }
                     .help("Read YouTube's \(kind == .home ? "Home" : "Subscriptions") again")
-                    .disabled(model.isLoadingAccountFeeds || model.signInState != .signedIn)
+                    .disabled(isLoading || model.signInState != .signedIn)
                 }
             }
-            .task { await model.loadAccountFeeds() }
+            // Also once the sign-in is known, just after launch.
+            .task(id: model.signInState) { await model.readAccountFeedIfDue(feed) }
     }
 
     @ViewBuilder
     private var content: some View {
         if videos.isEmpty {
-            if model.isLoadingAccountFeeds {
+            if isLoading {
                 ProgressView("Reading YouTube…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.signInState != .signedIn && (kind == .home || model.channels.isEmpty) {
                 ContentUnavailableView("Sign In to See \(kind == .home ? "Home" : "Subscriptions")", systemImage: "person.crop.circle",

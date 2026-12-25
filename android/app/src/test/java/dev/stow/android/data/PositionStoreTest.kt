@@ -37,7 +37,7 @@ class PositionStoreTest {
     }
 
     @Test fun aStreamedVideoResumesAndShowsHowFarYouGot() {
-        val item = VideoItem(video, null, null, false, saved = SavedPosition(150_000, 600_000))
+        val item = VideoItem(video, null, false, saved = SavedPosition(150_000, 600_000))
         assertEquals(150_000L, item.resumeMs)
         assertEquals(0.25f, item.progress, 0.001f)
         // A download's own place wins.

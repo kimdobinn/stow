@@ -1,7 +1,7 @@
 import StowKit
 import SwiftUI
 
-/// Look, watching, downloads, the downloader and the Mac, as rows in iOS Settings' style.
+/// Look, watching, downloads, the downloader, the YouTube account and the channels, as rows in iOS Settings' style.
 struct SettingsScreen: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
@@ -9,9 +9,6 @@ struct SettingsScreen: View {
     @Environment(\.stowColors) private var colors
     @State private var storage: Int64?
     @State private var ytDlpVersion: String?
-    @State private var confirmUnpair = false
-    @State private var confirmUseWithMac = false
-    @State private var choosingStandalone = false
     @State private var confirmDeleteWatched = false
     @State private var confirmDeleteAll = false
 
@@ -25,6 +22,12 @@ struct SettingsScreen: View {
                     prefs.theme = theme
                 }
                 .listRowInsets(EdgeInsets(top: 12, leading: 8, bottom: 12, trailing: 8))
+                NavigationLink(value: Route.videoSize) {
+                    SettingValueLabel(SettingLabel("Video size", "In Home, Subscriptions and search",
+                                                   icon: "rectangle.grid.2x2.fill", color: .pink)) {
+                        Text(prefs.videoSize.label)
+                    }
+                }
             }
             .listRowBackground(colors.raised)
 
@@ -75,14 +78,6 @@ struct SettingsScreen: View {
                     }
                 }
                 .id("downloads")
-                let autoCount = repository.autoDownloadingChannels.count
-                NavigationLink(value: Route.autoDownloads) {
-                    SettingValueLabel(SettingLabel("Download new videos automatically", "From the channels you pick",
-                                                   icon: "arrow.down.circle.fill", color: .teal)) {
-                        Text(autoCount == 0 ? "Off" : "\(autoCount)")
-                    }
-                }
-                .accessibilityValue(autoCount == 0 ? "Off" : Format.count(autoCount, "channel"))
                 SettingValueLabel(SettingLabel("Storage used", "Downloads on this phone", icon: "internaldrive.fill", color: .gray)) {
                     Text(storage.map(Format.bytes) ?? "…")
                 }
@@ -119,9 +114,7 @@ struct SettingsScreen: View {
             } header: {
                 Text("Downloads")
             } footer: {
-                Text((repository.mode == .standalone ? "Videos download when you tap the download button"
-                      : "Videos download when you tap the download button, here or with Send to Phone on the Mac,")
-                     + " and by themselves from the channels picked under Download new videos automatically."
+                Text("Videos download when you tap the download button."
                      + (prefs.deleteWatchedAfter == .never ? ""
                         : " Watched downloads go \(prefs.deleteWatchedAfter.label) after you last watched them, checked when Stow opens and in the background."))
             }
@@ -139,15 +132,10 @@ struct SettingsScreen: View {
             }
             .listRowBackground(colors.raised)
 
-            if repository.mode == .standalone {
-                AccountSection()
-                    .listRowBackground(colors.raised)
-                    .id("account")
-                StandaloneChannelsSection()
-                    .listRowBackground(colors.raised)
-            }
-
-            macSection
+            AccountSection()
+                .listRowBackground(colors.raised)
+                .id("account")
+            ChannelsSection()
                 .listRowBackground(colors.raised)
 
             Section {
@@ -169,27 +157,6 @@ struct SettingsScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: repository.downloadIds().count) { storage = await repository.storageUsed() }
         .task { ytDlpVersion = (try? await YtDlp.shared.version())?.ytDlp ?? "unknown" }
-        .alert("Unpair this phone?", isPresented: $confirmUnpair) {
-            Button("Cancel", role: .cancel) {}
-            Button("Unpair", role: .destructive) {
-                shell.closePlayer()
-                repository.unpair()
-            }
-        } message: {
-            Text("It stops getting videos until you scan a new code. Downloads stay. Also unpair it on the Mac (Stow › Phone).")
-        }
-        .alert("Pair with your Mac instead?", isPresented: $confirmUseWithMac) {
-            Button("Cancel", role: .cancel) {}
-            Button("Use with my Mac") {
-                shell.closePlayer()
-                repository.switchToMac()
-            }
-        } message: {
-            Text("The Mac's channels replace this phone's while paired. Your channels and groups here are kept for later. You'll be signed out of YouTube on this phone (the Mac's sign-in is used). Downloads, playlists and watched videos stay.")
-        }
-        .sheet(isPresented: $choosingStandalone) {
-            UseOnItsOwnSheet().sheetTheme(repository)
-        }
         .alert("Delete watched downloads?", isPresented: $confirmDeleteWatched) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { delete(watchedDownloads) }
@@ -208,33 +175,6 @@ struct SettingsScreen: View {
         } message: {
             let count = repository.downloadIds().count
             Text("Deletes \(Format.count(count, "video")) (\(storage.map(Format.bytes) ?? "…")) from this phone and stops downloads under way. Videos stay in your lists; they aren't downloaded again unless you ask.")
-        }
-    }
-
-    @ViewBuilder private var macSection: some View {
-        Section {
-            if repository.isDemo {
-                SettingLabel("Sample videos", "Demo mode: no Mac, nothing is sent anywhere", icon: "desktopcomputer", color: .indigo)
-            } else if repository.mode == .standalone {
-                Button { confirmUseWithMac = true } label: {
-                    SettingLabel("Use with my Mac", "Pair with Stow on a Mac instead", icon: "desktopcomputer", color: .indigo)
-                }
-            } else {
-                SettingLabel("Paired with your Mac", syncText, icon: "desktopcomputer", color: .indigo)
-                Button { choosingStandalone = true } label: {
-                    SettingLabel("Use on its own", "This phone follows channels itself, without the Mac", icon: "iphone", color: .teal)
-                }
-                Button { confirmUnpair = true } label: {
-                    SettingLabel("Unpair this phone", "Firebase project \(repository.prefs.pairedProject ?? "–")",
-                                 icon: "iphone.slash", color: .red, destructive: true)
-                }
-            }
-        } header: {
-            Text("Mac")
-        } footer: {
-            if repository.mode != .standalone {
-                Text("New videos come from the Mac each time you open Stow, every minute while it's open, and now and then in the background.")
-            }
         }
     }
 
@@ -280,14 +220,6 @@ struct SettingsScreen: View {
         text.prefix(1).lowercased() + text.dropFirst()
     }
 
-    /// "Checked 2 minutes ago", or why it couldn't.
-    private var syncText: String {
-        if let error = repository.syncError { return error }
-        guard let last = repository.lastSync else { return "Not checked yet" }
-        let ago = Format.ago(last)
-        return "Checked " + ago.prefix(1).lowercased() + ago.dropFirst()
-    }
-
     private var watchedDownloads: [VideoItem] {
         repository.downloadItems.filter { $0.watched && $0.state == .downloaded }
     }
@@ -303,49 +235,6 @@ struct SettingsScreen: View {
         items.forEach { repository.deleteDownload($0.id) }
         Task { storage = await repository.storageUsed() }
         shell.notify(items.count == 1 ? "Deleted 1 video" : "Deleted \(items.count) videos")
-    }
-}
-
-/// Mac → standalone: what happens, and whether to keep the Mac's channels and groups (on by default).
-private struct UseOnItsOwnSheet: View {
-    @Environment(Repository.self) private var repository
-    @Environment(Shell.self) private var shell
-    @Environment(\.stowColors) private var colors
-    @Environment(\.dismiss) private var dismiss
-    @State private var keep = true
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Use Stow without your Mac? This phone stops getting videos from the Mac and checks your channels itself. Also remove it on the Mac (Stow › Phone).")
-                    .foregroundStyle(colors.text)
-                Toggle(isOn: $keep) {
-                    Text("Keep the Mac's \(Format.count(repository.channels.count, "channel")) and groups on this phone")
-                        .foregroundStyle(colors.text)
-                }
-                .tint(.green)
-                Spacer()
-                Button {
-                    dismiss()
-                    shell.closePlayer()
-                    repository.switchToStandalone(keepChannels: keep)
-                    shell.select(.home)
-                } label: {
-                    Text("Use on its own").font(.headline).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .buttonBorderShape(.capsule)
-            }
-            .padding(24)
-            .background(colors.background)
-            .navigationTitle("Use on its own")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-        }
-        .presentationDetents([.medium])
     }
 }
 

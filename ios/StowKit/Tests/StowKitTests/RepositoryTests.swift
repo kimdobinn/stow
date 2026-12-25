@@ -14,36 +14,38 @@ import Testing
         let feeds = YouTubeFeeds(recommended: [video("rec00000001", seconds: 300), video("both0000001", seconds: 600)],
                                  subscriptions: [video("sub00000001", seconds: 400), video("rec00000001", seconds: 300)])
         let channels = [Channel(id: "UCa", title: "A", handle: nil, avatarURL: nil, order: 0, recent: [
-            RecentVideo(video: video("both0000001", days: 1), watched: true),
-            RecentVideo(video: video("chan0000001", days: 2), watched: false),
+            video("both0000001", days: 1), video("chan0000001", days: 2),
         ])]
-        let sent = [SentVideo(video: video("both0000001", days: 1), sentAt: Date(timeIntervalSince1970: 1_800_000_000), sentBy: "mac", watched: false),
-                    SentVideo(video: video("sentonly001", days: 3), sentAt: nil, sentBy: "phone", watched: true)]
         let local = ["chan0000001": LocalVideo(id: "chan0000001", state: .downloaded, fileName: "chan0000001.mp4")]
-        let merged = Repository.mergeItems(sent: sent, channels: channels, local: local, watchedHere: ["sub00000001"],
+        let merged = Repository.mergeItems(channels: channels, local: local, watchedHere: ["sub00000001", "both0000001"],
                                            feeds: feeds, searched: [video("found000001"), video("rec00000001")])
-        #expect(merged.order == ["rec00000001", "both0000001", "sub00000001", "found000001", "chan0000001", "sentonly001"])
+        #expect(merged.order == ["rec00000001", "both0000001", "sub00000001", "found000001", "chan0000001"])
         let items = merged.items
         #expect(items["rec00000001"]?.onlyInYouTubeFeeds == true)
         #expect(items["rec00000001"]?.fromSearch == false)
         #expect(items["found000001"]?.fromSearch == true && items["found000001"]?.onlyInYouTubeFeeds == true)
         #expect(items["sub00000001"]?.watched == true)
-        // The Mac's channel and then its sent video take over the feed's copy, keeping its length.
+        // The channel's copy takes over the feed's, keeping its length.
         let both = items["both0000001"]
         #expect(both?.onlyInYouTubeFeeds == false)
-        #expect(both?.sent?.sentBy == "mac")
         #expect(both?.video.durationSeconds == 600)
-        #expect(both?.watchedOnMac == true)
-        // Sent says it isn't watched: that wins.
-        #expect(both?.watched == false)
+        #expect(both?.watched == true)
         #expect(items["chan0000001"]?.isPlayable == true)
-        #expect(items["sentonly001"]?.watched == true)
+    }
+
+    @Test func aDownloadThatDoesntKnowItsVideoIsStillListed() {
+        let local = ["old00000001": LocalVideo(id: "old00000001", state: .downloaded, fileName: "old00000001.mp4"),
+                     "gone0000001": LocalVideo(id: "gone0000001", state: .deleted)]
+        let merged = Repository.mergeItems(channels: [], local: local, watchedHere: [], feeds: YouTubeFeeds(), searched: [])
+        #expect(merged.order == ["old00000001"])
+        #expect(merged.items["old00000001"]?.video.title == "Downloaded video")
+        #expect(merged.items["old00000001"]?.isPlayable == true)
     }
 
     @Test func shortsGoUnlessDownloaded() {
         let feeds = YouTubeFeeds(recommended: [video("short000001", seconds: 30), video("short000002", seconds: 45)])
         let local = ["short000002": LocalVideo(id: "short000002", state: .downloaded, fileName: "short000002.mp4")]
-        let merged = Repository.mergeItems(sent: [], channels: [], local: local, watchedHere: [], feeds: feeds, searched: [])
+        let merged = Repository.mergeItems(channels: [], local: local, watchedHere: [], feeds: feeds, searched: [])
         #expect(merged.order == ["short000002"])
         #expect(Set(merged.items.keys) == ["short000002"])
     }
@@ -53,7 +55,7 @@ import Testing
         let local = ["downld00001": LocalVideo(id: "downld00001", state: .downloaded, fileName: "d.mp4", durationMs: 600_000, positionMs: 300_000)]
         let saved = ["stream00001": SavedPosition(positionMs: 150_000, durationMs: 600_000),
                      "downld00001": SavedPosition(positionMs: 10_000, durationMs: 600_000)]
-        let items = Repository.mergeItems(sent: [], channels: [], local: local, watchedHere: [], feeds: feeds, searched: [], saved: saved).items
+        let items = Repository.mergeItems(channels: [], local: local, watchedHere: [], feeds: feeds, searched: [], saved: saved).items
         #expect(items["stream00001"]?.resumeSeconds == 150)
         #expect(items["stream00001"]?.progress == 0.25)
         // A download's own place wins.
@@ -65,15 +67,13 @@ import Testing
 @MainActor
 @Suite struct RepositoryDemoTests {
     private func makeDemo(youtube: FakeYouTube = FakeYouTube(), network: FixedNetwork = FixedNetwork(.wifi)) -> (Repository, FakeYouTube) {
-        let repository = Repository(config: nil, youtube: youtube, demo: true, defaults: freshDefaults(), directory: temporaryDirectory(),
-                                    tokenStore: InMemoryTokenStore(), network: network)
+        let repository = Repository(youtube: youtube, demo: true, defaults: freshDefaults(), directory: temporaryDirectory(),
+                                    network: network)
         return (repository, youtube)
     }
 
-    @Test func showsTheSamplesAndDownloadsWhatWasSent() async throws {
+    @Test func showsTheSamplesAndDownloadsOne() async throws {
         let (repository, youtube) = makeDemo()
-        #expect(repository.isPaired)
-        #expect(repository.remote == nil)
         repository.start()
         #expect(repository.channels.map(\.title) == ["jawed", "Rick Astley"])
         #expect(repository.recommended.map(\.id) == ["9bZkp7q19f0", "kJQP7kiw5Fk", "JGwWNGJdvx8"])
@@ -88,7 +88,7 @@ import Testing
         #expect(repository.subscribedChannels.map(\.id).contains("UCdKDCoP9NM48pyhcKeVB7cQ"))
         #expect(repository.knownChannels.first?.id == "UC4QobU6STFB0P71PMvOGN5A")
 
-        // The sent video downloads right away.
+        // One downloads right away.
         #expect(await eventually { repository.item("jNQXAC9IVRw")?.isPlayable == true })
         #expect(youtube.downloadCalls == ["jNQXAC9IVRw"])
         let file = try #require(repository.fileURL(for: "jNQXAC9IVRw"))
@@ -103,16 +103,12 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
-    @Test func downloadingAFeedVideoSendsIt() async {
+    @Test func downloadingAFeedVideo() async {
         let (repository, youtube) = makeDemo()
         repository.start()
         _ = await eventually { repository.downloads.activeId == nil && repository.downloads.queuedIds.isEmpty }
         let item = try! #require(repository.item("9bZkp7q19f0"))
-        #expect(item.sent == nil)
         repository.download(item)
-        #expect(repository.item("9bZkp7q19f0")?.sent?.sentBy == "phone")
-        #expect(repository.item("9bZkp7q19f0")?.onlyInYouTubeFeeds == false)
-        #expect(repository.feed.contains { $0.id == "9bZkp7q19f0" })
         #expect(await eventually { repository.item("9bZkp7q19f0")?.isPlayable == true })
         #expect(youtube.downloadCalls.contains("9bZkp7q19f0"))
         // Already downloaded: nothing more to do.
@@ -120,14 +116,12 @@ import Testing
         #expect(youtube.downloadCalls.filter { $0 == "9bZkp7q19f0" }.count == 1)
     }
 
-    @Test func watchedHereOrOnTheMac() {
+    @Test func watchedIsKeptOnThePhone() {
         let (repository, _) = makeDemo()
         repository.start()
-        // Never sent: remembered on the phone.
         repository.setWatched("kJQP7kiw5Fk", true)
         #expect(repository.item("kJQP7kiw5Fk")?.watched == true)
         #expect(repository.prefs.watchedHere.contains("kJQP7kiw5Fk"))
-        // Sent: changes the sent video (in demo mode, locally).
         repository.setWatched("jNQXAC9IVRw", true)
         #expect(repository.item("jNQXAC9IVRw")?.watched == true)
         #expect(repository.item("jNQXAC9IVRw")?.progress == 1)
@@ -198,14 +192,14 @@ import Testing
     @Test func pullToRefreshAnswersInDemoMode() async {
         let (repository, _) = makeDemo()
         repository.start()
-        #expect(await repository.refreshFromMac() == .done)
+        #expect(await repository.pullToRefresh() == .done)
     }
 
     @Test func commentsAreSavedForOffline() async throws {
         let youtube = FakeYouTube()
         youtube.commentsJSON = #"{"formats":[1],"comment_count":2,"comments":[{"id":"a","parent":"root","text":"Hi","author":"@a"}]}"#
         let (repository, _) = makeDemo(youtube: youtube)
-        let video = DemoData.sent()[0].video
+        let video = DemoData.downloaded()
         #expect(try await repository.comments(video).threads.map(\.text) == ["Hi"])
         youtube.commentsJSON = #"{"comments":[]}"#
         // The saved copy, unless asked for fresh ones.
@@ -217,8 +211,8 @@ import Testing
 @MainActor
 @Suite struct DownloadManagerTests {
     private func makeDemo(_ youtube: FakeYouTube, network: FixedNetwork) -> Repository {
-        let repository = Repository(config: nil, youtube: youtube, demo: true, defaults: freshDefaults(), directory: temporaryDirectory(),
-                                    tokenStore: InMemoryTokenStore(), network: network)
+        let repository = Repository(youtube: youtube, demo: true, defaults: freshDefaults(), directory: temporaryDirectory(),
+                                    network: network)
         repository.downloads.retryDelay = { _ in 0 }
         return repository
     }
@@ -351,153 +345,14 @@ import Testing
         let directory = temporaryDirectory()
         let defaults = freshDefaults()
         let youtube = FakeYouTube()
-        let first = Repository(config: nil, youtube: youtube, demo: true, defaults: defaults, directory: directory,
-                               tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        let first = Repository(youtube: youtube, demo: true, defaults: defaults, directory: directory,
+                               network: FixedNetwork(.offline))
         first.start()
         #expect(first.downloads.queuedIds == ["jNQXAC9IVRw"])
-        let again = Repository(config: nil, youtube: youtube, demo: true, defaults: defaults, directory: directory,
-                               tokenStore: InMemoryTokenStore(), network: FixedNetwork(.wifi))
+        let again = Repository(youtube: youtube, demo: true, defaults: defaults, directory: directory,
+                               network: FixedNetwork(.wifi))
         #expect(again.downloads.queuedIds == ["jNQXAC9IVRw"])
         again.start()
         #expect(await eventually { again.item("jNQXAC9IVRw")?.isPlayable == true })
-    }
-}
-
-/// The repository against a stubbed Firebase: polling, merging and being unpaired.
-@MainActor
-@Suite struct RepositoryLiveTests {
-    private let key = Data((0..<32).map { UInt8($0 * 3) })
-
-    private func paired(_ server: StubServer, tokens: InMemoryTokenStore = InMemoryTokenStore(validTokens())) -> Repository {
-        let defaults = freshDefaults()
-        defaults.set("stow-test", forKey: "pairedProject")
-        defaults.set(key.base64URLEncodedString, forKey: "pairingKey")
-        return Repository(config: testConfig, youtube: FakeYouTube(), defaults: defaults, directory: temporaryDirectory(),
-                          tokenStore: tokens, network: FixedNetwork(.offline), session: server.session)
-    }
-
-    @Test func pollsEverythingAndMerges() async throws {
-        let feeds = #"{"recommended":[{"id":"9bZkp7q19f0","channelId":"UCpsy","channelTitle":"officialpsy","title":"Gangnam Style","duration":252}],"subscriptions":[]}"#
-        let sealed = try SealHelper.seal(Data(feeds.utf8), key: key).base64EncodedString()
-        let server = StubServer { request in
-            switch request.path {
-            case "\(documentsPrefix)/videos": return (200, try! fixture("videos-list.json"))
-            case "\(documentsPrefix)/channels": return (200, try! fixture("channels-list.json"))
-            case "\(documentsPrefix)/shared/phone": return (200, try! fixture("shared-phone.json"))
-            case "\(documentsPrefix)/secrets/feeds":
-                return (200, #"{"name":"projects/stow-test/databases/(default)/documents/secrets/feeds","fields":{"sealed":{"stringValue":"\#(sealed)"}}}"#)
-            case "\(documentsPrefix):commit": return (200, #"{"writeResults":[{}]}"#)
-            case "\(documentsPrefix):runQuery":
-                // Later polls ask only for what changed since the newest updatedAt seen.
-                let query = request.json["structuredQuery"] as? [String: Any]
-                let from = (query?["from"] as? [[String: Any]])?.first?["collectionId"] as? String
-                let filter = (query?["where"] as? [String: Any])?["fieldFilter"] as? [String: Any]
-                let after = (filter?["value"] as? [String: Any])?["timestampValue"] as? String
-                #expect(filter?["op"] as? String == "GREATER_THAN")
-                if from == "videos" {
-                    #expect(after == "2026-11-21T07:00:00Z")
-                    return (200, """
-                        [{"document":{"name":"projects/stow-test/databases/(default)/documents/videos/AodSJJ-ZvuI","fields":{
-                          "title":{"stringValue":"Sent just now"},"channelId":{"stringValue":"UCOx"},"sentAt":{"timestampValue":"2026-11-27T09:00:00Z"},
-                          "updatedAt":{"timestampValue":"2026-11-27T09:00:00.5Z"}}},"readTime":"2026-11-27T09:00:01Z"}]
-                        """)
-                }
-                #expect(from == "channels")
-                #expect(after == "2026-11-20T07:00:00Z")
-                return (200, #"[{"readTime":"2026-11-27T09:00:01Z"}]"#)
-            default: return (404, #"{"error":{"code":404,"status":"NOT_FOUND"}}"#)
-            }
-        }
-        let repository = paired(server)
-        #expect(repository.isPaired)
-        #expect(await repository.refresh())
-        #expect(repository.lastSync != nil && repository.syncError == nil)
-        #expect(repository.channels.map(\.title) == ["jawed", "Rick Astley"])
-        #expect(repository.groups.map(\.name) == ["Music", "Group"])
-        #expect(repository.recommended.map(\.id) == ["9bZkp7q19f0"])
-        let rick = try #require(repository.item("dQw4w9WgXcQ"))
-        #expect(rick.sent?.sentBy == "morning")
-        #expect(rick.watched)
-        // Sent videos queue for download (offline here, so they wait).
-        #expect(repository.item("lYBUbBu4W08")?.state == .queued)
-        #expect(Set(repository.downloads.queuedIds) == ["dQw4w9WgXcQ", "lYBUbBu4W08"])
-
-        // Marked unwatched on the phone: shows at once, and the next poll (still the old value) doesn't undo it.
-        repository.setWatched("dQw4w9WgXcQ", false)
-        #expect(repository.item("dQw4w9WgXcQ")?.watched == false)
-        #expect(await eventually { server.requests.contains { $0.path.hasSuffix(":commit") } })
-        #expect(await repository.refresh())
-        #expect(repository.item("dQw4w9WgXcQ")?.watched == false)
-        // The incremental poll added the new video and kept the others.
-        #expect(repository.item("AodSJJ-ZvuI")?.sent != nil)
-        #expect(repository.item("lYBUbBu4W08")?.sent != nil)
-        #expect(repository.channels.count == 2)
-        #expect(server.requests.filter { $0.path == "\(documentsPrefix)/videos" }.count == 1)
-        let commit = try #require(server.requests.first { $0.path.hasSuffix(":commit") })
-        let update = (commit.json["writes"] as? [[String: Any]])?.first?["update"] as? [String: Any]
-        #expect((update?["name"] as? String)?.hasSuffix("/videos/dQw4w9WgXcQ") == true)
-        // Never the Android phone's download state.
-        #expect((update?["fields"] as? [String: Any])?["phone"] == nil)
-    }
-
-    @Test func refusedReadsUnpairOnlyWhenTheMacDroppedThePhone() async {
-        let server = StubServer { _ in (403, try! fixture("permission-denied.json")) }
-        let repository = paired(server)
-        #expect(await repository.refresh() == false)
-        #expect(repository.pairState == .unpaired(message: "The Mac unpaired this phone."))
-        #expect(repository.prefs.pairingKey == nil)
-
-        // Refused but still a member (a hiccup): stays paired.
-        let flaky = StubServer { request in
-            if request.path == "\(documentsPrefix)/members/phone-uid" {
-                return (200, #"{"name":"projects/stow-test/databases/(default)/documents/members/phone-uid","fields":{}}"#)
-            }
-            return (403, try! fixture("permission-denied.json"))
-        }
-        let stillPaired = paired(flaky)
-        #expect(await stillPaired.refresh() == false)
-        #expect(stillPaired.isPaired)
-    }
-
-    @Test func networkTroubleKeepsWhatWasThere() async {
-        let server = StubServer { _ in (503, #"{"error":{"code":503,"message":"Unavailable","status":"UNAVAILABLE"}}"#) }
-        let repository = paired(server)
-        #expect(await repository.refresh() == false)
-        #expect(repository.isPaired)
-        #expect(repository.syncError?.contains("503") == true)
-    }
-
-    @Test func pairingFromTheQRCode() async {
-        let server = StubServer { request in
-            switch request.path {
-            case "/v1/accounts:signUp": return (200, #"{"idToken":"id-token-1","refreshToken":"refresh-1","expiresIn":"3600","localId":"phone-uid"}"#)
-            case "\(documentsPrefix):commit": return (200, #"{"writeResults":[{}]}"#)
-            case "\(documentsPrefix)/members/phone-uid": return (200, #"{"name":"projects/stow-test/databases/(default)/documents/members/phone-uid","fields":{}}"#)
-            case "\(documentsPrefix)/videos", "\(documentsPrefix)/channels": return (200, "{}")
-            default: return (404, #"{"error":{"code":404,"status":"NOT_FOUND"}}"#)
-            }
-        }
-        let repository = Repository(config: testConfig, youtube: FakeYouTube(), defaults: freshDefaults(), directory: temporaryDirectory(),
-                                    tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline), session: server.session)
-        #expect(repository.pairState == .unpaired(message: nil))
-        await repository.pair("not a code")
-        #expect(repository.pairState == .unpaired(message: "That isn't a Stow pairing code. Open Stow › Phone › Pair a Phone on the Mac."))
-        let code = String(repeating: "c", count: 43)
-        await repository.pair("stow://pair?p=stow-test&c=\(code)&k=\(key.base64URLEncodedString)")
-        #expect(repository.pairState == .paired)
-        #expect(repository.prefs.pairingKey == key)
-        #expect(repository.prefs.pairedProject == "stow-test")
-        #expect(repository.lastSync != nil)
-
-        repository.unpair()
-        #expect(repository.pairState == .unpaired(message: nil))
-        #expect(repository.items.isEmpty)
-    }
-
-    @Test func withoutFirebaseSettingsPairingSaysSo() async {
-        let repository = Repository(config: nil, youtube: FakeYouTube(), defaults: freshDefaults(), directory: temporaryDirectory(),
-                                    tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
-        await repository.pair("stow://pair?p=x&c=\(String(repeating: "y", count: 32))&k=z")
-        #expect(repository.pairState == .unpaired(message: StowError.notConfigured.message))
     }
 }

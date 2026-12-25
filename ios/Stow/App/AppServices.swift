@@ -21,10 +21,9 @@ final class AppServices {
 
     private init() {
         #if DEBUG
-        Self.applyDebugMode()
+        Self.applyDebugReset()
         #endif
-        repository = Repository.live(youtube: YtDlpTool())
-        repository.deviceName = UIDevice.current.name
+        repository = Repository.live(youtube: YtDlpTool(direct: DirectStream()))
         repository.onYouTubeSignedOut = { Self.notifySignedOut() }
         shell = Shell(repository: repository)
         player = PlaybackController(repository: repository)
@@ -62,11 +61,11 @@ final class AppServices {
         repository.start()
         backgroundDownloads.requestQuietNotifications()
         #if DEBUG
-        applyDebugStandalone()
+        applyDebugChannels()
         #endif
     }
 
-    /// Standalone: YouTube stopped taking the phone's sign-in (once per time it happens).
+    /// YouTube stopped taking the phone's sign-in (once per time it happens).
     static func notifySignedOut() {
         let content = UNMutableNotificationContent()
         content.title = "YouTube signed you out of Stow"
@@ -75,7 +74,7 @@ final class AppServices {
         UNUserNotificationCenter.current().add(request)
     }
 
-    /// Polls while the app is on screen; asks iOS for a refresh (and time for downloads) when it leaves.
+    /// Looks for new videos while the app is on screen; asks iOS for a refresh (and time for downloads) when it leaves.
     func scenePhaseChanged(_ phase: ScenePhase) {
         repository.setActive(phase == .active)
         if phase == .active {
@@ -94,49 +93,20 @@ final class AppServices {
         repository.cleanUpWatchedDownloads(keeping: Set([player.currentId].compactMap { $0 }))
     }
 
-    /// stow://pair?… from the Camera app or a link. While Stow runs on its own, it asks first.
-    func open(_ url: URL) {
-        guard url.scheme?.lowercased() == "stow", url.host?.lowercased() == "pair" else { return }
-        if repository.mode == .standalone {
-            shell.pairingLink = url.absoluteString
-            return
-        }
-        Task { await repository.pair(url.absoluteString) }
-    }
-
     #if DEBUG
-    /// Debug builds' launch arguments for standalone mode, read before the Repository is built:
-    /// `-standalone` (or a file named "standalone" in Application Support) picks it unless paired,
-    /// `-choose-mode` clears the mode unless paired, `-standalone-reset` deletes standalone.json and
-    /// the Keychain cookies.
-    private static func applyDebugMode(arguments: [String] = ProcessInfo.processInfo.arguments) {
-        let log = Logger(subsystem: "dev.stow.ios", category: "app")
-        let prefs = Prefs()
-        let paired = prefs.pairedProject != nil
-        let directory = StowPaths.applicationSupport
-        if arguments.contains("-standalone-reset") {
-            StandaloneStore(directory: directory).delete()
-            try? KeychainCookieVault().save(nil)
-            log.info("-standalone-reset: standalone.json and the YouTube sign-in deleted")
-        }
-        if arguments.contains("-choose-mode"), !paired {
-            prefs.appMode = nil
-        }
-        if Demo.wantsStandalone(arguments: arguments, directory: directory) {
-            if Demo.isEnabled(arguments: arguments, directory: directory) {
-                log.warning("-standalone ignored: demo mode wins")
-            } else if paired {
-                log.warning("-standalone ignored: paired")
-            } else {
-                prefs.appMode = AppMode.standalone.stored
-            }
-        }
+    /// Debug builds: `-reset` deletes standalone.json (channels, groups, what was read) and the
+    /// Keychain's YouTube cookies before the Repository is built.
+    private static func applyDebugReset(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        guard arguments.contains("-reset") else { return }
+        StandaloneStore(directory: StowPaths.applicationSupport).delete()
+        try? KeychainCookieVault().save(nil)
+        Logger(subsystem: "dev.stow.ios", category: "app").info("-reset: standalone.json and the YouTube sign-in deleted")
     }
 
     /// After start: `-channels <ref>,<ref>` follows each (skipping followed ones) and checks;
     /// `-cookies <path>` imports a cookies.txt inside the app's container without verifying it.
-    private func applyDebugStandalone(arguments: [String] = ProcessInfo.processInfo.arguments) {
-        guard let standalone = repository.standalone else { return }
+    private func applyDebugChannels(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        let standalone = repository.standalone
         func value(_ flag: String) -> String? {
             guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
             return arguments[index + 1]

@@ -275,6 +275,28 @@ object Merge {
     }
 
     /**
+     * The followed channels' recent videos with the ones YouTube's Subscriptions page shows that
+     * their own feeds haven't yet (those are checked less often, and YouTube updates them late), and
+     * the ids added. The page's dates are approximate; the channel's feed corrects them later.
+     */
+    fun fromSubscriptions(s: StandaloneState, page: List<Video>, now: Long): Pair<Map<String, List<RecentEntry>>, List<String>> {
+        val byChannel = page.groupBy { it.channelId }
+        val recent = s.recentVideos.toMutableMap()
+        val added = ArrayList<String>()
+        for (channel in s.channels) {
+            // A channel whose own feeds were never read yet is about to be: they say what's recent.
+            val stored = recent[channel.id] ?: continue
+            val ids = stored.mapTo(HashSet()) { it.video.id }
+            val fresh = byChannel[channel.id].orEmpty().filter { it.id !in ids }
+            if (fresh.isEmpty()) continue
+            val merged = recent(stored, fresh, channel, now, fresh.mapTo(HashSet()) { it.id })
+            recent[channel.id] = merged
+            merged.mapNotNullTo(added) { entry -> entry.video.id.takeIf { it !in ids } }
+        }
+        return (if (added.isEmpty()) s.recentVideos else recent) to added
+    }
+
+    /**
      * A listing's approximate dates (yt-dlp rounds "3 weeks ago" to a day, so many videos share
      * one) made to follow the listing's own order, newest first: a video dated no earlier than the
      * one listed before it is put a minute before that one. Undated videos stay undated.

@@ -52,15 +52,12 @@ final class AppModel {
         didSet {
             if state.watchedIds != oldValue.watchedIds {
                 watchedSet = Set(state.watchedIds)
-                phone.localChange()
             }
         }
     }
 
     /// The morning alarm (Core/Alarm). The UI uses it through AppModel+Alarm.swift.
     @ObservationIgnored let alarm: AlarmController
-    /// Sync with the paired phones (Core/PhoneSync). The UI uses it directly.
-    @ObservationIgnored let phone: PhoneSync
     /// Where you left off in videos watched in Stow.
     let positions: PlaybackPositions
 
@@ -71,6 +68,7 @@ final class AppModel {
     @ObservationIgnored private let cookiesFile: URL
     @ObservationIgnored private var scheduler: CheckScheduler?
     @ObservationIgnored private var watchScheduler: CheckScheduler?
+    @ObservationIgnored private var feedSchedulers: [CheckScheduler] = []
     /// A sync requested while one was running; it runs right after.
     @ObservationIgnored private var syncsAgain = false
     @ObservationIgnored private var scheduledMinutes: Int?
@@ -80,17 +78,21 @@ final class AppModel {
     @ObservationIgnored private var authGeneration = 0
     /// settings.json's modification date when last read or written, to pick up hand edits.
     @ObservationIgnored private var settingsStamp: Date?
-    /// Members-only videos seen in YouTube's feeds for the phone, to check access like the others.
-    @ObservationIgnored private var feedMembersVideos: [(id: String, label: String)] = []
-    /// Group channels already added (or tried) this launch.
-    @ObservationIgnored private var groupChannelsTried: Set<String> = []
     /// The running pass that checks members-only videos' access (tests await it).
     @ObservationIgnored private(set) var memberAccessChecks: Task<Void, Never>?
-    /// YouTube's Home and Subscriptions feeds, once read (see `loadAccountFeeds`).
-    private(set) var accountFeeds: AccountFeeds?
-    private(set) var accountFeedsLoadedAt: Date?
-    private(set) var isLoadingAccountFeeds = false
-    @ObservationIgnored private var accountFeedsTask: Task<AccountFeeds?, Never>?
+    /// What to check once the running pass is done.
+    @ObservationIgnored private var nextAccessPass: AccessPass?
+    @ObservationIgnored private var lastFullAccessPass: Date?
+    /// YouTube's Home and Subscriptions for the signed-in account, once read (see `readAccountFeed`).
+    private(set) var accountFeeds: [AccountFeedKind: [FeedVideo]] = [:]
+    /// Feeds being read because someone asked, or for the first time.
+    private(set) var loadingFeeds: Set<AccountFeedKind> = []
+    @ObservationIgnored private var feedReads: [AccountFeedKind: Task<Void, Never>] = [:]
+    @ObservationIgnored private var feedSchedules: [AccountFeedKind: AccountFeedSchedule] = [:]
+    /// The trouble last logged for a feed, so it's logged once and not every minute.
+    @ObservationIgnored private var feedTrouble: [AccountFeedKind: FeedTrouble] = [:]
+    /// The clock of the feeds' schedules; tests move it.
+    @ObservationIgnored var feedNow: () -> Date = { .now }
     /// New members-only videos not announced yet: they wait for their access check.
     @ObservationIgnored private var unannounced: Set<String> = []
     /// At most this many lookups (a few seconds each) per pass; the rest wait for the next check.
@@ -109,8 +111,7 @@ final class AppModel {
     }
 
     init(youtube: any YouTubeService, account: any AccountService, store: Store, notifier: any UserNotifying,
-         cookiesFile: URL, alarmServices: AlarmServices,
-         phoneBackend: @escaping (URL) throws -> any PhoneBackend = { try FirebaseBackend(keyFile: $0) }) {
+         cookiesFile: URL, alarmServices: AlarmServices) {
         self.youtube = youtube
         self.account = account
         self.store = store
@@ -118,11 +119,7 @@ final class AppModel {
         self.cookiesFile = cookiesFile
         alarm = AlarmController(services: alarmServices)
         positions = PlaybackPositions(directory: store.directory)
-        phone = PhoneSync(keyFile: store.directory.appending(path: AppPaths.firebaseKeyFile.lastPathComponent),
-                          pairingKeyFile: store.directory.appending(path: AppPaths.pairingKeyFile.lastPathComponent),
-                          makeBackend: phoneBackend)
         alarm.host = self
-        phone.host = self
     }
 
     /// Called once at launch: loads JSON files, applies launch-at-login, requests
@@ -142,9 +139,15 @@ final class AppModel {
             await self?.syncWatched()
         }
         watchScheduler?.start()
-        phone.start()
+        feedSchedulers = AccountFeedKind.allCases.map { feed in
+            CheckScheduler(interval: .seconds(AccountFeedSchedule.interval(feed)), preventsAppNap: true) { [weak self] _ in
+                await self?.readAccountFeedIfDue(feed)
+            }
+        }
+        feedSchedulers.forEach { $0.start() }
         Task {
             await check(.launch)
+            for feed in AccountFeedKind.allCases { Task { await readAccountFeedIfDue(feed) } }
             await syncWatched()
         }
     }
@@ -210,15 +213,19 @@ final class AppModel {
         trackFailures(fetchErrors)
         saveState()
         logCheck(result, found: found)
-
-        // A members-only video is announced once the account's level is known to watch it.
-        let unchecked = found.filter { $0.isMembersOnly && state.memberAccess[$0.id] == nil }
-        unannounced.formUnion(unchecked.map(\.id))
-        notifier.notifyNewVideos(found.filter { !isHidden($0) })
+        announce(found)
         if let failure = fetches.first(where: \.membersFailed)?.errors.last {
             notifier.notifyProblem(title: "Members-only check is failing", body: failure)
         }
         checkMemberAccess()
+    }
+
+    /// Notifies about videos just added to the Inbox. A members-only one is announced once the
+    /// account's level is known to watch it.
+    private func announce(_ found: [Video]) {
+        let unchecked = found.filter { $0.isMembersOnly && state.memberAccess[$0.id] == nil }
+        unannounced.formUnion(unchecked.map(\.id))
+        notifier.notifyNewVideos(found.filter { !isHidden($0) })
     }
 
     // MARK: Membership levels
@@ -229,7 +236,7 @@ final class AppModel {
     /// A members-only video for a higher membership level than the account's.
     func isLocked(videoId: String) -> Bool { state.memberAccess[videoId]?.isLocked == true }
 
-    /// Members-only and not (yet) known to be watchable: kept off the Mac, the phone and the alarm.
+    /// Members-only and not (yet) known to be watchable: kept off every list and the alarm.
     func isHidden(_ video: Video) -> Bool { video.isMembersOnly && state.memberAccess[video.id]?.canWatch != true }
 
     /// How long a channel whose members videos the account can't watch goes without its members feed.
@@ -240,24 +247,61 @@ final class AppModel {
         Set(state.nonMemberChannels.filter { now.timeIntervalSince($0.value) < Self.nonMemberRecheck }.keys)
     }
 
+    /// Which members-only videos a pass looks up.
+    private enum AccessPass: Equatable {
+        /// Every one not known yet.
+        case all
+        /// Only these, just found.
+        case only(Set<String>)
+    }
+
     /// Checks, in the background, which new members-only videos the account's level can watch.
-    func checkMemberAccess() {
-        guard memberAccessChecks == nil, signInState == .signedIn else { return }
+    func checkMemberAccess() { checkMemberAccess(.all) }
+
+    /// While a pass runs, the next one waits for it.
+    private func checkMemberAccess(_ pass: AccessPass) {
+        guard signInState == .signedIn else { return }
+        if pass == .all { lastFullAccessPass = feedNow() }
+        guard memberAccessChecks == nil else {
+            nextAccessPass = switch (nextAccessPass, pass) {
+            case (.all, _), (_, .all): .all
+            case (.only(let waiting), .only(let ids)): .only(waiting.union(ids))
+            case (nil, _): pass
+            }
+            return
+        }
+        let pending = unknownAccess(pass)
+        guard !pending.isEmpty else { return }
+        memberAccessChecks = Task { [weak self] in
+            await self?.checkMemberAccess(pending)
+            while let self, let next = nextAccessPass {
+                nextAccessPass = nil
+                await checkMemberAccess(unknownAccess(next))
+            }
+            self?.memberAccessChecks = nil
+        }
+    }
+
+    /// The videos of a pass, at most `accessChecksPerPass`.
+    private func unknownAccess(_ pass: AccessPass) -> [(id: String, label: String)] {
         var seen = Set<String>()
         let videos = (state.inbox.map(\.video) + state.recentVideos.values.flatMap { $0 })
             .filter { $0.isMembersOnly }
             .map { (id: $0.id, label: "\($0.channelTitle): “\($0.title)”") }
         var pending = (videos + feedMembersVideos)
             .filter { state.memberAccess[$0.id] == nil && seen.insert($0.id).inserted }
+        if case .only(let ids) = pass { return Array(pending.filter { ids.contains($0.id) }.prefix(Self.accessChecksPerPass)) }
         // Ones found watchable before "public now" was told apart are asked again, once.
         let recheck = state.accessRechecked ? [] : videos.filter { state.memberAccess[$0.id] == .watchable && seen.insert($0.id).inserted }
         if !state.accessRechecked, pending.count + recheck.count <= Self.accessChecksPerPass { state.accessRechecked = true }
         pending += recheck
-        guard !pending.isEmpty else { return }
-        memberAccessChecks = Task { [weak self] in
-            await self?.checkMemberAccess(Array(pending.prefix(Self.accessChecksPerPass)))
-            self?.memberAccessChecks = nil
-        }
+        return Array(pending.prefix(Self.accessChecksPerPass))
+    }
+
+    /// Members-only videos in YouTube's Home and Subscriptions: hidden there too until checked.
+    private var feedMembersVideos: [(id: String, label: String)] {
+        accountFeeds.values.flatMap { $0 }.filter(\.isMembersOnly)
+            .map { (id: $0.id, label: "\($0.channelTitle): “\($0.title)”") }
     }
 
     private func checkMemberAccess(_ videos: [(id: String, label: String)]) async {
@@ -270,7 +314,7 @@ final class AppModel {
                 state.memberAccess[video.id] = access
                 changed = true
                 if case .locked(let level) = access {
-                    record(.info, "\(video.label) needs \(level.map { "the “\($0)” membership level" } ?? "a higher membership level"); it's hidden on the Mac and the phone.")
+                    record(.info, "\(video.label) needs \(level.map { "the “\($0)” membership level" } ?? "a higher membership level"); it's hidden.")
                 } else if access.canWatch, unannounced.contains(video.id) {
                     watchable.append(video.id)
                 }
@@ -286,11 +330,12 @@ final class AppModel {
         updateMembership()
         let announce = state.inbox.map(\.video).filter { watchable.contains($0.id) }
         if !announce.isEmpty { notifier.notifyNewVideos(announce) }
-        // Forget videos that are gone everywhere.
-        let known = Set(state.inbox.map(\.id) + state.recentVideos.values.flatMap { $0.map(\.id) } + feedMembersVideos.map(\.id))
-        state.memberAccess = state.memberAccess.filter { known.contains($0.key) }
+        // Forget videos that are gone everywhere (only known once both feeds have been read).
+        if AccountFeedKind.allCases.allSatisfy({ accountFeeds[$0] != nil }) {
+            let known = Set(state.inbox.map(\.id) + state.recentVideos.values.flatMap { $0.map(\.id) } + feedMembersVideos.map(\.id))
+            state.memberAccess = state.memberAccess.filter { known.contains($0.key) }
+        }
         saveState()
-        phone.localChange()
     }
 
     /// A channel whose members videos are all "join this channel" (none watchable) isn't one the
@@ -339,9 +384,15 @@ final class AppModel {
             state.seenVideoIds[channel.id] = diff.seenVideoIds
             state.recentVideos[channel.id] = Self.mergeRecent(
                 state.recentVideos[channel.id] ?? [], with: sources.values.flatMap { $0 })
+            dateInbox(from: sources.values.flatMap { $0 })
             state.checkedFeeds[channel.id] = FeedKind.allCases.filter(diff.checkedFeeds.contains)
             found += diff.newVideos
         }
+        return file(found)
+    }
+
+    /// Puts new videos in the Inbox and returns the ones added.
+    private func file(_ found: [Video]) -> [Video] {
         // Watched on YouTube before Stow found it: straight to Recent, already watched.
         let history = Set(state.youTubeHistory)
         let watchedAlready = found.filter { history.contains($0.id) }.map(\.id)
@@ -353,10 +404,36 @@ final class AppModel {
     /// stay until the cap pushes them out.
     private static func mergeRecent(_ stored: [Video], with fetched: [Video]) -> [Video] {
         var byId = Dictionary(stored.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for video in fetched { byId[video.id] = video }
+        for video in fetched { byId[video.id] = byId[video.id].map { merged(video, over: $0) } ?? video }
         return Array(byId.values
             .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
             .prefix(recentPerChannel))
+    }
+
+    /// `fresh` with what only the stored entry knows: its length (RSS has none), that it was a
+    /// stream, and its date when the fresh one is missing or only approximate.
+    private static func merged(_ fresh: Video, over stored: Video) -> Video {
+        var video = fresh
+        if fresh.publishedAt == nil || (fresh.hasApproximateDate == true && stored.publishedAt != nil) {
+            video.publishedAt = stored.publishedAt
+            video.hasApproximateDate = stored.hasApproximateDate
+        }
+        video.duration = fresh.duration ?? stored.duration
+        if fresh.liveStatus == .unknown, stored.liveStatus == .wasLive { video.liveStatus = .wasLive }
+        return video
+    }
+
+    /// Inbox videos found on YouTube's Subscriptions page get the exact date and the original title
+    /// (YouTube's pages translate some) from their channel's feed.
+    private func dateInbox(from fetched: [Video]) {
+        let exact = Dictionary(fetched.filter { $0.publishedAt != nil && $0.hasApproximateDate != true }.map { ($0.id, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        for index in state.inbox.indices where state.inbox[index].video.hasApproximateDate == true {
+            guard let video = exact[state.inbox[index].id] else { continue }
+            state.inbox[index].video.publishedAt = video.publishedAt
+            state.inbox[index].video.title = video.title
+            state.inbox[index].video.hasApproximateDate = nil
+        }
     }
 
     /// Uses the channel's (hand-editable) title and id, whatever the feed reported.
@@ -484,8 +561,6 @@ final class AppModel {
         state.recentVideos[id] = nil
         state.inbox.removeAll { $0.video.channelId == id }
         saveState()
-        groupChannelsTried.insert(id)
-        phone.removeFromGroups(channelId: id)
         record(.info, "Removed channel \(channel.title) (\(id)).")
     }
 
@@ -530,8 +605,10 @@ final class AppModel {
             return
         }
         authGeneration += 1
+        forgetAccountFeeds()
         signInState = .signedIn
         record(.info, "Signed in to YouTube.")
+        for feed in AccountFeedKind.allCases { Task { await readAccountFeedIfDue(feed) } }
         await check(.signIn)
         await syncWatched()
     }
@@ -539,6 +616,7 @@ final class AppModel {
     func signOut() async {
         await account.signOut()
         authGeneration += 1
+        forgetAccountFeeds()
         signInState = .signedOut
         record(.info, "Signed out of YouTube.")
     }
@@ -760,7 +838,6 @@ final class AppModel {
         }
         settingsStamp = store.modificationDate(of: store.settingsFile)
         alarm.settingsDidChange()
-        phone.localChange()
     }
 
     private func saveState() {
@@ -831,10 +908,6 @@ extension AppModel: AlarmHost {
         notifier.notifyProblem(title: title, body: body)
     }
 
-    func pushToPhones(_ data: [String: String]) {
-        phone.pushToPhones(data)
-    }
-
     /// `ids` first (in their order), then the rest of `list` without duplicates, capped.
     private static func prepending(_ ids: [String], to list: [String], limit: Int) -> [String] {
         var seen = Set<String>()
@@ -842,181 +915,167 @@ extension AppModel: AlarmHost {
     }
 }
 
-extension AppModel: PhoneSyncHost {
-    var phoneState: PhoneSyncState { state.phone }
+// MARK: YouTube's Home and Subscriptions
 
-    func updatePhoneState(_ change: (inout PhoneSyncState) -> Void) {
-        var phone = state.phone
-        change(&phone)
-        guard phone != state.phone else { return }
-        state.phone = phone
-        saveState()
+extension AppModel {
+    private enum FeedTrouble { case offline, unreadable, slowDown }
+
+    /// Members-only videos in the feeds are looked up at a feed's first read, then this often:
+    /// each lookup is a yt-dlp run, and the feeds are read every minute.
+    private static let feedAccessInterval: TimeInterval = 15 * 60
+    /// Home's page has about 20 videos: until there are this many, yt-dlp adds what's below them.
+    private static let enoughOfHome = 100
+
+    /// The minute timer (5 minutes for Home), waking up, and opening the section.
+    func readAccountFeedIfDue(_ feed: AccountFeedKind) async {
+        let schedule = feedSchedules[feed] ?? AccountFeedSchedule()
+        // The timer is a little early or late; that mustn't skip a turn.
+        guard feedReads[feed] == nil, !schedule.isBackingOff(feedNow()),
+              !schedule.isFresh(feed, feedNow().addingTimeInterval(AccountFeedSchedule.interval(feed) / 4)) else { return }
+        await readAccountFeed(feed, asked: false)
     }
 
-    var phoneChannels: [Channel] { channels }
-
-    /// Members-only videos go only once their access is checked and the account's level can watch them.
-    func phoneRecentVideos(channelId: String) -> [Video] {
-        (state.recentVideos[channelId] ?? [])
-            .filter { !isHidden($0) }
-            .map { video in
-                var video = video
-                if state.memberAccess[video.id] == .nowPublic { video.isMembersOnly = false }
-                return video
-            }
-            .sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
+    /// The Refresh button: reads now, or waits for the read under way.
+    func refreshAccountFeed(_ feed: AccountFeedKind) async {
+        if let running = feedReads[feed] { return await running.value }
+        await readAccountFeed(feed, asked: true)
     }
 
-    func canSendToPhone(videoId: String, isMembersOnly: Bool) -> Bool {
-        !isMembersOnly || state.memberAccess[videoId]?.canWatch == true
+    private func readAccountFeed(_ feed: AccountFeedKind, asked: Bool) async {
+        guard signInState == .signedIn, let cookiesFile = playbackCookiesFile else { return }
+        let generation = authGeneration
+        let task = Task { await self.read(feed, cookiesFile: cookiesFile, asked: asked, generation: generation) }
+        feedReads[feed] = task
+        if asked || accountFeeds[feed] == nil { loadingFeeds.insert(feed) }
+        await task.value
+        // Signed in or out meanwhile: there may be a newer read.
+        guard generation == authGeneration else { return }
+        feedReads[feed] = nil
+        loadingFeeds.remove(feed)
     }
 
-    /// A video Stow knows: from a followed channel, or in YouTube's Home or Subscriptions feed.
-    func phoneVideo(id: String) -> Video? {
-        knownVideo(id: id)
-            ?? (accountFeeds.map { $0.recommended + $0.subscriptions } ?? []).first { $0.id == id }?.video()
+    private func forgetAccountFeeds() {
+        feedReads.values.forEach { $0.cancel() }
+        feedReads = [:]
+        loadingFeeds = []
+        accountFeeds = [:]
+        feedSchedules = [:]
+        feedTrouble = [:]
     }
 
-    func applyPhoneWatched(_ watched: Bool, videoId: String) {
-        if let video = phoneVideo(id: videoId) {
-            record(.info, "\(video.channelTitle): \(watched ? "watched" : "marked unwatched") on the phone “\(video.title)” (\(video.id))")
-        }
-        setWatched(watched, videoId: videoId)
-    }
-
-    var phoneCookiesFile: URL? { signInState == .signedIn ? playbackCookiesFile : nil }
-
-    func phoneAccountFeeds() async -> AccountFeeds? { await loadAccountFeeds() }
-
-    // MARK: YouTube's Home and Subscriptions
-
-    /// How long a read of YouTube's feeds is reused (the Home and Subscriptions sections, the phone).
-    static let accountFeedsFreshFor: TimeInterval = 15 * 60
-
-    /// YouTube's Home and Subscriptions feeds for the signed-in account: read again when older than
-    /// `accountFeedsFreshFor`, or when `force`d. Nil when not signed in or the read failed.
-    @discardableResult
-    func loadAccountFeeds(force: Bool = false) async -> AccountFeeds? {
-        if !force, let feeds = accountFeeds, let at = accountFeedsLoadedAt,
-           Date.now.timeIntervalSince(at) < Self.accountFeedsFreshFor { return feeds }
-        if let running = accountFeedsTask { return await running.value }
-        let task = Task { await self.readAccountFeeds() }
-        accountFeedsTask = task
-        isLoadingAccountFeeds = true
-        let feeds = await task.value
-        accountFeedsTask = nil
-        isLoadingAccountFeeds = false
-        return feeds ?? accountFeeds
-    }
-
-    private func readAccountFeeds() async -> AccountFeeds? {
-        guard let cookiesFile = phoneCookiesFile else { return nil }
+    private func read(_ feed: AccountFeedKind, cookiesFile: URL, asked: Bool, generation: Int) async {
+        func schedule(_ change: (inout AccountFeedSchedule) -> Void) { change(&feedSchedules[feed, default: AccountFeedSchedule()]) }
+        let isFallbackDue = asked || (feedSchedules[feed] ?? AccountFeedSchedule()).isFallbackDue(feedNow())
         do {
-            var feeds = try await youtube.fetchAccountFeeds(cookiesFile: cookiesFile, limit: PhoneSync.accountFeedLimit)
-            await lookUpChannelAvatars(in: feeds)
-            let avatars = channelAvatars(in: feeds)
-            feeds.channelAvatars = avatars.isEmpty ? nil : avatars
-            var seen = Set<String>()
-            feedMembersVideos = (feeds.recommended + feeds.subscriptions)
-                .filter { $0.isMembersOnly && seen.insert($0.id).inserted }
-                .map { (id: $0.id, label: "\($0.channelTitle): “\($0.title)”") }
-            accountFeeds = feeds
-            accountFeedsLoadedAt = .now
-            checkMemberAccess()
-            return feeds
+            let videos = try await youtube.fetchFeedPage(feed, cookiesFile: cookiesFile)
+            guard generation == authGeneration else { return }
+            schedule { $0.loaded(feedNow(), page: true) }
+            if feedTrouble.removeValue(forKey: feed) != nil { record(.info, "Reading YouTube's \(Self.name(feed)) works again.") }
+            take(videos, from: feed)
+            guard feed == .home, (accountFeeds[feed] ?? []).count < Self.enoughOfHome, isFallbackDue else { return }
+            schedule { $0.startedFallback(feedNow()) }
+            // A bonus: without it Home is just shorter.
+            guard let more = try? await youtube.fetchAccountFeed(feed, cookiesFile: cookiesFile, limit: AccountFeedMerge.limit),
+                  generation == authGeneration else { return }
+            accountFeeds[feed] = AccountFeedMerge.merge(accountFeeds[feed] ?? [], over: more, feed)
+            checkMemberAccess(.all)
         } catch {
-            record(.warning, "Couldn't read YouTube's Home and Subscriptions: \(error.logDescription)")
-            return nil
-        }
-    }
-
-    /// How many unknown channel pictures one read of the feeds looks up (the rest wait for the next).
-    static let avatarLookupsPerRead = 40
-
-    /// The channel's picture: a followed channel's own, else one looked up for YouTube's feeds.
-    func channelAvatar(id: String) -> URL? {
-        channels.first { $0.id == id }?.avatarURL ?? state.channelAvatars[id]
-    }
-
-    private func channelAvatars(in feeds: AccountFeeds) -> [String: URL] {
-        var avatars: [String: URL] = [:]
-        for video in feeds.recommended + feeds.subscriptions where avatars[video.channelId] == nil {
-            avatars[video.channelId] = channelAvatar(id: video.channelId)
-        }
-        return avatars
-    }
-
-    /// yt-dlp's feed listings name each video's channel but not its picture: looks up the ones
-    /// Stow doesn't know from the channel pages (a few at a time) and keeps them.
-    private func lookUpChannelAvatars(in feeds: AccountFeeds) async {
-        var missing: [String] = []
-        for video in feeds.recommended + feeds.subscriptions
-        where !video.channelId.isEmpty && channelAvatar(id: video.channelId) == nil && !missing.contains(video.channelId) {
-            missing.append(video.channelId)
-        }
-        missing = Array(missing.prefix(Self.avatarLookupsPerRead))
-        guard !missing.isEmpty else { return }
-        let youtube = self.youtube
-        let found = await withTaskGroup(of: (String, URL?).self) { group in
-            var found: [String: URL] = [:]
-            for (index, id) in missing.enumerated() {
-                if index >= 6, let (id, url) = await group.next() { found[id] = url }
-                group.addTask { (id, try? await youtube.resolveChannel(input: id).avatarURL) }
+            guard generation == authGeneration, !(error is CancellationError) else { return }
+            switch error {
+            case StowError.slowDown:
+                schedule { $0.slowedDown(feedNow()) }
+                let minutes = Int((feedSchedules[feed]?.backoff ?? 0) / 60)
+                note(.slowDown, feed, "\(error.logDescription) Next try in \(minutes) minutes.", always: true)
+            case StowError.network:
+                note(.offline, feed, error.logDescription)
+            default:
+                // A new page layout, or a page that says signed out: yt-dlp knows better.
+                note(.unreadable, feed, "\(error.logDescription) Using yt-dlp every \(Int(AccountFeedSchedule.fallbackInterval / 60)) minutes instead.")
+                guard isFallbackDue else { return }
+                schedule { $0.startedFallback(feedNow()) }
+                await readThroughYTDLP(feed, cookiesFile: cookiesFile, generation: generation)
             }
-            for await (id, url) in group { found[id] = url }
-            return found
         }
-        guard !found.isEmpty else { return }
-        // Recommendations keep bringing new channels: past 1,000, keep only the ones in the feeds.
-        if state.channelAvatars.count + found.count > 1000 {
-            let current = Set((feeds.recommended + feeds.subscriptions).map(\.channelId))
-            state.channelAvatars = state.channelAvatars.filter { current.contains($0.key) }
+    }
+
+    private func readThroughYTDLP(_ feed: AccountFeedKind, cookiesFile: URL, generation: Int) async {
+        do {
+            let videos = try await youtube.fetchAccountFeed(feed, cookiesFile: cookiesFile, limit: AccountFeedMerge.limit)
+            guard generation == authGeneration else { return }
+            feedSchedules[feed, default: AccountFeedSchedule()].loaded(feedNow(), page: false)
+            take(videos, from: feed)
+        } catch {
+            guard generation == authGeneration, !(error is CancellationError) else { return }
+            if case StowError.authExpired = error {
+                markExpired("YouTube rejected the saved sign-in; Home and Subscriptions can't be read.")
+            } else {
+                record(.warning, "Couldn't read YouTube's \(Self.name(feed)) with yt-dlp: \(error.logDescription)")
+            }
         }
-        state.channelAvatars.merge(found) { _, new in new }
+    }
+
+    private static func name(_ feed: AccountFeedKind) -> String { feed == .home ? "Home" : "Subscriptions" }
+
+    /// Logs a feed's trouble when it starts or changes, not at every read.
+    private func note(_ trouble: FeedTrouble, _ feed: AccountFeedKind, _ message: String, always: Bool = false) {
+        guard always || feedTrouble[feed] != trouble else { return }
+        feedTrouble[feed] = trouble
+        record(.warning, "Couldn't read YouTube's \(Self.name(feed)): \(message)")
+    }
+
+    private func take(_ videos: [FeedVideo], from feed: AccountFeedKind) {
+        let isFirst = accountFeeds[feed] == nil
+        let merged = AccountFeedMerge.merge(videos, over: accountFeeds[feed] ?? [], feed)
+        // Usually nothing is new: then nothing on screen is redrawn.
+        if merged != accountFeeds[feed] { accountFeeds[feed] = merged }
+        let found = feed == .subscriptions ? takeNewVideos(from: videos) : []
+        let isDue = lastFullAccessPass.map { feedNow().timeIntervalSince($0) >= Self.feedAccessInterval } ?? true
+        if isFirst || isDue {
+            checkMemberAccess(.all)
+        } else {
+            let members = Set(found.filter(\.isMembersOnly).map(\.id))
+            if !members.isEmpty { checkMemberAccess(.only(members)) }
+        }
+    }
+
+    /// Followed channels' new videos on YouTube's Subscriptions page, filed and announced like a
+    /// check's. They count as seen, so the channel's own check doesn't bring them again.
+    private func takeNewVideos(from feed: [FeedVideo]) -> [Video] {
+        let byChannel = Dictionary(grouping: feed, by: \.channelId)
+        var new: [Video] = []
+        for channel in channels {
+            guard let listed = byChannel[channel.id] else { continue }
+            let recent = state.recentVideos[channel.id] ?? []
+            let videos = VideoDiffer.newOnSubscriptions(
+                listed.map { normalized($0.video(), channel: channel) }, seen: state.seenVideoIds[channel.id],
+                checkedFeeds: Set(state.checkedFeeds[channel.id] ?? []), newestKnown: recent.compactMap(\.publishedAt).max(), now: feedNow())
+            guard !videos.isEmpty else { continue }
+            state.seenVideoIds[channel.id] = VideoDiffer.seen(videos.map(\.id), before: state.seenVideoIds[channel.id] ?? [])
+            state.recentVideos[channel.id] = Self.mergeRecent(recent, with: videos)
+            new += videos
+        }
+        guard !new.isEmpty else { return [] }
+        let found = file(new)
         saveState()
+        record(found.map { LogEntry(level: .info, message: Self.describeNew($0)) })
+        announce(found)
+        return found
     }
 
     /// The account's Home recommendations, members-only ones only when the account can watch them.
-    var homeVideos: [Video] {
-        (accountFeeds?.recommended ?? []).map { $0.video(knownDate: knownVideo(id: $0.id)?.publishedAt) }
-            .filter { !isHidden($0) && $0.liveStatus != .live }
-    }
+    var homeVideos: [Video] { shown(accountFeeds[.home] ?? []) }
 
     /// YouTube's Subscriptions feed merged with every followed channel's videos, newest first.
     var subscriptionVideos: [Video] {
-        let feed = (accountFeeds?.subscriptions ?? []).map { $0.video(knownDate: knownVideo(id: $0.id)?.publishedAt) }
         let channelVideos = state.inbox.map(\.video) + state.recentVideos.values.flatMap { $0 }
-        return Feeds.subscriptions(feed: feed, channelVideos: channelVideos)
+        return Feeds.subscriptions(feed: shown(accountFeeds[.subscriptions] ?? []), channelVideos: channelVideos)
             .filter { !isHidden($0) && $0.liveStatus != .live }
     }
 
-    private func knownVideo(id: String) -> Video? {
-        state.inbox.first { $0.id == id }?.video
-            ?? state.recentVideos.values.lazy.compactMap { $0.first { $0.id == id } }.first
-    }
-
-    func phoneGroupChannels(_ grouped: [GroupChannel]) {
-        let followed = Set(channels.map(\.id))
-        var seen = Set<String>()
-        let missing = grouped.filter { !followed.contains($0.id) && !groupChannelsTried.contains($0.id) && seen.insert($0.id).inserted }
-        guard !missing.isEmpty else { return }
-        groupChannelsTried.formUnion(missing.map(\.id))
-        Task {
-            for channel in missing {
-                // Tried once per launch: a channel that can't be resolved isn't retried every 15 seconds.
-                if let added = try? await addChannel(input: channel.id, morning: false) {
-                    record(.info, "Added \(added.title) because it's in one of the phone's channel groups (Morning off).")
-                }
-            }
-        }
-    }
-
-    func phoneRefresh() async {
-        await check(.phone)
-        while isChecking { try? await Task.sleep(for: .milliseconds(200)) }
-    }
-
-    func logPhone(_ level: LogLevel, _ message: String) {
-        record(level, message)
+    private func shown(_ feed: [FeedVideo]) -> [Video] {
+        let known = Dictionary((state.inbox.map(\.video) + state.recentVideos.values.flatMap { $0 }).map { ($0.id, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        return feed.map { $0.video(knownDate: known[$0.id]?.publishedAt) }
+            .filter { !isHidden($0) && $0.liveStatus != .live }
     }
 }

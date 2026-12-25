@@ -1,9 +1,9 @@
 # Stow for Mac
 
 A Mac app that watches chosen YouTube channels for new long-form and members-only videos,
-keeps an Inbox, and wakes you up with the morning's videos: at the alarm time it plays them
+keeps an Inbox, shows YouTube's Home and Subscriptions, and wakes you up with the morning's videos: at the alarm time it plays them
 fullscreen with sound, streamed live from YouTube (ad-free, SponsorBlock segments skipped).
-It stores no videos. Design notes are in [ARCHITECTURE.md](ARCHITECTURE.md).
+It stores no videos, and works on its own: it shares nothing with the phone apps. Design notes are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Requirements
 
@@ -36,6 +36,15 @@ was launched from; turn that off under Account or with `"launchAtLogin": false` 
 
 Debug builds can render every screen to PNGs for review: `Stow --snapshot <dir>`.
 The app icon is drawn by `scripts/make-icon.swift`.
+
+## New videos
+
+- Signed in, Stow reads YouTube's Subscriptions page every minute while the Mac is awake, so a new video from a channel
+  in **Channels** reaches the Inbox (and a notification) within about a minute if you're also subscribed to it on YouTube.
+- Every channel is also checked by itself, every 30 minutes (`checkIntervalMinutes` in settings.json, at least 5). That
+  covers channels you aren't subscribed to, members-only videos, past streams, and being signed out.
+- Home is read every 5 minutes; **Refresh** reads either right away. If YouTube asks to slow down, Stow waits 30 minutes or
+  more (see Log).
 
 ## Updates
 
@@ -79,10 +88,8 @@ The **Alarm** section sets it up; everything is also in the `alarm` object of se
 - If no video can be streamed (no internet, nothing playable), a built-in alarm sound loops for up to
   10 minutes and a notification explains why. If the Mac wakes more than 10 minutes late, that alarm is skipped.
 - Keys while playing: space pauses, `>` skips to the next video, `q` quits. **Stop Alarm** (⌘.) stops everything.
-- Played videos leave the Inbox (they move to Recent); videos watched to 90% are remembered for a future phone sync.
+- Played videos leave the Inbox (they move to Recent); videos watched to 90% count as watched.
 - **Test Alarm Now…** runs the whole thing immediately (it is loud).
-- While the alarm runs, the paired phone is its remote over the home Wi-Fi: volume, pause, seek, next, another
-  video, and I'm Awake. macOS asks once, when Stow opens with a phone paired, whether it may use the local network.
 
 The first time the Alarm section lists Bluetooth devices, macOS asks for Bluetooth permission.
 
@@ -150,7 +157,7 @@ Everything is in `~/Library/Application Support/Stow/`:
 
 | File | Contents |
 |---|---|
-| `settings.json` | Channels (with `morning` and `phone` toggles), check interval, launch at login, the alarm. Hand-editable; picked up before the next check. |
+| `settings.json` | Channels (with the `morning` toggle), check interval, launch at login, the alarm. Hand-editable; picked up before the next check. |
 | `state.json` | Seen video ids per channel, the Inbox, recent videos per channel, the last check result, videos the alarm played or you watched, the last alarm run. |
 | `log.json` | The last 500 log entries. |
 | `bin/yt-dlp_macos/` | Stow's own yt-dlp (the folder build: `yt-dlp_macos` and `_internal/`), kept current (see Updates). Earlier versions kept a single file, `bin/yt-dlp`, deleted once the folder build is in. |

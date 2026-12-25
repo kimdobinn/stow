@@ -104,7 +104,7 @@ struct ImportChannelsScreen: View {
     }
 
     private func load() async {
-        guard let standalone = repository.standalone else { return }
+        let standalone = repository.standalone
         loadError = nil
         do {
             let channels = try await standalone.loadSubscriptions()
@@ -117,7 +117,7 @@ struct ImportChannelsScreen: View {
     }
 
     private func add(_ channels: [ChannelInfo]) {
-        guard let standalone = repository.standalone else { return }
+        let standalone = repository.standalone
         let count = standalone.addChannels(channels)
         shell.notify(count == 1 ? "Added 1 channel" : "Added \(count) channels")
         shell.back()

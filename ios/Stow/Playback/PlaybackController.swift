@@ -8,8 +8,8 @@ import UIKit
 /// lock screen (Android's PlayerConnection and PlaybackService).
 ///
 /// Plays a queue of video ids: a downloaded video from its file, any other streamed from YouTube
-/// (yt-dlp finds the stream, which takes a few seconds unless it was looked up already; see
-/// `StreamCache`). "Play next" and "Add to queue" put videos after the one playing (`PlayQueue`);
+/// (asked directly, else through yt-dlp, which takes a few seconds, unless it was looked up
+/// already; see `DirectStream` and `StreamCache`). "Play next" and "Add to queue" put videos after the one playing (`PlayQueue`);
 /// while one plays, the next streamed one is looked up, so it starts at once. Like Android it
 /// saves where you are in each video, marks it watched at 90%, counts the time watched per
 /// channel for "Your week", and stops at the end of each video unless autoplay is on (or you
@@ -19,6 +19,8 @@ import UIKit
 final class PlaybackController {
     /// Each double-tap skips this far (taps in a row add up).
     static let skipSeconds: Double = 5
+    /// The longest a stream's details wait for its first picture.
+    static let detailsPatience: Duration = .seconds(5)
     /// How fast the video plays while you hold it.
     static let holdRate: Float = 2
 
@@ -38,7 +40,7 @@ final class PlaybackController {
     /// Playing, or waiting to (buffering) because you pressed play.
     private(set) var isPlaying = false
     private(set) var isBuffering = false
-    /// Looking up the stream with yt-dlp.
+    /// Looking up the stream.
     private(set) var isResolving = false
     /// Why the video can't play; cleared by the next try.
     private(set) var error: String?
@@ -72,7 +74,15 @@ final class PlaybackController {
     /// What's on screen now, e.g. 720 (from the item's presentation size); nil until it plays.
     private(set) var playingHeight: Int?
     /// The video's first picture is on screen; until then a stream shows its thumbnail.
-    private(set) var hasFirstFrame = false
+    private(set) var hasFirstFrame = false {
+        didSet {
+            guard hasFirstFrame, !oldValue, let startedAt else { return }
+            self.startedAt = nil
+            log.info("First picture \(ContinuousClock.now - startedAt, privacy: .public) after the tap")
+        }
+    }
+    /// When the stream playing was asked for, until its first picture (for the log).
+    @ObservationIgnored private var startedAt: ContinuousClock.Instant?
     /// The description, counts, chapters and storyboard of the video loaded, once known (with
     /// a stream's lookup, else looked up beside playback; never waited for).
     private(set) var details: VideoDetails?
@@ -396,10 +406,11 @@ final class PlaybackController {
         (repository.item(item.id) ?? item).resumeSeconds
     }
 
-    /// Looks the stream up with yt-dlp (or takes the one looked up before, unless `fresh`), then
+    /// Looks the stream up (or takes the one looked up before, unless `fresh`), then
     /// plays it straight from YouTube.
     private func stream(_ item: VideoItem, from start: Double? = nil, fresh: Bool = false) {
         let id = item.id
+        startedAt = .now
         isStreaming = true
         isResolving = true
         fileURL = nil
@@ -410,6 +421,12 @@ final class PlaybackController {
             do {
                 let info = try await repository.stream(item.video, fresh: fresh)
                 guard !Task.isCancelled, currentId == id else { return }
+                // Links YouTube holds back (ads before the video): waited out, rather than refused.
+                if let wait = info.availableAt?.timeIntervalSinceNow, wait > 0 {
+                    log.info("\(id, privacy: .public) can be loaded in \(wait, format: .fixed(precision: 1)) s")
+                    try await Task.sleep(for: .seconds(wait + 0.25))
+                    guard !Task.isCancelled, currentId == id else { return }
+                }
                 streamInfo = info
                 canListen = info.listenURL != nil
                 if !canListen {
@@ -502,6 +519,13 @@ final class PlaybackController {
         let id = video.id
         detailsTask = Task { [weak self] in
             guard let self else { return }
+            // A stream's first picture goes first: yt-dlp would compete with it for the processor and
+            // the network.
+            let waited = ContinuousClock.now
+            while isStreaming, !hasFirstFrame, error == nil, ContinuousClock.now - waited < Self.detailsPatience {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled, currentId == id else { return }
+            }
             do {
                 let found = try await detailsStore.details(video)
                 guard !Task.isCancelled, currentId == id else { return }

@@ -6,8 +6,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The first screen gets the phone to itself. Launch work that keeps the CPU busy (unpacking and
- * updating yt-dlp, its Python runs for the channel checks, a sync with the Mac, downloads queued
- * by themselves) waits until Home has drawn and settled. Started all at once, it starved the main
+ * updating yt-dlp, its Python runs for the channel checks) waits until Home has drawn and settled. Started all at once, it starved the main
  * thread while Compose built Home: the main thread waited for a CPU two to three times as long as
  * it ran, past the 8 s Android gives a JobService's onStartJob (which runs on the main thread),
  * and Android showed "Stow isn't responding".

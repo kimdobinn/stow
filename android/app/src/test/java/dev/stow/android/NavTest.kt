@@ -15,6 +15,16 @@ class NavTest {
         assertEquals("home", Nav.owningTab(emptyList()))
     }
 
+    @Test fun aTabIsAtItsRootWithNothingPushedOverIt() {
+        assertEquals(true, Nav.atRoot(listOf(null, "home"), "home"))
+        assertEquals(true, Nav.atRoot(listOf(null, "home", "you"), "you"))
+        assertEquals(false, Nav.atRoot(listOf(null, "home", "search"), "home"))
+        assertEquals(false, Nav.atRoot(listOf(null, "home", "you", "history"), "you"))
+        // Another tab's root isn't this one's.
+        assertEquals(false, Nav.atRoot(listOf(null, "home", "you"), "home"))
+        assertEquals(false, Nav.atRoot(emptyList(), "home"))
+    }
+
     @Test fun everyTabIsATab() {
         assertEquals(setOf("home", "subscriptions", "downloads", "you"), Nav.TABS)
     }

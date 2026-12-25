@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Pairing (from the Mac's QR code) and settings, in UserDefaults. Observable, so views follow changes.
+/// Settings, in UserDefaults. Observable, so views follow changes.
 @MainActor
 @Observable
 public final class Prefs {
@@ -20,11 +20,12 @@ public final class Prefs {
         let speed = defaults.double(forKey: Keys.speed)
         playbackSpeed = Self.playbackSpeeds.contains(speed) ? speed : 1
         streamQuality = defaults.string(forKey: Keys.streamQuality).flatMap(StreamQuality.init(rawValue:)) ?? .auto
+        videoSize = defaults.string(forKey: Keys.videoSize).flatMap(VideoSize.init(rawValue:)) ?? .large
         recentSearches = (defaults.stringArray(forKey: Keys.recentSearches) ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         watchedHere = Set(defaults.stringArray(forKey: Keys.watchedHere) ?? [])
-        autoDownloadChannels = (defaults.dictionary(forKey: Keys.autoDownload) as? [String: Double] ?? [:])
-            .mapValues { Date(timeIntervalSince1970: $0) }
         deleteWatchedAfter = defaults.string(forKey: Keys.deleteWatchedAfter).flatMap(WatchedCleanup.init(rawValue:)) ?? .never
+        // Settings of older versions: automatic downloads, and using the app with the Mac or on its own.
+        for key in ["autoDownloadChannels", "appMode"] { defaults.removeObject(forKey: key) }
     }
 
     /// Download only on Wi-Fi (default) or also on mobile data.
@@ -60,6 +61,8 @@ public final class Prefs {
     public var playbackSpeed: Double { didSet { defaults.set(playbackSpeed, forKey: Keys.speed) } }
     /// The most a streamed video starts at (the player can change it for the video playing).
     public var streamQuality: StreamQuality { didSet { defaults.set(streamQuality.rawValue, forKey: Keys.streamQuality) } }
+    /// How big videos are in the feeds (Home, Subscriptions, search results).
+    public var videoSize: VideoSize { didSet { defaults.set(videoSize.rawValue, forKey: Keys.videoSize) } }
 
     // Recent searches
 
@@ -84,24 +87,12 @@ public final class Prefs {
         defaults.set(list, forKey: Keys.recentSearches)
     }
 
-    // Automatic downloads
-
-    /// Channels whose new videos download by themselves, and since when (videos uploaded
-    /// before that aren't "new"). Use `Repository.setAutoDownload`.
-    public private(set) var autoDownloadChannels: [String: Date]
-
-    public func setAutoDownload(_ channelId: String, _ on: Bool, since: Date = .now) {
-        guard on != (autoDownloadChannels[channelId] != nil) else { return }
-        autoDownloadChannels[channelId] = on ? since : nil
-        defaults.set(autoDownloadChannels.mapValues(\.timeIntervalSince1970), forKey: Keys.autoDownload)
-    }
-
     /// Watched downloads go by themselves this long after you last watched them.
     public var deleteWatchedAfter: WatchedCleanup { didSet { defaults.set(deleteWatchedAfter.rawValue, forKey: Keys.deleteWatchedAfter) } }
 
     // Watched here
 
-    /// Videos marked watched on the phone that were never sent to it (streamed).
+    /// Videos watched on this phone (or on YouTube, or on the Mac before the phone worked alone).
     public private(set) var watchedHere: Set<String>
 
     public func setWatchedHere(_ id: String, _ watched: Bool) {
@@ -109,47 +100,31 @@ public final class Prefs {
         defaults.set(watchedHere.sorted(), forKey: Keys.watchedHere)
     }
 
-    // Pairing
-
-    /// The Firebase project the Mac paired this phone with, once paired.
-    public var pairedProject: String? { defaults.string(forKey: Keys.project) }
-
-    /// Decrypts what only paired phones may read (the YouTube cookies and feeds).
-    public var pairingKey: Data? { defaults.string(forKey: Keys.key).flatMap(Data.init(base64URLEncoded:)) }
-
-    public func savePairing(projectId: String, keyBase64URL: String) {
-        defaults.set(projectId, forKey: Keys.project)
-        defaults.set(keyBase64URL, forKey: Keys.key)
+    public func addWatchedHere(_ ids: Set<String>) {
+        guard !ids.isSubset(of: watchedHere) else { return }
+        watchedHere.formUnion(ids)
+        defaults.set(watchedHere.sorted(), forKey: Keys.watchedHere)
     }
 
-    public func clearPairing() {
+    // The pairing with the Mac of older versions (see MacHandover)
+
+    /// The Firebase project this phone was paired through; nil once its channels were copied here.
+    var macPairing: String? { defaults.string(forKey: Keys.project) }
+
+    func clearMacPairing() {
         defaults.removeObject(forKey: Keys.project)
         defaults.removeObject(forKey: Keys.key)
     }
 
-    // Mode
+    // YouTube sign-in
 
-    /// "mac" or "standalone"; nil until chosen (see `AppMode.resolve`).
-    public var appMode: String? {
-        get { defaults.string(forKey: Keys.appMode) }
-        set { defaults.set(newValue, forKey: Keys.appMode) }
-    }
-
-    /// The mode for this launch, from the preferences only (never Firebase). A paired install from
-    /// before modes existed becomes "mac" here, and stays paired.
-    public func resolveMode() -> AppMode {
-        let resolved = AppMode.resolve(stored: appMode, hasPairing: pairedProject != nil)
-        if let write = resolved.write { appMode = write }
-        return resolved.mode
-    }
-
-    /// Standalone: the Home banner after YouTube signed the phone out was closed (until the next time).
+    /// The Home banner after YouTube signed the phone out was closed (until the next time).
     public var expiredBannerClosed: Bool {
         get { defaults.bool(forKey: Keys.expiredBannerClosed) }
         set { defaults.set(newValue, forKey: Keys.expiredBannerClosed) }
     }
 
-    /// Standalone, after switching from the Mac: Home suggests signing in to YouTube here, once.
+    /// After the Mac's channels were copied here: Home suggests signing in to YouTube, once.
     public var signInPromptPending: Bool {
         get { defaults.bool(forKey: Keys.signInPrompt) }
         set { defaults.set(newValue, forKey: Keys.signInPrompt) }
@@ -179,27 +154,19 @@ public final class Prefs {
         static let recentSearches = "recentSearches"
         static let speed = "playbackSpeed"
         static let streamQuality = "streamQuality"
-        static let appMode = "appMode"
+        static let videoSize = "videoSize"
         static let expiredBannerClosed = "standaloneExpiredBannerClosed"
         static let signInPrompt = "standaloneSignInPrompt"
-        static let autoDownload = "autoDownloadChannels"
         static let deleteWatchedAfter = "deleteWatchedAfter"
     }
 }
 
-/// Demo mode: sample channels and feeds instead of Firebase (downloads and YouTube stay real).
+/// Demo mode: sample channels and feeds, and no checks (downloads, searches and playing stay real).
 public enum Demo {
     /// On with the `-demo` launch argument or a file named "demo" in Application Support.
     public static func isEnabled(arguments: [String] = ProcessInfo.processInfo.arguments,
                                  directory: URL = StowPaths.applicationSupport) -> Bool {
         arguments.contains("-demo") || FileManager.default.fileExists(atPath: directory.appending(path: "demo").path)
-    }
-
-    /// Debug builds: standalone mode asked for with `-standalone` or a file named "standalone"
-    /// in Application Support (ignored when paired, and when demo mode is on).
-    public static func wantsStandalone(arguments: [String] = ProcessInfo.processInfo.arguments,
-                                       directory: URL = StowPaths.applicationSupport) -> Bool {
-        arguments.contains("-standalone") || FileManager.default.fileExists(atPath: directory.appending(path: "standalone").path)
     }
 }
 

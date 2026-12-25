@@ -180,10 +180,8 @@ final class AlarmController {
         setPhase(.idle)
     }
 
-    /// The phone remote follows every phase of a run.
     private func setPhase(_ new: AlarmPhase) {
         phase = new
-        services.remote.alarmPhaseChanged(new, run: self)
     }
 
     // MARK: Devices

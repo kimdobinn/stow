@@ -14,7 +14,7 @@ import Testing
     let locale = Locale(identifier: "en_US")
 
     private func item(_ video: Video) -> VideoItem {
-        VideoItem(video: video, sent: nil, local: nil, watchedOnMac: false)
+        VideoItem(video: video, local: nil, watched: false)
     }
 
     private func video(published: Date?, live: String? = nil, members: Bool = false, seconds: Int? = nil) -> Video {
@@ -118,8 +118,8 @@ import Testing
         let directory = FileManager.default.temporaryDirectory.appending(path: "shell-tests-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: "shell-tests-\(UUID().uuidString)")!
-        repository = Repository(config: nil, youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
-                                directory: directory, tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        repository = Repository(youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
+                                directory: directory, network: FixedNetwork(.offline))
         repository.start()
         shell = Shell(repository: repository)
     }
@@ -128,8 +128,8 @@ import Testing
         shell.open(.search)
         #expect(shell.homePath == [.search])
         shell.select(.subscriptions)
-        shell.open(.channels)
-        #expect(shell.subscriptionsPath == [.channels])
+        shell.open(.channelsManage)
+        #expect(shell.subscriptionsPath == [.channelsManage])
         #expect(shell.homePath == [.search])
         // Tapping the tab you're on goes back to its first screen.
         shell.select(.subscriptions)
@@ -153,6 +153,23 @@ import Testing
         #expect(shell.youPath == [.settings])
     }
 
+    @Test func aTabTappedAgainAtItsFirstScreenCounts() {
+        // Coming to a tab isn't a tap on the one you're on.
+        shell.select(.subscriptions)
+        #expect(shell.tabTaps[.subscriptions] == nil)
+        shell.select(.subscriptions)
+        shell.select(.subscriptions)
+        #expect(shell.tabTaps[.subscriptions] == 2)
+        #expect(shell.tabTaps[.home] == nil)
+        // With a screen pushed, the tap only goes back to the first screen: the list stays where it was.
+        shell.open(.settings)
+        shell.select(.subscriptions)
+        #expect(shell.subscriptionsPath.isEmpty)
+        #expect(shell.tabTaps[.subscriptions] == 2)
+        shell.select(.subscriptions)
+        #expect(shell.tabTaps[.subscriptions] == 3)
+    }
+
     @Test func leavingOrRetappingDownloadsEndsASelection() {
         var resets = shell.downloadsReset
         shell.select(.subscriptions)
@@ -167,20 +184,11 @@ import Testing
         #expect(shell.downloadsReset > resets)
     }
 
-    @Test func aNewModeStartsOnHomeWithEmptyStacks() {
-        shell.open(.search)
-        shell.select(.you)
-        shell.open(.channelsManage)
-        shell.resetNavigation()
-        #expect(shell.tab == .home)
-        #expect(shell.homePath.isEmpty && shell.subscriptionsPath.isEmpty && shell.downloadsPath.isEmpty && shell.youPath.isEmpty)
-    }
-
     @Test func groupedDownloadsPlayChannelByChannel() {
         func item(_ id: String, _ channelId: String, _ title: String) -> VideoItem {
             VideoItem(video: Video(id: id, channelId: channelId, channelTitle: title, title: id, publishedAt: nil,
                                    thumbnailURL: nil, isMembersOnly: false),
-                      sent: nil, local: nil, watchedOnMac: false)
+                      local: nil, watched: false)
         }
         let list = [item("v1", "cz", "Zed"), item("v2", "ca", "alpha"), item("v3", "cz", "Zed"), item("v4", "cb", "Beta")]
         let groups = DownloadsScreen.byChannel(list)
@@ -238,16 +246,16 @@ import Testing
     }
 }
 
-/// The Keychain token store, inside the app (StowKit's own test can't reach the Keychain without a host app).
+/// The Keychain item an older version's pairing left, inside the app (StowKit's own test can't reach the Keychain without a host app).
 @Suite struct AppKeychainTests {
-    @Test func savesReadsAndRemovesTheTokens() {
-        let store = KeychainTokenStore(service: "dev.stow.ios.tests.\(UUID().uuidString)")
-        #expect(store.load() == nil)
-        let tokens = AuthTokens(uid: "uid", idToken: "id-token", refreshToken: "refresh-token",
+    @Test func savesReadsAndRemovesTheTokens() throws {
+        let store = KeychainMacPairingTokens(service: "dev.stow.ios.tests.\(UUID().uuidString)")
+        #expect(try store.load() == nil)
+        let tokens = MacPairingTokens(uid: "uid", idToken: "id-token", refreshToken: "refresh-token",
                                 expiresAt: Date(timeIntervalSince1970: 1_800_000_000))
         store.save(tokens)
-        #expect(store.load() == tokens)
+        #expect(try store.load() == tokens)
         store.save(nil)
-        #expect(store.load() == nil)
+        #expect(try store.load() == nil)
     }
 }

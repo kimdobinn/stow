@@ -11,7 +11,8 @@ import os
 /// would share Python and the connection).
 @MainActor
 public final class StreamCache {
-    public typealias Lookup = @MainActor @Sendable (Video) async throws -> StreamInfo
+    /// The flag: the last answer for this video stopped working (`YouTubeTool.streamAgain`).
+    public typealias Lookup = @MainActor @Sendable (Video, Bool) async throws -> StreamInfo
 
     /// Stream URLs count as gone this long before YouTube's expiry, so a video started just
     /// before still has time to load.
@@ -20,11 +21,15 @@ public final class StreamCache {
     public static let defaultLifetime: TimeInterval = 4 * 3600
     /// Prefetches that may start in a minute.
     public static let prefetchesPerMinute = 10
+    /// After YouTube refused a stream for asking too much, nothing is looked up ahead for this long.
+    public nonisolated static let pauseAfterRefusal: TimeInterval = 10 * 60
     /// Streams kept at most (the oldest go first).
     static let keep = 50
 
     /// The real lookup; the repository sets it once it's made.
     var lookup: Lookup
+    /// When YouTube last refused one (`YouTubeTool.streamsRefusedAt`).
+    var refusedAt: @MainActor () -> Date? = { nil }
     private let now: @MainActor () -> Date
     private var entries: [String: Entry] = [:]
     private var running: [String: Running] = [:]
@@ -53,7 +58,7 @@ public final class StreamCache {
             log.info("Stream of \(id, privacy: .public) known already")
             return info
         }
-        let run = running[id] ?? start(video, prefetch: false)
+        let run = running[id] ?? start(video, prefetch: false, again: fresh)
         let token = UUID()
         run.wanted.insert(token)
         run.isPrefetch = false
@@ -70,6 +75,7 @@ public final class StreamCache {
     /// Looks these videos up one at a time in the background, unless known already or being
     /// looked up. Replaces the videos still waiting from the call before (the list moved on).
     public func prefetch(_ videos: [Video]) {
+        guard !isPaused else { return waiting = [] }
         waiting = videos.filter { cached($0.id) == nil && running[$0.id] == nil && !failedPrefetches.contains($0.id) }
         guard !waiting.isEmpty, worker == nil else { return }
         worker = Task(priority: .utility) { [weak self] in await self?.runPrefetches() }
@@ -79,6 +85,7 @@ public final class StreamCache {
     /// the screen's prefetches and with the same limits (a tap's lookup first, a few a minute), so
     /// autoplay and Next start at once. Screen prefetches don't replace it; nil drops it.
     public func lookAhead(_ video: Video?) {
+        guard !isPaused else { return upcoming = nil }
         upcoming = video.flatMap { cached($0.id) == nil && running[$0.id] == nil && !failedPrefetches.contains($0.id) ? $0 : nil }
         guard upcoming != nil, worker == nil else { return }
         worker = Task(priority: .utility) { [weak self] in await self?.runPrefetches() }
@@ -92,6 +99,11 @@ public final class StreamCache {
             return nil
         }
         return entry.info
+    }
+
+    /// YouTube refused a stream lately: only taps ask.
+    private var isPaused: Bool {
+        refusedAt().map { now().timeIntervalSince($0) < Self.pauseAfterRefusal } ?? false
     }
 
     /// Whether a lookup of this video is running (a prefetch or a tap's).
@@ -136,13 +148,13 @@ public final class StreamCache {
         }
     }
 
-    private func start(_ video: Video, prefetch: Bool) -> Running {
+    private func start(_ video: Video, prefetch: Bool, again: Bool = false) -> Running {
         let id = video.id
         let lookup = lookup
         let run = Running(isPrefetch: prefetch)
         run.task = Task(priority: prefetch ? .utility : nil) { [weak self] in
             do {
-                let info = try await lookup(video)
+                let info = try await lookup(video, again)
                 self?.finish(id, run, with: info)
                 return info
             } catch {
@@ -173,6 +185,11 @@ public final class StreamCache {
     private func runPrefetches() async {
         defer { worker = nil }
         while upcoming != nil || !waiting.isEmpty {
+            if isPaused {
+                upcoming = nil
+                waiting = []
+                return
+            }
             // A tap's lookup goes first.
             if running.values.contains(where: { !$0.isPrefetch }) {
                 try? await Task.sleep(for: .milliseconds(300))

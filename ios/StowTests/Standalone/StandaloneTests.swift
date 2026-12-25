@@ -3,8 +3,8 @@ import StowKit
 import Testing
 @testable import Stow
 
-/// The app's side of standalone mode: the new yt-dlp ops, the screens' routing by mode, and the
-/// sign-in's user agent. Nothing here reaches YouTube or Firebase.
+/// The app's side of following channels: the yt-dlp ops, the screens' texts and the sign-in's
+/// user agent. Nothing here reaches YouTube.
 @Suite struct FlatListingTests {
     @Test func parsesTheFlatOpsAnswer() throws {
         let answer = #"{"info":{"_type":"playlist","id":"UULV","entries":[{"id":"abc","live_status":"was_live"}]},"cookiesRejected":true}"#
@@ -178,7 +178,7 @@ import Testing
     }
 }
 
-/// The shell in standalone mode, on a repository with no Firebase and nothing followed.
+/// The shell on a repository with nothing followed.
 @MainActor
 @Suite struct StandaloneShellTests {
     let repository: Repository
@@ -190,26 +190,14 @@ import Testing
         let suite = "standalone-shell-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
-        defaults.set("standalone", forKey: "appMode")
-        repository = Repository(config: nil, youtube: SlowYouTube(), defaults: defaults, directory: directory,
-                                tokenStore: InMemoryTokenStore(), cookieVault: InMemoryCookieVault())
+        repository = Repository(youtube: SlowYouTube(), defaults: defaults, directory: directory,
+                                cookieVault: InMemoryCookieVault())
         shell = Shell(repository: repository)
-    }
-
-    @Test func routesByMode() {
-        #expect(RootView.screen(mode: .choosing, paired: false) == .welcome)
-        #expect(RootView.screen(mode: .mac, paired: false) == .pair)
-        #expect(RootView.screen(mode: .mac, paired: true) == .app)
-        #expect(RootView.screen(mode: .standalone, paired: false) == .app)
-        #expect(repository.mode == .standalone)
-        #expect(repository.remote == nil)
-        #expect(repository.standalone != nil)
     }
 
     @Test func videoMenusCanFollow() {
         let actions = shell.actions
         #expect(actions.follow != nil)
-        #expect(actions.marksAnyWatched)
         #expect(!actions.isFollowing("UCLA_DiR1FfKNvjuUpBHmylQ"))
         shell.follow("UCLA_DiR1FfKNvjuUpBHmylQ", title: "NASA")
         #expect(repository.followedIds == ["UCLA_DiR1FfKNvjuUpBHmylQ"])
@@ -221,29 +209,15 @@ import Testing
     }
 
     @Test func refreshMessages() {
-        #expect(Shell.refreshMessage(.done, mode: .standalone) == "Up to date")
-        #expect(Shell.refreshMessage(.youtubeFailed, mode: .standalone) == "Couldn't reach YouTube. Check the connection.")
-        #expect(Shell.refreshMessage(.slowedDown, mode: .standalone) == "YouTube asked Stow to slow down. It'll try again later.")
-        #expect(Shell.refreshMessage(.failed, mode: .mac) == "Couldn't reach the Mac's Firebase. Check the connection.")
-        #expect(Shell.refreshMessage(.noAnswer, mode: .mac) == "The Mac didn't answer. Is Stow running on it?")
+        #expect(Shell.refreshMessage(.done) == "Up to date")
+        #expect(Shell.refreshMessage(.youtubeFailed) == "Couldn't reach YouTube. Check the connection.")
+        #expect(Shell.refreshMessage(.slowedDown) == "YouTube asked Stow to slow down. It'll try again later.")
+        #expect(Shell.refreshMessage(.failed) == "Couldn't reach YouTube. Check the connection.")
     }
 
-    @Test func launchRoutesOpenStandaloneScreens() {
+    @Test func launchRoutesOpenTheAccountAndChannels() {
         LaunchRoutes.apply(to: shell, repository: repository, arguments: ["Stow", "-open", "account,channels-manage,import,add-channel"])
         #expect(shell.homePath == [.account, .channelsManage, .importChannels])
         #expect(shell.addingChannel)
-    }
-
-    @Test func aMacModeShellHasNoFollow() {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "mac-shell-\(UUID().uuidString)")
-        let suite = "mac-shell-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        let demo = Repository(config: nil, youtube: SlowYouTube(), demo: true, defaults: defaults, directory: directory,
-                              tokenStore: InMemoryTokenStore(), cookieVault: InMemoryCookieVault())
-        let actions = Shell(repository: demo).actions
-        #expect(actions.follow == nil)
-        #expect(!actions.marksAnyWatched)
-        #expect(demo.mode == .mac)
     }
 }

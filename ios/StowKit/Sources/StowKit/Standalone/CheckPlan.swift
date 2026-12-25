@@ -24,10 +24,11 @@ public struct CheckPlan: Equatable, Sendable {
 
     /// By channel id, in the order given.
     public var channels: [(id: String, feeds: Feeds)]
-    /// YouTube's Home and Subscriptions.
+    /// YouTube's Home and Subscriptions: only when asked for (a pull, a sign-in). Otherwise they're
+    /// read on their own, more often than the channels (`AccountFeed.interval`).
     public var accountFeeds: Bool
     public var history: Bool
-    /// Looks up members-only videos' access after the members feeds or Home and Subscriptions.
+    /// Looks up the access of members-only videos found since.
     public var accessChecks: Bool
 
     public static func == (a: CheckPlan, b: CheckPlan) -> Bool {
@@ -37,13 +38,12 @@ public struct CheckPlan: Equatable, Sendable {
 
     public func feeds(_ channelId: String) -> Feeds? { channels.first { $0.id == channelId }?.feeds }
 
-    // The schedule (the Mac's numbers where it has them).
+    // The schedule
     public static let checkInterval: TimeInterval = 15 * 60
     public static let streamsInterval: TimeInterval = 6 * 3600
     public static let streamsPullInterval: TimeInterval = 3600
     public static let membersInterval: TimeInterval = 60 * 60
     public static let membersPullInterval: TimeInterval = 15 * 60
-    public static let feedsInterval: TimeInterval = 20 * 60
     public static let historyInterval: TimeInterval = 15 * 60
     /// A channel whose members feeds are skipped (not a member, or no members playlist) is looked at again after this.
     public static let membersSkip: TimeInterval = 7 * 86_400
@@ -54,15 +54,13 @@ public struct CheckPlan: Equatable, Sendable {
         public var syncWatched: Bool
         public var pendingMarks: Bool
         public var lastWatchSync: Date?
-        public var feedsLoadedAt: Date?
 
         public init(state: AccountState, syncWatched: Bool = true, pendingMarks: Bool = false,
-                    lastWatchSync: Date? = nil, feedsLoadedAt: Date? = nil) {
+                    lastWatchSync: Date? = nil) {
             self.state = state
             self.syncWatched = syncWatched
             self.pendingMarks = pendingMarks
             self.lastWatchSync = lastWatchSync
-            self.feedsLoadedAt = feedsLoadedAt
         }
     }
 
@@ -96,13 +94,7 @@ public struct CheckPlan: Equatable, Sendable {
             }
             return (id, feeds)
         }
-        let accountFeeds: Bool
-        switch trigger {
-        case _ where !signedIn: accountFeeds = false
-        case .signIn, .pull: accountFeeds = true
-        case .launch, .foreground, .tick: accountFeeds = due(account.feedsLoadedAt, feedsInterval)
-        case .background, .channelAdded: accountFeeds = false
-        }
+        let accountFeeds = signedIn && (trigger == .signIn || trigger == .pull)
         let history: Bool
         if !signedIn || !account.syncWatched || trigger == .channelAdded {
             history = false
@@ -111,8 +103,7 @@ public struct CheckPlan: Equatable, Sendable {
         } else {
             history = account.pendingMarks || due(account.lastWatchSync, historyInterval)
         }
-        let accessChecks = !background && signedIn && (accountFeeds || planned.contains { $0.feeds.members })
-        return CheckPlan(channels: planned, accountFeeds: accountFeeds, history: history, accessChecks: accessChecks)
+        return CheckPlan(channels: planned, accountFeeds: accountFeeds, history: history, accessChecks: signedIn && !background)
     }
 
     /// The minute timer and the background task come about every 15 minutes, and a check takes a

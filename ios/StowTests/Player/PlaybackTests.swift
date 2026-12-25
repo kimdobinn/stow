@@ -18,8 +18,8 @@ import Testing
         let directory = FileManager.default.temporaryDirectory.appending(path: "playback-tests-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let defaults = UserDefaults(suiteName: "playback-tests-\(UUID().uuidString)")!
-        repository = Repository(config: nil, youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
-                                directory: directory, tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        repository = Repository(youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
+                                directory: directory, network: FixedNetwork(.offline))
         repository.start()
         shell = Shell(repository: repository)
         controller = PlaybackController(repository: repository)
@@ -208,7 +208,7 @@ import Testing
     @Test func saysWhatItWaitsFor() {
         let item = VideoItem(video: Video(id: "x", channelId: "c", channelTitle: "C", title: "T", publishedAt: nil,
                                           thumbnailURL: nil, isMembersOnly: false),
-                             sent: nil, local: LocalVideo(id: "x", state: .queued, sentAt: .now), watchedOnMac: false)
+                             local: LocalVideo(id: "x", state: .queued, sentAt: .now), watched: false)
         #expect(DownloadText.waiting(item, hold: .none) == "Waiting to download")
         #expect(DownloadText.waiting(item, hold: .waitingForWiFi) == "Waiting for Wi-Fi")
         #expect(DownloadText.waiting(item, hold: .noConnection) == "Waiting for a connection")
@@ -223,11 +223,11 @@ import Testing
     @Test func runningOutOfTimePausesUntilTheAppIsBack() {
         let defaults = UserDefaults(suiteName: "wait-tests-\(UUID().uuidString)")!
         let directory = FileManager.default.temporaryDirectory.appending(path: "wait-tests-\(UUID().uuidString)")
-        let repository = Repository(config: nil, youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
-                                    directory: directory, tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline))
+        let repository = Repository(youtube: YtDlpTool(ytdlp: FakeYtDlp()), demo: true, defaults: defaults,
+                                    directory: directory, network: FixedNetwork(.offline))
         repository.start()
         let keeper = BackgroundDownloads(repository: repository)
-        // The demo queues one sent video, which waits for a network here.
+        // The demo queues one video, which waits for a network here.
         #expect(!repository.downloads.queuedIds.isEmpty)
         keeper.timeRunningOut()
         #expect(repository.downloads.isSuspended)

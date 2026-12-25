@@ -2,7 +2,7 @@ import StowKit
 import SwiftUI
 
 /// Like YouTube's Subscriptions: new videos from every channel you subscribe to (YouTube's feed)
-/// and every channel on the Mac, newest first. The channel pictures on top filter it; "All"
+/// and every channel followed here, newest first. The channel pictures on top filter it; "All"
 /// lists the channels.
 struct SubscriptionsScreen: View {
     @Environment(Repository.self) private var repository
@@ -32,7 +32,7 @@ struct SubscriptionsScreen: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 8)
                         }
-                        Button("All") { shell.open(repository.mode == .standalone ? .channelsManage : .channels) }
+                        Button("All") { shell.open(.channelsManage) }
                             .font(.body.weight(.medium))
                             .padding(.horizontal, 14)
                             .accessibilityLabel("All channels")
@@ -51,10 +51,9 @@ struct SubscriptionsScreen: View {
                     .padding(.vertical, 6)
                 }
                 if shown.isEmpty {
-                    EmptyState(repository.mode == .standalone ? "No videos yet. Follow channels, or pull down to check them."
-                                                              : "No videos yet. Pull down to ask the Mac for new ones.")
+                    EmptyState("No videos yet. Follow channels, or pull down to check them.")
                 }
-                ForEach(shown) { VideoCard(item: $0, actions: actions) }
+                FeedVideos(items: shown, actions: actions)
                 if !shown.isEmpty {
                     Text("That's everything for now. Pull up for new videos.")
                         .font(.footnote)
@@ -65,7 +64,7 @@ struct SubscriptionsScreen: View {
                         .padding(.vertical, 28)
                 }
             }
-            .pullUpToRefresh { await shell.refresh() }
+            .pullUpToRefresh(tab: .subscriptions) { await shell.refresh() }
         }
         .prefetchesStreams()
         .background(colors.background)
@@ -114,43 +113,5 @@ private struct ChannelBubble: View {
         .buttonStyle(.plain)
         .accessibilityLabel(channel.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-/// Every channel: the Mac's, then the rest you subscribe to.
-struct ChannelsScreen: View {
-    @Environment(Repository.self) private var repository
-    @Environment(\.stowColors) private var colors
-
-    var body: some View {
-        let counts = Dictionary(grouping: repository.everything, by: \.video.channelId).mapValues(\.count)
-        List(repository.subscribedChannels) { channel in
-            NavigationLink(value: Route.channel(channel.id)) {
-                HStack(spacing: 14) {
-                    ChannelAvatar(url: channel.avatarURL, name: channel.title, size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(channel.title)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(colors.text)
-                            .lineLimit(1)
-                        Text(Format.count(counts[channel.id] ?? 0, "recent video"))
-                            .font(.caption)
-                            .foregroundStyle(colors.secondaryText)
-                    }
-                }
-            }
-            .listRowBackground(colors.background)
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(colors.background)
-        .overlay {
-            if repository.subscribedChannels.isEmpty {
-                EmptyState(repository.mode == .standalone ? "No channels yet: follow some, or sign in to YouTube for your feeds."
-                                                          : "No channels yet: they come from the Mac and your YouTube feeds.")
-            }
-        }
-        .navigationTitle("All channels")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

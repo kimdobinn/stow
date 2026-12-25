@@ -35,7 +35,8 @@ struct PastStreamsFetcher: Sendable {
                          title: original?.title ?? entry.title ?? entry.id,
                          publishedAt: original?.publishedAt ?? entry.timestamp.map(Date.init(timeIntervalSince1970:)),
                          thumbnailURL: original?.thumbnailURL ?? URL(string: "https://i.ytimg.com/vi/\(entry.id)/hqdefault.jpg"),
-                         isMembersOnly: false, liveStatus: .wasLive, duration: entry.duration)
+                         isMembersOnly: false, liveStatus: .wasLive, duration: entry.duration,
+                         hasApproximateDate: original?.publishedAt == nil && entry.timestamp != nil ? true : nil)
         }
     }
 

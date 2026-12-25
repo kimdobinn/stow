@@ -22,7 +22,6 @@ final class FakeAlarmHost: AlarmHost {
     var watched: [String] = []
     var logs: [String] = []
     var problems: [String] = []
-    var pushes: [[String: String]] = []
     var refreshes = 0
 
     init(alarm: AlarmSettings = .default, channels: [Channel] = [alarmChannel()], state: AppState = .empty) {
@@ -42,7 +41,6 @@ final class FakeAlarmHost: AlarmHost {
 
     func logAlarm(_ level: LogLevel, _ message: String) { logs.append("\(level.rawValue): \(message)") }
     func notifyAlarmProblem(title: String, body: String) { problems.append(title) }
-    func pushToPhones(_ data: [String: String]) { pushes.append(data) }
 }
 
 final class FakeAlarmPlayer: AlarmPlayer {
@@ -78,13 +76,6 @@ final class FakeAlarmPlayer: AlarmPlayer {
 
     func nowPlaying() async -> NowPlaying? { current.withLock { $0 } }
     func perform(_ action: PlaybackAction) async { actions.withLock { $0.append(action) } }
-}
-
-/// Records the phases the controller reports.
-@MainActor
-final class FakeAlarmRemote: AlarmRemoteService {
-    var phases: [AlarmPhase] = []
-    func alarmPhaseChanged(_ phase: AlarmPhase, run: any AlarmRunControl) { phases.append(phase) }
 }
 
 @MainActor
@@ -185,7 +176,6 @@ struct FakeAlarmServices {
     let keepAlive = FakeAlarmKeepAlive()
     let power = FakeAlarmPower()
     let details = FakeAlarmDetails()
-    let remote = FakeAlarmRemote()
 
     init(outputs: [AudioOutput] = [alarmJBL, alarmCRG, alarmMonitor, alarmBuiltIn]) {
         self.outputs = FakeAlarmOutputs(outputs)
@@ -194,6 +184,6 @@ struct FakeAlarmServices {
 
     var services: AlarmServices {
         AlarmServices(player: player, sound: sound, outputs: outputs, speaker: speaker, keepAlive: keepAlive,
-                      power: power, videoDetails: details, remote: remote)
+                      power: power, videoDetails: details)
     }
 }

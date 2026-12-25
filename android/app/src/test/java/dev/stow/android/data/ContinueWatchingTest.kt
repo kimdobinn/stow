@@ -14,10 +14,10 @@ class ContinueWatchingTest {
 
     private fun streamed(id: String, positionMs: Long, durationMs: Long = 600_000, at: Long = 0, watched: Boolean = false,
                          seconds: Long? = 600, live: String? = null) =
-        VideoItem(video(id, seconds, live), null, null, watched, saved = SavedPosition(positionMs, durationMs, at))
+        VideoItem(video(id, seconds, live), null, watched, saved = SavedPosition(positionMs, durationMs, at))
 
     private fun downloaded(id: String, positionMs: Long, durationMs: Long = 600_000, at: Long = 0) =
-        VideoItem(video(id), null, LocalVideo(id, DownloadState.DOWNLOADED, positionMs = positionMs, durationMs = durationMs, updatedAt = at), false)
+        VideoItem(video(id), LocalVideo(id, DownloadState.DOWNLOADED, positionMs = positionMs, durationMs = durationMs, updatedAt = at), false)
 
     @Test fun onlyVideosPartwayThrough() {
         val items = listOf(

@@ -2,7 +2,7 @@ import Foundation
 
 /// Pure list logic for Home, Subscriptions and channel pages.
 public enum Feeds {
-    /// YouTube's Subscriptions feed (newest first, mostly undated) with your Mac channels' videos
+    /// YouTube's Subscriptions feed (newest first, mostly undated) with your followed channels' videos
     /// it doesn't have (dated) slotted in by date. An undated feed video counts as being as old as
     /// the dated one above it, so YouTube's own order is kept.
     public static func subscriptions(feed: [VideoItem], channelVideos: [VideoItem]) -> [VideoItem] {
@@ -35,10 +35,10 @@ public enum Feeds {
     /// Rough download size, when yt-dlp can't say: about 3 Mbit/s for 1080p H.264 with AAC.
     public static func estimatedBytes(durationMs: Int) -> Int64 { Int64(durationMs / 1000) * 3_000_000 / 8 }
 
-    /// Newest first by upload date, else by when it was sent (undated last), keeping the given
+    /// Newest first by upload date (undated last), keeping the given
     /// order among equals.
     public static func newestFirst(_ items: [VideoItem]) -> [VideoItem] {
-        stableSorted(items) { ($0.sortDate ?? .distantPast) > ($1.sortDate ?? .distantPast) }
+        stableSorted(items) { ($0.video.publishedAt ?? .distantPast) > ($1.video.publishedAt ?? .distantPast) }
     }
 
     /// Downloads in the order picked under Downloads.

@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Search
@@ -33,7 +31,6 @@ import androidx.compose.material.icons.rounded.Subscriptions
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -50,10 +47,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,9 +82,7 @@ import dev.stow.android.data.Feeds
 import dev.stow.android.data.SearchFilters
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.MoreVert
 import dev.stow.android.data.VideoItem
-import kotlinx.coroutines.delay
 
 /** A tab's large title with its toolbar buttons (search, settings), as in iOS. */
 @Composable
@@ -140,13 +132,13 @@ fun BackTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
 }
 
 /**
- * Pull down at the top, or pull up at the end of the list: with the Mac, asks it to check every
- * channel and YouTube's feeds now and waits for it; on its own, the phone checks them. After a
- * pull at the end, the list goes back to the top, where the fresh batch is.
+ * Pull down at the top, or pull up at the end of the list: reads YouTube's feeds and checks every
+ * channel now. After a pull at the end, the list goes back to the top, where the fresh batch is.
+ * On `tab`'s first screen, its tab tapped again goes to the top, and refreshes once there.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Refreshable(onRefresh: suspend () -> Unit = {}, content: @Composable (LazyListState) -> Unit) {
+fun Refreshable(onRefresh: suspend () -> Unit = {}, tab: String? = null, content: @Composable (LazyListState) -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     var fromEnd by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -156,6 +148,7 @@ fun Refreshable(onRefresh: suspend () -> Unit = {}, content: @Composable (LazyLi
         PullUp(threshold = restPx, busy = { refreshing }, onPull = { fromEnd = true; refreshing = true })
     }
     pullUp.onArmed = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+    OnTabTap(tab, listState, refreshing) { refreshing = true }
     LaunchedEffect(refreshing) {
         if (refreshing) {
             onRefresh()
@@ -186,10 +179,9 @@ fun HomeScreen(
     actions: VideoActions, todaySeconds: Long,
     onReport: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit,
     onRefresh: suspend () -> Unit, onNewGroup: () -> Unit, onEditGroup: (String) -> Unit,
-    alarmMac: String? = null, onRemote: () -> Unit = {},
     update: String? = null, onUpdate: () -> Unit = {}, onHideUpdate: () -> Unit = {},
-    /** Standalone mode's banners and empty state; null with the Mac. */
-    standalone: StandaloneHome? = null,
+    /** The account's banners and the empty state. */
+    notes: HomeNotes,
     /** Videos you're partway through, for the shelf above the feed (hidden when empty). */
     continueWatching: List<VideoItem> = emptyList(),
     onRemoveFromContinueWatching: (VideoItem) -> Unit = {},
@@ -203,17 +195,13 @@ fun HomeScreen(
         LargeTitleBar("Home", onSearch, onSettings)
         // The banners open and fold away (the feed slides with them) instead of popping; each keeps
         // its last text while it folds.
-        val lastAlarm = rememberLast(alarmMac)
-        Appear(alarmMac != null, enter = Motion.ExpandIn, exit = Motion.CollapseOut) { lastAlarm?.let { AlarmBanner(it, onRemote) } }
         val lastUpdate = rememberLast(update)
         Appear(update != null, enter = Motion.ExpandIn, exit = Motion.CollapseOut) { lastUpdate?.let { UpdateBanner(it, onUpdate, onHideUpdate) } }
-        val lastStandalone = rememberLast(standalone)
-        Appear(standalone?.expiredBanner == true, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
-            lastStandalone?.let { ExpiredBanner(it.onSignIn, it.onDismissExpired) }
+        Appear(notes.expiredBanner, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
+            ExpiredBanner(notes.onSignIn, notes.onDismissExpired)
         }
-        Appear(standalone != null && !standalone.expiredBanner && standalone.signInPrompt && !standalone.signedIn,
-               enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
-            lastStandalone?.let { SignInPromptCard(it.onSignIn, it.onDismissPrompt) }
+        Appear(!notes.expiredBanner && notes.signInPrompt && !notes.signedIn, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
+            SignInPromptCard(notes.onSignIn, notes.onDismissPrompt)
         }
         ChipRow {
             Chip("All", group == null, onClick = { groupId = null })
@@ -227,7 +215,7 @@ fun HomeScreen(
         val columns = cardColumns
         // Only the recommendations go on and on, as on YouTube; a group ends at its channels' newest.
         val homeMore = more?.takeIf { group == null && recommended.isNotEmpty() }
-        Refreshable(onRefresh) { listState ->
+        Refreshable(onRefresh, tab = "home") { listState ->
             LoadMoreNearEnd(listState, homeMore, recommended.size)
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
@@ -236,31 +224,24 @@ fun HomeScreen(
                     if (continueWatching.isNotEmpty()) item(key = "continue-watching", contentType = "shelf") {
                         ContinueWatchingShelf(continueWatching, actions, onRemoveFromContinueWatching, itemMotion())
                     }
-                    // YouTube's recommendations; your channels' newest until the Mac has shared them.
+                    // YouTube's recommendations; your channels' newest until they're read, or signed out.
                     val videos = recommended.ifEmpty { everything.filter { !it.watched } }
-                    if (standalone != null && standalone.followsNone && videos.isEmpty()) {
-                        item(key = "follow-some") { Box(itemMotion()) { FollowSomeChannels(standalone, onSearch) } }
+                    if (notes.followsNone && videos.isEmpty()) {
+                        item(key = "follow-some") { Box(itemMotion()) { FollowSomeChannels(notes, onSearch) } }
                         return@LazyColumn
                     }
                     if (recommended.isEmpty()) {
-                        val note = when {
-                            standalone == null -> "YouTube's recommendations come through the Mac: keep Stow there signed in to YouTube. Until then, here's what's new from your channels."
-                            standalone.signedIn -> "YouTube's recommendations show here after the next check. Until then, here's what's new from your channels."
-                            else -> "What's new from your channels. Sign in to YouTube in Settings to see its recommendations here too."
-                        }
+                        val note = if (notes.signedIn) "YouTube's recommendations show here after the next check. Until then, here's what's new from your channels."
+                                   else "What's new from your channels. Sign in to YouTube in Settings to see its recommendations here too."
                         item(key = "no-recs") {
                             Text(note, style = StowType.footnote, color = Stow.colors.secondaryText, modifier = itemMotion().padding(horizontal = 16.dp, vertical = 4.dp))
                         }
                     }
                     // New videos after a refresh fade in while the rest slide down; switching chips fades one list into the other.
-                    videoCards(videos, columns, { "all-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
+                    videoCards(videos, columns, { "all-" + it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                     moreOrEnd(homeMore) {
-                        EndNote(modifier = itemMotion(), text = when {
-                                    standalone != null && videos.isEmpty() -> "Nothing here yet. Pull down to check your channels."
-                                    standalone != null -> "That's everything for now. Pull up to check for new videos."
-                                    videos.isEmpty() -> "Nothing here yet. Pull down to ask the Mac for videos."
-                                    else -> "That's everything for now. Pull up for a fresh batch."
-                                })
+                        EndNote(modifier = itemMotion(), text = if (videos.isEmpty()) "Nothing here yet. Pull down to check your channels."
+                                                                      else "That's everything for now. Pull up to check for new videos.")
                     }
                 } else {
                     val videos = Feeds.group(group, everything)
@@ -274,12 +255,12 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        videoCards(fresh, columns, { "g-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
+                        videoCards(fresh, columns, { "g-" + it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                         item(key = "caught-up") {
                             CaughtUp(todaySeconds, watched.size, showWatched, onToggle = { showWatched = !showWatched }, onReport = onReport,
                                      what = "That's everything new from ${group.name}.", modifier = itemMotion())
                         }
-                        if (showWatched) videoCards(watched, columns, { "gw-" + it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
+                        if (showWatched) videoCards(watched, columns, { "gw-" + it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                     }
                 }
             }
@@ -287,12 +268,12 @@ fun HomeScreen(
     }
 }
 
-/** What Home shows only in standalone mode. */
-data class StandaloneHome(
+/** What Home says about the account and the channels. */
+data class HomeNotes(
     val signedIn: Boolean,
     /** YouTube signed the phone out, and the banner wasn't closed. */
     val expiredBanner: Boolean,
-    /** Just switched from the Mac: offer the phone's own sign-in. */
+    /** Just taken over from the Mac: offer the phone's own sign-in. */
     val signInPrompt: Boolean,
     val followsNone: Boolean,
     val onSignIn: () -> Unit,
@@ -315,7 +296,7 @@ private fun ExpiredBanner(onSignIn: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** After switching from the Mac: its sign-in stayed there. */
+/** After taking over from the Mac: its sign-in stayed there. */
 @Composable
 private fun SignInPromptCard(onSignIn: () -> Unit, onDismiss: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
@@ -329,33 +310,24 @@ private fun SignInPromptCard(onSignIn: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** Standalone Home before any channel is followed. */
+/** Home on a new phone: sign in, or follow channels without an account. */
 @Composable
-private fun FollowSomeChannels(standalone: StandaloneHome, onSearch: () -> Unit) {
+private fun FollowSomeChannels(notes: HomeNotes, onSearch: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Follow channels to see their new videos here", style = StowType.title3, color = Stow.colors.text, textAlign = TextAlign.Center)
+        Text(if (notes.signedIn) "Follow channels to see their new videos here" else "Sign in to YouTube for your Home and Subscriptions, or just follow some channels",
+             style = StowType.title3, color = Stow.colors.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
-        PillButton("Add a channel", Icons.Filled.Add, standalone.onAddChannel, filled = true)
-        if (standalone.signedIn) {
+        if (!notes.signedIn) {
+            PillButton("Sign in to YouTube", null, notes.onSignIn, filled = true)
             Spacer(Modifier.height(10.dp))
-            PillButton("Import from YouTube", Icons.Rounded.Subscriptions, standalone.onImport)
+        }
+        PillButton("Add a channel", Icons.Filled.Add, notes.onAddChannel, filled = notes.signedIn)
+        if (notes.signedIn) {
+            Spacer(Modifier.height(10.dp))
+            PillButton("Import from YouTube", Icons.Rounded.Subscriptions, notes.onImport)
         }
         Spacer(Modifier.height(10.dp))
         PillButton("Search YouTube", Icons.Rounded.Search, onSearch)
-    }
-}
-
-/** While the Mac's alarm plays (its push came in the last two hours): one tap to the remote. */
-@Composable
-private fun AlarmBanner(macName: String, onOpen: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
-            .background(Stow.colors.chip).clickable(onClick = onOpen).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Alarm, contentDescription = null, tint = Stow.colors.accent, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
-        Text("Alarm playing on $macName", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text,
-             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(" · Open remote", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color3D(), maxLines = 1)
     }
 }
 
@@ -383,18 +355,18 @@ private fun CaughtUp(todaySeconds: Long, watchedCount: Int, showingWatched: Bool
     }
 }
 
-/** A channel on the Subscriptions row: one of the Mac's, or one from YouTube's feed. */
+/** A channel on the Subscriptions row: one you follow, or one from YouTube's feed. */
 data class SubscriptionChannel(val id: String, val title: String, val avatarUrl: String?)
 
 /**
  * Like YouTube's Subscriptions: new videos from every channel you subscribe to (YouTube's feed) and
- * every channel on the Mac, newest first. Channel avatars on top filter it; "All" lists them.
+ * every channel you follow, newest first. Channel avatars on top filter it; "All" lists them.
  */
 @Composable
 fun SubscriptionsScreen(
     feed: List<VideoItem>, channels: List<SubscriptionChannel>, actions: VideoActions,
     onAllChannels: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onRefresh: suspend () -> Unit,
-    emptyText: String = "No videos yet. Pull down to ask the Mac for new ones.",
+    emptyText: String,
     endText: String = "That's everything for now. Pull up for new videos.",
     /** YouTube's next pages of the feed (older videos); null when there's no asking for them. */
     more: MorePages? = null,
@@ -439,12 +411,12 @@ fun SubscriptionsScreen(
         val columns = cardColumns
         // One channel's row ends at what's loaded; the whole feed goes on into older pages.
         val feedMore = more?.takeIf { selected == null && shown.isNotEmpty() }
-        Refreshable(onRefresh) { listState ->
+        Refreshable(onRefresh, tab = "subscriptions") { listState ->
             LoadMoreNearEnd(listState, feedMore, shown.size)
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = tabBarPadding()) {
                 topAnchor()
                 if (shown.isEmpty()) item(key = "empty") { Box(itemMotion()) { EmptyState(emptyText) } }
-                videoCards(shown, columns, { it.id }) { v, m -> VideoCard(v, avatars[v.video.channelId], actions, m) }
+                videoCards(shown, columns, { it.id }) { v, m -> FeedVideo(v, avatars[v.video.channelId], actions, m) }
                 if (shown.isNotEmpty()) moreOrEnd(feedMore) { EndNote(endText, itemMotion()) }
             }
         }
@@ -500,27 +472,6 @@ private fun EndNote(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Color3D() = Stow.colors.accent
 
-/** Every channel: the Mac's, then the rest you subscribe to. */
-@Composable
-fun ChannelsScreen(channels: List<SubscriptionChannel>, counts: Map<String, Int>, onOpen: (String) -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        BackTopBar("All channels", onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = tabBarPadding()) {
-            items(channels, key = { it.id }) { channel ->
-                Row(itemMotion().fillMaxWidth().clickable { onOpen(channel.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    ChannelAvatar(channel.avatarUrl, 48.dp, name = channel.title)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(channel.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1)
-                        Text(Format.count(counts[channel.id] ?: 0, "recent video"), fontSize = 12.sp, color = Stow.colors.secondaryText, maxLines = 1)
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** How many grey placeholder rows show while a list loads. */
 private const val PLACEHOLDERS = 5
 
@@ -528,21 +479,11 @@ private enum class ChannelTab(val label: String) { VIDEOS("Videos"), LIVE("Live"
 
 /** What a channel's page loads and shows (pure, so it's tested). */
 object ChannelPageRules {
-    /**
-     * What the page loads on: again on a retry, and in standalone when the channel stops being
-     * followed (removed from its own page), so it shows YouTube's videos and Follow like any other
-     * channel. `followed` is null with the Mac, whose channels come and go with its own checks.
-     */
-    data class LoadKey(val attempt: Int, val followed: Boolean?)
-
-    fun loadKey(attempt: Int, standalone: Boolean, followed: Boolean) = LoadKey(attempt, followed.takeIf { standalone })
-
     /** A channel that isn't followed gets its latest videos from YouTube; a followed one has its own. */
     fun loads(followed: Boolean) = !followed
 
-    /** The header (and Follow) shows for a followed channel, one with videos, or in standalone, one whose name is known (while loading). */
-    fun showsHeader(followed: Boolean, hasVideos: Boolean, standalone: Boolean, title: String) =
-        followed || hasVideos || (standalone && title.isNotEmpty())
+    /** The header (and Follow) shows for a followed channel, one with videos, or one whose name is known (while loading). */
+    fun showsHeader(followed: Boolean, hasVideos: Boolean, title: String) = followed || hasVideos || title.isNotEmpty()
 
     /** The name to show: the current one, or the last one seen (it stays after unfollowing). */
     fun title(current: String, lastSeen: String) = current.ifEmpty { lastSeen }
@@ -553,14 +494,12 @@ object ChannelPageRules {
 fun ChannelScreen(
     channel: Channel?, title: String, videos: List<VideoItem>, actions: VideoActions,
     groupNames: List<String>, onGroups: () -> Unit, onBack: () -> Unit,
-    /** For a channel the Mac doesn't follow: its latest videos, loaded from YouTube on the phone. */
+    /** For a channel you don't follow: its latest videos, loaded from YouTube. */
     page: ChannelPage? = null, loading: Boolean = false, loadError: String? = null, onRetry: () -> Unit = {},
     /** Its picture, as last seen (kept after unfollowing while YouTube's page loads). */
     avatarUrl: String? = null,
-    /** Standalone: Follow / Following, and pull to check the channels. */
+    /** Follow / Following, and pull to check the channels. */
     follow: FollowState? = null, onRefresh: (suspend () -> Unit)? = null,
-    /** "Download new videos automatically": on or off, for a followed channel (null: not offered). */
-    autoDownload: Boolean? = null, onAutoDownload: (Boolean) -> Unit = {},
 ) {
     var oldestFirst by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(ChannelTab.VIDEOS) }
@@ -568,7 +507,7 @@ fun ChannelScreen(
     val listed = if (tab == ChannelTab.LIVE) streams else uploads
     Column(Modifier.fillMaxSize()) {
         BackTopBar(title, onBack)
-        if (!ChannelPageRules.showsHeader(channel != null, videos.isNotEmpty(), follow != null, title)) {
+        if (!ChannelPageRules.showsHeader(channel != null, videos.isNotEmpty(), title)) {
             when {
                 // Grey rows shaped like the videos while they load, so the page doesn't jump when they come.
                 loading -> Column(Modifier.padding(top = 8.dp)) { repeat(PLACEHOLDERS) { PlaceholderRow() } }
@@ -586,13 +525,6 @@ fun ChannelScreen(
                         Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(channel?.handle ?: page?.handle, Format.count(videos.size, "recent video")).joinToString(" · "),
                              fontSize = 13.sp, color = Stow.colors.secondaryText)
-                        Appear(autoDownload == true, enter = Motion.ExpandIn, exit = Motion.CollapseOut) {
-                            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.Download, contentDescription = null, tint = Stow.colors.secondaryText, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("New videos download automatically", fontSize = 13.sp, color = Stow.colors.secondaryText)
-                            }
-                        }
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             follow?.let { FollowPill(it) }
@@ -600,14 +532,9 @@ fun ChannelScreen(
                                        if (groupNames.isEmpty()) Icons.Filled.Add else Icons.Rounded.Check, onGroups)
                         }
                     }
-                    if (autoDownload != null) ChannelMenu(autoDownload, onAutoDownload)
                 }
                 if (channel == null) {
-                    Text(when {
-                             follow != null -> "Not followed yet: these are its latest videos on YouTube. Follow it and Stow checks it for new ones."
-                             page != null -> "Not followed on the Mac yet. Add it to a group and the Mac follows it."
-                             else -> "Not followed on the Mac yet: these are its videos from your YouTube feeds and searches. Add it to a group and the Mac follows it."
-                         },
+                    Text("Not followed yet: these are its latest videos on YouTube. Follow it and Stow checks it for new ones.",
                          fontSize = 13.sp, color = Stow.colors.secondaryText, modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 ChipRow {
@@ -633,34 +560,7 @@ fun ChannelScreen(
     }
 }
 
-/** A followed channel's ⋮ menu: "Download new videos automatically", ticked while it's on. */
-@Composable
-private fun ChannelMenu(autoDownload: Boolean, onAutoDownload: (Boolean) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(androidx.compose.material.icons.Icons.Filled.MoreVert, contentDescription = "Channel options", tint = Stow.colors.secondaryText)
-        }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            androidx.compose.material3.DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("Download new videos automatically")
-                        Text("Each new one, as if you tapped Download", style = StowType.footnote, color = Stow.colors.secondaryText)
-                    }
-                },
-                leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
-                trailingIcon = { if (autoDownload) Icon(Icons.Rounded.Check, contentDescription = "On", tint = Stow.colors.accent) },
-                onClick = {
-                    open = false
-                    onAutoDownload(!autoDownload)
-                },
-            )
-        }
-    }
-}
-
-/** Standalone: whether this phone follows the channel, and the two ways to change it. */
+/** Whether this phone follows the channel, and the two ways to change it. */
 data class FollowState(val followed: Boolean, val onFollow: () -> Unit, val onUnfollow: () -> Unit)
 
 /** "Follow" (the screen's primary action) or "Following", whose menu removes the channel. */
@@ -828,7 +728,7 @@ fun SearchScreen(
                         }
                         else -> {
                             val resultActions = actions.copy(play = { onPlay(results, it) })
-                            videoCards(results, columns, { "r-" + it.id }) { v, m -> VideoCard(v, LocalChannelAvatars.current[v.video.channelId], resultActions, m) }
+                            videoCards(results, columns, { "r-" + it.id }) { v, m -> FeedVideo(v, LocalChannelAvatars.current[v.video.channelId], resultActions, m) }
                             item("note") { Box(itemMotion()) { EmptyState("Shorts and live streams are left out.", PaddingValues(24.dp)) } }
                         }
                     }

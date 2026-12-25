@@ -1,21 +1,17 @@
 import Foundation
 
-/// The signed-in account's YouTube Home recommendations and Subscriptions feed, through yt-dlp
-/// (`:ytrec`, `:ytsubs`) with the same cookies as the members-only feeds.
+/// The signed-in account's YouTube Home or Subscriptions through yt-dlp (`:ytrec`, `:ytsubs`) with
+/// the same cookies as the members-only feeds: for when FeedPageReader can't read YouTube's page,
+/// and for more of Home than its first page.
 struct AccountFeedClient: Sendable {
     let ytdlp: YTDLP
 
-    func fetch(cookiesFile: URL, limit: Int) async throws -> AccountFeeds {
-        async let recommended = list(":ytrec", cookiesFile: cookiesFile, limit: limit)
-        async let subscriptions = list(":ytsubs", cookiesFile: cookiesFile, limit: limit)
-        return AccountFeeds(recommended: try await recommended, subscriptions: try await subscriptions)
-    }
-
-    private func list(_ feed: String, cookiesFile: URL, limit: Int) async throws -> [FeedVideo] {
+    func fetch(_ feed: AccountFeedKind, cookiesFile: URL, limit: Int) async throws -> [FeedVideo] {
         let cookies = try CookieCopy.make(of: cookiesFile)
         defer { try? FileManager.default.removeItem(at: cookies) }
         let output = try await ytdlp.run(["--cookies", cookies.path, "--flat-playlist", "-J",
-                                          "--playlist-end", String(limit), feed], timeout: .seconds(60))
+                                          "--playlist-end", String(limit),
+                                          feed == .home ? ":ytrec" : ":ytsubs"], timeout: .seconds(60))
         if output.cookiesRejected { throw StowError.authExpired }
         return try Self.parse(feedJSON: output.stdout)
     }

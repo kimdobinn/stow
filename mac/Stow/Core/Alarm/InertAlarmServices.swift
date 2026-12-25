@@ -24,7 +24,7 @@ extension AlarmServices {
     private static func make(outputs: [AudioOutput], devices: [BluetoothAudioDevice]) -> AlarmServices {
         AlarmServices(player: InertPlayer(), sound: InertSound(), outputs: InertOutputs(list: outputs),
                       speaker: InertSpeaker(devices: devices), keepAlive: InertKeepAlive(), power: InertPower(),
-                      videoDetails: InertVideoDetails(), remote: InertAlarmRemote())
+                      videoDetails: InertVideoDetails())
     }
 }
 
@@ -82,10 +82,4 @@ private final class InertPower: PowerService {
 
 private struct InertVideoDetails: VideoDetailsService {
     func details(for ids: [String], cookiesFile: URL?) async -> [String: VideoDetails] { [:] }
-}
-
-/// No phone remote: nothing listens on the network.
-@MainActor
-final class InertAlarmRemote: AlarmRemoteService {
-    func alarmPhaseChanged(_ phase: AlarmPhase, run: any AlarmRunControl) {}
 }

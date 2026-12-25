@@ -1,12 +1,13 @@
 # Stow for iPhone
 
-The iPhone version of Stow's phone app. It does what the Android app does: it pairs with the Mac
-by QR code, shows the Mac's channels, YouTube's Home and Subscriptions, searches and channel pages,
-and downloads what the Mac sends, or what you pick on the phone, so you can watch it offline.
+The iPhone version of Stow's phone app. It does what the Android app does: it follows channels and
+checks them for new videos, shows YouTube's Home and Subscriptions when you sign in, searches and
+channel pages, and downloads what you pick, so you can watch it offline.
 
-It also works without the Mac: on first launch it asks "How do you want to use Stow?", and **Use on
-its own** makes the phone follow channels and check them for new videos itself, with no Firebase
-at all (see [Standalone mode](#standalone-mode)).
+It works on its own: no Mac, no server and no account needed (see
+[How it finds new videos](#how-it-finds-new-videos)). Up to 0.2.13 it could also be paired with the
+Mac app; an update of a paired phone copies the Mac's channels once
+([Moving from the Mac](#moving-from-the-mac)).
 
 It is a native SwiftUI app (iOS 17 and later, iPhone only, bundle id `dev.stow.ios`), meant to be
 sideloaded with SideStore or AltStore on a free Apple ID. The Android app in `android/` is the
@@ -28,10 +29,10 @@ You need Xcode 26 (iOS 26 SDK) and [XcodeGen](https://github.com/yonaskolb/Xcode
    To update yt-dlp, change `YTDLP_VERSION` and its sha256 in the script (and yt-dlp-ejs to the
    version yt-dlp pins), then run it again.
 
-2. **Firebase settings.** Write `ios/Stow/Config/Firebase.plist` (project id and API key) from
-   the Android app's `google-services.json`. The plist is git-ignored, and the script never
-   prints the key. Without it the app still builds and runs in demo mode, and pairing says the
-   build has no Firebase settings.
+2. **Firebase settings** (only for phones 0.2.13 or older paired with the Mac, so they can copy its
+   channels). Write `ios/Stow/Config/Firebase.plist` (project id and API key) from the Android
+   app's `google-services.json`. The plist is git-ignored, and the script never prints the key.
+   Without it the app works the same; a paired phone just keeps waiting for a build that has it.
 
    ```sh
    ios/scripts/firebase-config.sh         # [google-services.json [output.plist]]
@@ -67,65 +68,80 @@ You need Xcode 26 (iOS 26 SDK) and [XcodeGen](https://github.com/yonaskolb/Xcode
 
 ### Launch arguments
 
-For trying the app in the simulator without a Mac or Firebase:
+For trying the app in the simulator:
 
 | Argument | What it does |
 | --- | --- |
-| `-demo` | Demo mode: sample channels and videos (the same as Android's `DemoData`), no Firebase. A file named `demo` in Application Support does the same. |
+| `-demo` | Demo mode: sample channels and videos (the same as Android's `DemoData`), and nothing read from YouTube by itself. A file named `demo` in Application Support does the same. |
 | `-tab downloads\|subscriptions` | Opens on that tab. |
-| `-open settings,report,…` | Opens screens: `search`, `settings`, `report`, `groups`, `channels`, `ytdlp`, `channel:<id>`, `group:<id>`, `playlist:<id\|first>`, `save:<video id>`, `update` (the update sheet, once a check finds one). |
+| `-open settings,report,…` | Opens screens: `search`, `settings`, `video-size` (Settings › Video size), `report`, `groups`, `history`, `ytdlp`, `channel:<id>`, `group:<id>`, `playlist:<id\|first>`, `save:<video id>`, `update` (the update sheet, once a check finds one). |
 | `-search <query>` | Runs a search once. |
 | `-play <video id>` | Opens the player on that video. |
-| `-theme system\|light\|dark\|paper`, `-calm YES`, `-grayscale YES`, `-downloadQuality p480` | Settings for this launch only. |
+| `-theme system\|light\|dark\|paper`, `-calm YES`, `-grayscale YES`, `-downloadQuality p480`, `-videoSize large\|medium\|small` | Settings for this launch only. |
 | `-updates-url <url>` | Debug builds only: the update check reads this releases list instead of GitHub's, at every launch (a fake one served from the Mac). |
 | `-ytdlp-selftest [-ytdlp-selftest-exit] [-ytdlp-nojs] [-ytdlp-debug]` | Runs yt-dlp's self-test against public videos and prints `SELFTEST PASS/FAIL` lines. |
-| `-standalone` | Debug builds: standalone mode, unless paired (then it logs "-standalone ignored: paired" and never unpairs). A file named `standalone` in Application Support does the same. `-demo` wins over it. |
-| `-choose-mode` | Debug builds: forgets the mode when not paired, so the Welcome screen shows. |
-| `-standalone-reset` | Debug builds: deletes standalone.json and the Keychain's YouTube cookies before start. |
-| `-channels <ref>,<ref>` | Debug builds, standalone: follows each (UC id, @handle or URL) at launch, skipping followed ones, and checks them. |
-| `-cookies <path>` | Debug builds, standalone: imports that cookies.txt (a path in the app's data container, e.g. `Library/Application Support/test-cookies.txt`) without asking YouTube first, so fake cookies get stored. |
+| `-reset` | Debug builds: deletes standalone.json and the Keychain's YouTube cookies before start. |
+| `-channels <ref>,<ref>` | Debug builds: follows each (UC id, @handle or URL) at launch, skipping followed ones, and checks them. |
+| `-cookies <path>` | Debug builds: imports that cookies.txt (a path in the app's data container, e.g. `Library/Application Support/test-cookies.txt`) without asking YouTube first, so fake cookies get stored. |
 
-`-open` also takes `account`, `channels-manage`, `import`, `add-channel` and `signin` (standalone mode's screens).
+`-open` also takes `account`, `channels-manage`, `import`, `add-channel` and `signin`.
 
 ```sh
 xcrun simctl launch <simulator> dev.stow.ios -demo -open search -search "big buck bunny"
 log stream --level debug --predicate 'subsystem == "dev.stow.ios"'   # categories: repository, downloads, player, standalone, sign-in
 
-# Standalone mode with NASA followed, from scratch
-xcrun simctl launch <simulator> dev.stow.ios -standalone -standalone-reset -channels UCLA_DiR1FfKNvjuUpBHmylQ
+# From scratch, with NASA followed
+xcrun simctl launch <simulator> dev.stow.ios -reset -channels UCLA_DiR1FfKNvjuUpBHmylQ
 ```
 
-## Standalone mode
+## How it finds new videos
 
-"Use on its own" (the Welcome screen, Settings › Mac › "Use on its own", or the pair screen's "Use
-on its own instead") makes the phone do the Mac's jobs. The spec both phones follow is the same
-(Android 0.9.0, iPhone 0.2.0); what the iPhone does:
-
-- **Mode.** `appMode` in UserDefaults (`mac` or `standalone`), worked out at launch from the
-  preferences only (`AppMode.resolve`): an install paired before 0.2.0 becomes `mac` and stays
-  paired. In standalone the Repository has no `Remote` at all, and its `FirebaseGuard` refuses
-  (and in debug builds asserts on) any Firebase request.
-- **Channels** live in `Application Support/standalone.json` (one schema with Android; unknown keys
-  are kept), with each channel's 30 newest videos. Follow from a channel page, a video's ⋯ menu,
-  Settings › Channels (a URL, @handle, channel ID or video link) or, signed in, Import from YouTube
-  (nothing is picked for you). Groups are stored there too; a group's channels are followed.
-- **Checks** (`StandaloneEngine`, `CheckPlan`): uploads from the `UULF` RSS feed over plain HTTP
-  (if YouTube's playlist feeds keep answering 5xx, the Videos tab through yt-dlp, whose dates are
-  approximate: kept in the tab's order, and never replacing a date already known), past streams
-  from the Live tab every 6 hours, members-only videos hourly when signed in. At launch, back on
-  screen and every minute while open when 14 minutes have passed since the last check started (a
-  check that couldn't reach YouTube doesn't count), on pull-to-refresh, and in the background
-  refresh task (only the RSS round and a due watched sync: iOS gives it about 30 s). HTTP 429 or
-  5xx backs automatic checks off (30 minutes, doubling to 4 hours). A Live tab listed without each
-  entry's `live_status` isn't counted as read.
+- **Channels** live in `Application Support/standalone.json` (unknown keys are kept), with each
+  channel's 30 newest videos. Follow from a channel page, a video's ⋯ menu, Settings › Channels
+  (a URL, @handle, channel ID or video link) or, signed in, Import from YouTube (nothing is picked
+  for you). Groups are stored there too; a group's channels are followed.
+- **YouTube's Subscriptions, every minute** while the app is on screen, when signed in: one page
+  request covers every channel you subscribe to. New videos by channels followed here join those
+  channels at once. YouTube only says "2 hours ago", so the date worked out the first time stays
+  until the channel's own feed gives the exact one, and a read with nothing new changes nothing on
+  screen.
+- **YouTube's Home, every 5 minutes** on its own timer (it isn't in time order, so more often would
+  only reshuffle it). Both are also read when the app comes on screen and on pull to refresh (or the tab you're on
+  tapped again: it goes to the top of the list, then refreshes; `TabTap.swift`), and
+  one failing leaves the other alone. When a page can't be read, yt-dlp stands in, by itself at
+  most every 5 minutes.
+- **Channel checks, about every 15 minutes** (`StandaloneEngine`, `CheckPlan`): uploads from the
+  `UULF` RSS feed over plain HTTP (if YouTube's playlist feeds keep answering 5xx, the Videos tab
+  through yt-dlp, whose dates are approximate: kept in the tab's order, and never replacing a date
+  already known), past streams from the Live tab every 6 hours, members-only videos hourly when
+  signed in. At launch, back on screen and every minute while open when 14 minutes have passed
+  since the last check started (a check that couldn't reach YouTube doesn't count), on
+  pull-to-refresh, and in the background refresh task (only the RSS round and a due watched sync:
+  iOS gives it about 30 s). A Live tab listed without each entry's `live_status` isn't counted as
+  read.
+- **Slowing down.** HTTP 429 or 5xx from any of these stops everything automatic for 30 minutes,
+  doubling to 4 hours. A pull still goes ahead, and a clean one ends it.
 - **YouTube sign-in is optional**: Google's login in a non-persistent web view with Mobile
   Safari's user agent, or a cookies.txt file. The cookies live only in the Keychain
   (`dev.stow.ios.youtube`, this device only). Signed in, the phone reads YouTube's Home and
   Subscriptions, members-only videos and syncs watched with YouTube's history; when YouTube stops
   taking the cookies, a notification and a Home banner say so once.
-- **Nothing downloads by itself**, as with the Mac since auto-download went: downloads are what you tap.
-- Switching to the Mac signs the phone out of YouTube and keeps standalone.json for later;
-  switching back from the Mac can copy the Mac's channels, recent videos and groups.
+- **Nothing downloads by itself**: downloads are what you tap.
+- **Streams start with one request** (`DirectStream`): YouTube is asked directly for the video's HLS
+  address, which takes a fraction of a second. Members-only and live videos, and anything that
+  request can't settle (or a stream that stopped working), go through yt-dlp. The description's
+  chapters and the seek bar's previews come from yt-dlp once the first picture shows. After YouTube
+  answers "confirm you're not a bot", nothing is looked up ahead of a tap for 10 minutes.
+
+### Moving from the Mac
+
+A phone that 0.2.13 or older paired with the Mac works on its own as soon as it's updated. In the
+background it reads the Mac's channels, groups and watched videos from Firebase once (it writes
+nothing there), adds them to its own, suggests signing in to YouTube here, and forgets the
+pairing. If Firebase can't be reached it tries again at the next launch or when the app comes back;
+if the Mac had dropped the phone, it just forgets the pairing. Downloads, places, history and
+playlists stay as they are. The code is in `StowKit/Sources/StowKit/MacHandover` and is the only
+part that knows Firebase; it can go in a later release, once every phone has been updated.
 
 ## How it's built
 
@@ -136,24 +152,28 @@ ios/
   Vendor/                Python.xcframework and site-packages (fetched, git-ignored)
   StowKit/               Swift package: everything that isn't UI or yt-dlp
     Sources/StowKit/
-      Models/            Video, SentVideo, LocalVideo, VideoItem…; YouTube listings, feeds, comments, crypto
-      Firebase/          anonymous auth and Firestore over REST (no Firebase SDK); Remote = Stow's layout
+      Models/            Video, LocalVideo, VideoItem…; YouTube listings, feeds, comments
+      MacHandover/       copies a paired phone's channels from the Mac's Firebase, once
       Store/             Prefs (UserDefaults), LocalStore (downloads), playlists, watch stats
       Sync/              Repository (the app's state), DownloadManager, YouTubeTool protocol, DemoData
-      Standalone/        standalone mode: the engine, check plan, RSS, channel resolver, subscriptions import
+      Standalone/        following channels: the engine, YouTube's feeds, check plan, RSS, channel resolver, subscriptions import
       Account/           Netscape cookies.txt, the Keychain cookie vault, the sign-in's state
-    Tests/StowKitTests/  stubbed Firestore (URLProtocol), fake YouTube, fixtures
+    Tests/StowKitTests/  stubbed youtube.com (URLProtocol), fake yt-dlp, fixtures
   Stow/
     App/                 @main, AppServices (wiring), background tasks, YtDlpTool (StowKit ↔ yt-dlp), launch arguments
     YtDlp/               embedded CPython bridge (C), stow_ytdlp.py, YtDlp client, AVFoundation merger
     Playback/            PlaybackController (AVPlayer), Now Playing, Picture in Picture, scrub frames
     Downloads/           BackgroundDownloads (background time for a running download)
     UI/                  Shell (tabs, routes), Components, Feeds (Home, Subscriptions, groups), Player,
-                         Downloads, Search, Channel, Library (playlists), Settings, Pairing (QR scanner)
+                         Downloads, Search, Channel, Library (playlists), Settings, Account, You
   StowTests/             app tests by area: YtDlp, Shell, Player, Screens
 ```
 
-- **StowKit** holds the data and sync logic and knows nothing about UIKit or Python, so it's
+- **Video size** (Settings › Appearance, `Prefs.videoSize`): Home, Subscriptions and search results
+  draw their videos through `FeedVideos`: Large is the feed as it always was (one across), Medium
+  two across (`CompactVideoCard`), Small a list (`VideoRow`). The picker shows the feed in small
+  (`FeedPreview`, drawn from the same measurements as the real one, `FeedLayout`).
+- **StowKit** holds the data and checking logic and knows nothing about UIKit or Python, so it's
   tested with `swift test` on the Mac. `Repository` is `@Observable`; every screen reads it from
   the environment. It talks to YouTube only through the `YouTubeTool` protocol.
 - **yt-dlp** runs in the app on an embedded CPython 3.14. One Swift thread starts the
@@ -161,30 +181,16 @@ ios/
   waits. yt-dlp's JavaScript challenges run in JavaScriptCore (Android bundles QuickJS). The
   build phase `install-python.sh` copies the standard library into the app and turns each
   compiled module into a framework, as CPython's iOS guide requires.
-- **The app** wires StowKit to yt-dlp (`YtDlpTool`), keeps the polling and background tasks
+- **The app** wires StowKit to yt-dlp (`YtDlpTool`), keeps the background tasks
   going (`AppServices`, `BackgroundWork`, `BackgroundDownloads`), and draws the screens. `Shell`
   holds navigation, the player request, sheets and toasts.
 
 ## What's different from Android, and why
 
-- **No push.** A sideloaded app on a free Apple ID can't use APNs (or App Groups or extensions),
-  so the phone has no FCM token (`fcmToken` is null when pairing) and polls Firestore instead:
-  at launch, when the app comes back to the screen, every 60 seconds while it's open, on
-  pull-to-refresh, and from a background app refresh task (`dev.stow.ios.refresh`), which iOS
-  runs when it chooses. A video the Mac sends shows up within a minute while Stow is open, and
-  otherwise the next time iOS gives it time.
-- **Polls read only what changed.** Firestore's free plan bills every document read, so a poll
-  asks for documents with `updatedAt` after the newest one it has seen. Every 15 minutes, and on
-  pull-to-refresh, it reads everything; that's when deleted channels and videos go.
-- **Firebase over REST.** There's no Firebase SDK: anonymous sign-in and token refresh go to the
-  Identity Toolkit and Secure Token APIs, and reads and writes to Firestore's REST API, with the
-  same security rules (`firebase/firestore.rules`). The SDK's offline queue doesn't exist here,
-  so a download the phone asks for (picked from a search, a channel page or YouTube's feeds) is
-  kept on the phone and filed again on every poll until Firestore has it.
-- **The phone's download state isn't reported.** The Android phone owns each video's `phone`
-  field on the Mac; the iPhone never writes it. It writes only what the rules allow: watched
-  state, download requests (`sentBy: "phone"`), group edits and pull-to-refresh requests.
-  Deleting a download on the iPhone doesn't tell the Mac.
+- **No push and little background.** iOS decides when the background refresh
+  (`dev.stow.ios.refresh`) runs, so new videos show up when you open the app, or when iOS gives it time.
+- **Home and Subscriptions stop at YouTube's first page** (about 20 and 100 videos, plus what
+  earlier reads had); Android goes on past it.
 - **Downloads stop at 1080p, H.264 and AAC.** There is no ffmpeg on iOS. yt-dlp downloads the
   video and audio separately and AVFoundation merges them into an .mp4 without re-encoding, so
   the video must be H.264, which YouTube offers only up to 1080p. Settings offers 1080p, 720p
@@ -205,32 +211,26 @@ ios/
   also update Stow from its Updates list, from `source.json`.
 - **yt-dlp updates with the app.** Android updates yt-dlp by itself every day; here the pinned
   version changes only when you run `fetch-python.sh` with a new version and rebuild.
-- **Not on iPhone:** the Mac's alarm remote and anything else that needs push, and Android's
+- **Not on iPhone:** Android's
   check for low storage before a download. Several downloads at once aren't supported; they run
   one at a time.
 
 ## Testing
 
-- **StowKit** (`cd ios/StowKit && swift test`): Firestore value decoding against real REST
-  responses, the REST client against a `URLProtocol` stub (sign-up, token refresh, paging,
-  commits, transactions, refused writes), the Mac's encryption, the ported Android tests for
-  listings and feeds, the stores, and the Repository end to end against a stubbed Firestore and a
-  fake YouTube: polling and merging, unpairing, pairing (including a reused QR code), downloads
-  with retries, Wi-Fi rules and pauses, and the phone's own requests (a failed request filed on a
-  later poll, a deleted one staying deleted, downloads still listed after a relaunch).
-- **Standalone mode** (in `swift test`): the mode migration, cookies.txt format and parse, the
-  channel resolver's inputs, the channel page, RSS, past streams, members and access parsers,
-  the subscriptions walker and SAPISIDHASH, failure classes, the check plan, the merge rules,
-  standalone.json, the import picker, and the Repository end to end on a stubbed youtube.com and a
-  fake yt-dlp with Firebase's hosts as a tripwire (follow, pull, backoff, groups, downloads,
-  expiry and sign-out, mode switches both ways).
+- **StowKit** (`cd ios/StowKit && swift test`): the ported Android tests for listings and feeds, the
+  stores, downloads with retries, Wi-Fi rules and pauses, cookies.txt, the channel resolver's
+  inputs, the channel page, RSS, past streams, members and access parsers, the subscriptions
+  walker and SAPISIDHASH, failure classes, the check plan, the merge rules, standalone.json, the
+  import picker, and the Repository end to end on a stubbed youtube.com and a fake yt-dlp with
+  Firebase's hosts as a tripwire: follow, pull, each feed's own schedule, one failing alone,
+  backoff, reads that change nothing, groups, downloads, expiry and sign-out. The move from the
+  Mac runs against a fake source and a stubbed Firestore.
 - **The app** (`xcodebuild … test`): the Python bridge (threads, cancellation, progress),
   yt-dlp's output parsing, merging H.264 and AAC into an .mp4, the Shell's navigation and
   playback rules on a demo Repository, the player on generated files (resume, autoplay, speed,
-  seeking, marking watched), and the screens' logic. The Keychain token store is tested inside
+  seeking, marking watched), and the screens' logic. The Keychain is tested inside
   the app, where the Keychain is available.
 - **yt-dlp against YouTube**: `-ytdlp-selftest` runs info, search, a channel, comments, an HLS
   stream, a download and merge, and cancelling, against public videos, in the simulator.
 - **By hand, in the simulator, in demo mode.** Nothing in the tests or scripts talks to the real
-  Firebase project; demo mode needs none. Picture in Picture, the lock screen controls,
-  background tasks and the camera can't be checked in the simulator.
+  Firebase project. Picture in Picture, the lock screen controls and background tasks can't be checked in the simulator.

@@ -296,10 +296,6 @@ struct VideoCard: View {
             Button("Play", action: onOpen)
             Button("Open on YouTube") { openURL(video.watchURL) }
             Button(isWatched ? "Mark as Unwatched" : "Mark as Watched", action: onToggleWatched)
-            Button(model.phone.isSent(videoId: video.id) ? "Send to Phone Again" : "Send to Phone") {
-                model.phone.send(videoId: video.id)
-            }
-            .disabled(!model.phone.isPaired || !model.canSendToPhone(videoId: video.id, isMembersOnly: video.isMembersOnly))
             if let onDismiss {
                 Button("Move to Recent", action: onDismiss)
             }
@@ -336,11 +332,6 @@ struct VideoCard: View {
             .overlay(alignment: .bottomLeading) {
                 if video.isMembersOnly {
                     MembersBadge(access: model.memberAccess(videoId: video.id)).padding(8).padding(.bottom, hasBar ? 4 : 0)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if let status = PhoneBadge.Status(video: video.id, phone: model.phone) {
-                    PhoneBadge(status: status).padding(8).padding(.bottom, hasBar ? 4 : 0)
                 }
             }
             .overlay(alignment: .topLeading) {
@@ -384,69 +375,6 @@ struct VideoCard: View {
     }
 }
 
-/// Where a video sent to the phone is: on its way, downloading, on the phone, or failed.
-private struct PhoneBadge: View {
-    enum Status {
-        case sending, downloading, onPhone, failed(String?)
-
-        @MainActor
-        init?(video id: String, phone: PhoneSync) {
-            guard phone.isSent(videoId: id) else { return nil }
-            switch phone.download(videoId: id)?.state {
-            case nil, .queued: self = .sending
-            case .downloading: self = .downloading
-            case .downloaded: self = .onPhone
-            case .failed: self = .failed(phone.download(videoId: id)?.error)
-            case .deleted: return nil
-            }
-        }
-    }
-
-    let status: Status
-
-    var body: some View {
-        Label(title, systemImage: symbol)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(background, in: Capsule())
-            .help(help)
-    }
-
-    private var title: String {
-        switch status {
-        case .sending: "Sending"
-        case .downloading: "Downloading"
-        case .onPhone: "On phone"
-        case .failed: "Failed"
-        }
-    }
-
-    private var symbol: String {
-        switch status {
-        case .sending: "iphone.radiowaves.left.and.right"
-        case .downloading: "arrow.down.circle"
-        case .onPhone: "iphone"
-        case .failed: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private var background: Color {
-        if case .failed = status { return .red.opacity(0.85) }
-        return .black.opacity(0.65)
-    }
-
-    private var help: String {
-        switch status {
-        case .sending: "Sent to the phone; it starts downloading when it's online."
-        case .downloading: "The phone is downloading this video."
-        case .onPhone: "Downloaded on the phone."
-        case .failed(let error): "The phone couldn't download it\(error.map { ": \($0)" } ?? ".")"
-        }
-    }
-}
-
 private struct WatchedBadge: View {
     var body: some View {
         Label("Watched", systemImage: "checkmark")
@@ -472,7 +400,7 @@ struct MembersBadge: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color.gray, in: Capsule())
-                .help("Needs \(level.map { "the “\($0)” membership level" } ?? "a higher membership level"). It isn't sent to the phone or played by the alarm.")
+                .help("Needs \(level.map { "the “\($0)” membership level" } ?? "a higher membership level"). The alarm doesn't play it.")
         } else {
             Label("Members only", systemImage: "star.fill")
                 .font(.caption.weight(.semibold))

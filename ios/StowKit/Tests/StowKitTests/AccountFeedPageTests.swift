@@ -50,32 +50,29 @@ private let channelB = "UC" + String(repeating: "b", count: 22)
         #expect(AccountFeedParser.durationSeconds("LIVE") == nil)
     }
 
-    @Test func readsBothPagesWithTheCookies() async throws {
+    @Test func readsEachPageWithTheCookies() async throws {
         let server = StubServer { request in
-            [AccountFeedReader.homeURL.path, AccountFeedReader.subscriptionsURL.path].contains(request.path)
-                ? (200, AccountFeedPages.html()) : (404, "")
+            AccountFeed.allCases.map(\.url.path).contains(request.path) ? (200, AccountFeedPages.html()) : (404, "")
         }
-        let feeds = try await AccountFeedReader(web: YouTubeWeb(session: server.session)).read(cookies: try fixture("fake-cookies.txt"), now: now)
-        #expect(feeds.recommended.count == 5)
-        #expect(feeds.subscriptions.count == 5)
-        #expect(Set(server.requests.map(\.url)) == [AccountFeedReader.homeURL, AccountFeedReader.subscriptionsURL])
+        let reader = AccountFeedReader(web: YouTubeWeb(session: server.session))
+        for feed in AccountFeed.allCases {
+            #expect(try await reader.read(feed, cookies: try fixture("fake-cookies.txt"), now: now).videos.count == 5)
+            #expect(server.requests.last?.url == feed.url)
+        }
+        #expect(server.requests.count == 2)
         #expect(server.requests.allSatisfy { $0.headers["Cookie"]?.contains("LOGIN_INFO=") == true })
     }
 
     @Test func signedOutAndSlowDownAreTold() async throws {
         let cookies = try fixture("fake-cookies.txt")
-        let signedOut = StubServer { _ in (200, AccountFeedPages.html(loggedIn: false)) }
-        await #expect(throws: StandaloneError.auth) {
-            _ = try await AccountFeedReader(web: YouTubeWeb(session: signedOut.session)).read(cookies: cookies, now: now)
+        func read(_ status: Int, _ body: String) async throws {
+            let server = StubServer { _ in (status, body) }
+            _ = try await AccountFeedReader(web: YouTubeWeb(session: server.session)).read(.home, cookies: cookies, now: now)
         }
-        let slow = StubServer { request in request.path == "/" ? (429, "") : (200, AccountFeedPages.html()) }
-        await #expect(throws: StandaloneError.rateLimited) {
-            _ = try await AccountFeedReader(web: YouTubeWeb(session: slow.session)).read(cookies: cookies, now: now)
-        }
-        let broken = StubServer { _ in (200, "<html>nothing here</html>") }
-        await #expect(throws: StandaloneError.self) {
-            _ = try await AccountFeedReader(web: YouTubeWeb(session: broken.session)).read(cookies: cookies, now: now)
-        }
+        await #expect(throws: StandaloneError.auth) { try await read(200, AccountFeedPages.html(loggedIn: false)) }
+        await #expect(throws: StandaloneError.rateLimited) { try await read(429, "") }
+        await #expect(throws: StandaloneError.server(503)) { try await read(503, "") }
+        await #expect(throws: StandaloneError.self) { try await read(200, "<html>nothing here</html>") }
     }
 
     @Test func aFreshPageKeepsTheOlderEntriesBelowIt() {
@@ -87,173 +84,279 @@ private let channelB = "UC" + String(repeating: "b", count: 22)
     }
 }
 
-/// The engine and the Repository reading the pages: standalone with the phone's sign-in, Mac mode
-/// with the Mac's.
+/// YouTube with its two pages, which can be told to answer something else.
 @MainActor
-@Suite struct AccountFeedReadingTests {
-    static func pages(_ request: StubServer.Request) -> (Int, String)? {
-        [AccountFeedReader.homeURL.path, AccountFeedReader.subscriptionsURL.path].contains(request.path) ? (200, AccountFeedPages.html()) : nil
+final class FeedServer {
+    private final class Answers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var byFeed: [AccountFeed: (Int, String)] = [:]
+        subscript(feed: AccountFeed) -> (Int, String)? {
+            get { lock.withLock { byFeed[feed] } }
+            set { lock.withLock { byFeed[feed] = newValue } }
+        }
     }
 
-    @Test func youtubesPagesAreReadDirectlyAndAgainEveryFewMinutes() async throws {
-        let server = try StandaloneRepositoryTests.youtubeServer(extra: Self.pages)
-        let setup = try StandaloneRepositoryTests.make(server: server)
-        let repository = setup.repository
-        repository.chooseStandalone()
-        let engine = try #require(repository.standalone)
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
-        engine.now = { now }
+    private let answers: Answers
+    let server: StubServer
+
+    init() throws {
+        let answers = Answers()
+        self.answers = answers
+        server = try StandaloneRepositoryTests.youtubeServer { @Sendable request in
+            guard let feed = AccountFeed.allCases.first(where: { $0.url.path == request.path }) else { return nil }
+            return answers[feed] ?? (200, AccountFeedPages.html())
+        }
+    }
+
+    /// Nil: the usual page.
+    func answer(_ feed: AccountFeed, _ answer: (Int, String)?) { answers[feed] = answer }
+
+    func reads(_ feed: AccountFeed) -> Int { server.requests.filter { $0.url == feed.url }.count }
+}
+
+/// The engine and the Repository reading the pages with the phone's sign-in.
+@MainActor
+@Suite struct AccountFeedReadingTests {
+    /// Signed in, both feeds read, and the clock standing still at `clock.now`.
+    final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+
+    private func signedIn(_ youtube: FeedServer, following: String? = nil) async throws -> (StandaloneRepositoryTests.Setup, Clock) {
+        let setup = try StandaloneRepositoryTests.make(server: youtube.server)
+        let engine = setup.repository.standalone
+        let clock = Clock()
+        engine.now = { clock.now }
+        if let following {
+            engine.follow(ChannelInfo(id: following, title: "Ay", handle: "@a", avatarURL: "https://a"))
+            #expect(await eventually { !engine.isChecking && engine.state.fetchedAt[following] != nil || engine.state.channelErrors[following] != nil })
+        }
         try await engine.signIn(cookies: try fixture("fake-cookies.txt"), source: .file, verify: false)
-        #expect(await eventually { engine.state.lastCheck != nil && engine.state.accountFeeds != nil && !engine.isChecking })
-        #expect(repository.youtubeFeeds.subscriptions.contains { $0.id == "video000001" })
+        #expect(await eventually { engine.state.lastCheck?.trigger == "signIn" && !engine.isChecking })
+        return (setup, clock)
+    }
+
+    @Test func eachPageIsReadOnItsOwnSchedule() async throws {
+        let youtube = try FeedServer()
+        let (setup, clock) = try await signedIn(youtube)
+        let engine = setup.repository.standalone
+        #expect(setup.repository.youtubeFeeds.subscriptions.contains { $0.id == "video000001" })
         // yt-dlp didn't read the feeds.
         #expect(!setup.youtube.flatURLs.contains(":ytsubs"))
         #expect(engine.state.channelAvatars[channelA] == "https://yt3.ggpht.com/a-big")
-        func reads() -> Int { server.requests.filter { $0.url == AccountFeedReader.subscriptionsURL }.count }
-        let before = reads()
-        // Just read: not again yet.
-        #expect(await repository.readFeedsHere())
-        #expect(reads() == before)
-        now += 5 * 60
-        #expect(await repository.readFeedsHere())
-        #expect(reads() == before + 1)
-        #expect(engine.state.accountFeeds?.loadedAt == now)
-        #expect(server.firebaseRequests.isEmpty)
+        #expect(youtube.reads(.home) == 1 && youtube.reads(.subscriptions) == 1)
+        // Just read: current, and not read again.
+        #expect(await engine.refreshFeed(.subscriptions, fresh: AccountFeed.subscriptions.fresh))
+        #expect(youtube.reads(.subscriptions) == 1)
+        let start = clock.now
+        clock.now += AccountFeed.subscriptions.interval
+        #expect(await engine.refreshFeed(.subscriptions, fresh: AccountFeed.subscriptions.fresh))
+        #expect(youtube.reads(.home) == 1 && youtube.reads(.subscriptions) == 2)
+        #expect(engine.state.accountFeeds?.subscriptionsLoadedAt == clock.now)
+        #expect(engine.state.accountFeeds?.homeLoadedAt == start)
+        #expect(youtube.server.firebaseRequests.isEmpty)
     }
 
-    @Test func aPageThatFailsFallsBackToYtDlp() async throws {
-        // Neither page answers (404).
-        let setup = try StandaloneRepositoryTests.make()
+    @Test func aNewMembersOnlyVideoIsCheckedRightAway() async throws {
+        let youtube = try FeedServer()
+        youtube.answer(.home, (200, AccountFeedPages.html().replacingOccurrences(of: "members0001", with: "othervideo1")
+            .replacingOccurrences(of: "BADGE_MEMBERS_ONLY", with: "BADGE_NONE")))
+        youtube.answer(.subscriptions, (200, AccountFeedPages.html().replacingOccurrences(of: "BADGE_MEMBERS_ONLY", with: "BADGE_NONE")
+            .replacingOccurrences(of: "members0001", with: "othervideo1")))
+        let (setup, clock) = try await signedIn(youtube)
+        let engine = setup.repository.standalone
+        #expect(engine.state.access("members0001") == nil)
+        youtube.answer(.subscriptions, nil)
+        clock.now += 60
+        #expect(await engine.refreshFeed(.subscriptions, fresh: 30))
+        // No channel check in between: it shows as soon as it's known to be watchable.
+        #expect(await eventually { engine.state.access("members0001") == .watchable })
+        #expect(setup.repository.youtubeFeeds.subscriptions.contains { $0.id == "members0001" })
+    }
+
+    @Test func whileOnScreenBothAreReadAgainAndAgain() async throws {
+        let youtube = try FeedServer()
+        let (setup, clock) = try await signedIn(youtube)
         let repository = setup.repository
-        repository.chooseStandalone()
-        let engine = try #require(repository.standalone)
+        clock.now += 3600
+        repository.standalone.now = { clock.now += 60; return clock.now }
+        repository.feedInterval = { $0 == .home ? .seconds(60) : .milliseconds(20) }
+        repository.setActive(true)
+        #expect(await eventually { youtube.reads(.subscriptions) >= 4 })
+        // Read once on coming back; its own timer hasn't come round.
+        #expect(youtube.reads(.home) == 2)
+        repository.setActive(false)
+        try await Task.sleep(for: .milliseconds(100))
+        let reads = youtube.reads(.subscriptions)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(youtube.reads(.subscriptions) == reads)
+    }
+
+    @Test func theIntervalsAreAMinuteAndFive() {
+        #expect(AccountFeed.subscriptions.interval == 60)
+        #expect(AccountFeed.home.interval == 300)
+        #expect(AccountFeed.allCases.allSatisfy { $0.fresh < $0.interval })
+    }
+
+    @Test func aReadWithNothingNewChangesNothingOnScreen() async throws {
+        let youtube = try FeedServer()
+        let (setup, clock) = try await signedIn(youtube, following: channelA)
+        let repository = setup.repository
+        let (feeds, channels, items, order) = (repository.youtubeFeeds, repository.channels, repository.items, repository.itemOrder)
+        let listed = repository.subscriptionsFeed.map(\.id)
+        // "2 hours ago" is still what YouTube says: the dates don't move with the clock.
+        clock.now += 61
+        #expect(await repository.standalone.refreshFeed(.subscriptions, fresh: 30))
+        #expect(youtube.reads(.subscriptions) == 2)
+        #expect(repository.youtubeFeeds == feeds)
+        #expect(repository.channels == channels)
+        #expect(repository.items == items && repository.itemOrder == order)
+        #expect(repository.subscriptionsFeed.map(\.id) == listed)
+    }
+
+    @Test func newVideosJoinTheirChannelsAndKnownDatesStay() async throws {
+        let youtube = try FeedServer()
+        let (setup, clock) = try await signedIn(youtube, following: channelA)
+        let engine = setup.repository.standalone
+        let recent = try #require(engine.state.recentVideos[channelA])
+        // Its videos in Subscriptions, newest first; not the Short, the live one or another channel's.
+        #expect(recent.map(\.id) == ["streamed001", "members0001", "video000001"])
+        #expect(recent.first?.video.isPastStream == true)
+        #expect(recent.allSatisfy { $0.channelTitle == "Ay" })
+        #expect(setup.repository.channel(channelA)?.recent.map(\.id) == ["streamed001", "members0001", "video000001"])
+        #expect(engine.state.recentVideos[channelB] == nil)
+
+        // The channel's own feed then says exactly when, and the original title: those stay.
+        let exact = clock.now.addingTimeInterval(-3 * 86_400 + 1234)
+        engine.replaceState { state in
+            state.recentVideos[channelA] = state.recentVideos[channelA]?.map { video in
+                guard video.id == "video000001" else { return video }
+                var video = video
+                (video.title, video.publishedAt) = ("Original title", exact)
+                return video
+            }
+        }
+        clock.now += 120
+        #expect(await engine.refreshFeed(.subscriptions, fresh: 30))
+        let kept = try #require(engine.state.recentVideos[channelA]?.first { $0.id == "video000001" })
+        #expect(kept.title == "Original title" && kept.publishedAt == exact)
+        #expect(engine.state.accountFeeds?.subscriptions.first { $0.id == "video000001" }?.publishedAt == exact)
+        // Home alone adds nothing to the channels.
+        engine.replaceState { $0.recentVideos = [:] }
+        #expect(await engine.refreshFeed(.home, fresh: 30))
+        #expect(engine.state.recentVideos.isEmpty)
+    }
+
+    @Test(arguments: AccountFeed.allCases) func oneFailingLeavesTheOtherAlone(failing: AccountFeed) async throws {
+        let youtube = try FeedServer()
+        let (setup, clock) = try await signedIn(youtube)
+        let engine = setup.repository.standalone
+        let other: AccountFeed = failing == .home ? .subscriptions : .home
+        let before = try #require(engine.state.accountFeeds)
+        youtube.answer(failing, (404, ""))
+        setup.youtube.flatErrors[failing.ytDlpURL] = "ERROR: something else broke"
+        clock.now += 600
+        async let failed = engine.refreshFeed(failing, fresh: 30)
+        async let worked = engine.refreshFeed(other, fresh: 30)
+        #expect(await (failed, worked) == (false, true))
+        let after = try #require(engine.state.accountFeeds)
+        #expect(after.loadedAt(failing) == before.loadedAt(failing))
+        #expect(after.videos(failing) == before.videos(failing))
+        #expect(after.loadedAt(other) == clock.now)
+        #expect(engine.state.backoffUntil == nil)
+        #expect(engine.accountInfo.state == .signedIn)
+    }
+
+    @Test(arguments: [429, 503]) func aSlowDownBacksOffEveryAutomaticRead(status: Int) async throws {
+        let youtube = try FeedServer()
+        let (setup, clock) = try await signedIn(youtube)
+        let engine = setup.repository.standalone
+        for feed in AccountFeed.allCases { youtube.answer(feed, (status, "")) }
+        clock.now += 600
+        // Both at once: one slow-down, one backoff.
+        async let home = engine.refreshFeed(.home, fresh: 30)
+        async let subscriptions = engine.refreshFeed(.subscriptions, fresh: 30)
+        #expect(await (home, subscriptions) == (false, false))
+        #expect(engine.state.backoffMinutes == 30)
+        #expect(engine.state.backoffUntil == clock.now.addingTimeInterval(30 * 60))
+        // yt-dlp isn't tried instead.
+        #expect(!setup.youtube.flatURLs.contains { $0 == ":ytsubs" || $0 == ":ytrec" })
+
+        // Nothing by itself until it's over: neither the feeds nor the channels.
+        let requests = youtube.server.requests.count
+        clock.now += 29 * 60
+        #expect(await !engine.refreshFeed(.subscriptions, fresh: 30))
+        #expect(await !engine.refreshFeed(.home, fresh: 30))
+        await engine.checkIfDue(.tick)
+        #expect(youtube.server.requests.count == requests)
+        // Slowed down again right after: an hour.
+        clock.now += 2 * 60
+        #expect(await !engine.refreshFeed(.subscriptions, fresh: 30))
+        #expect(engine.state.backoffMinutes == 60)
+        // A pull goes ahead, and a clean one ends it.
+        for feed in AccountFeed.allCases { youtube.answer(feed, nil) }
+        #expect(await setup.repository.pullToRefresh() == .done)
+        #expect(engine.state.backoffUntil == nil && engine.state.backoffMinutes == 0)
+    }
+
+    @Test func aPullReadsBothHoweverFresh() async throws {
+        let youtube = try FeedServer()
+        let (setup, _) = try await signedIn(youtube)
+        #expect(await setup.repository.pullToRefresh() == .done)
+        #expect(youtube.reads(.home) == 2 && youtube.reads(.subscriptions) == 2)
+    }
+
+    @Test func aPageThatFailsFallsBackToYtDlpNowAndThen() async throws {
+        let youtube = try FeedServer()
+        for feed in AccountFeed.allCases { youtube.answer(feed, (404, "")) }
+        let setup = try StandaloneRepositoryTests.make(server: youtube.server)
+        let engine = setup.repository.standalone
+        let clock = Clock()
+        engine.now = { clock.now }
         setup.youtube.setFlat(":ytsubs", #"{"entries":[{"id":"feedvideo01","title":"From yt-dlp","channel":"Other","channel_id":"UCother0000000000000000a","duration":300}]}"#)
         try await engine.signIn(cookies: try fixture("fake-cookies.txt"), source: .file, verify: false)
-        #expect(await eventually { engine.state.accountFeeds != nil })
-        #expect(setup.youtube.flatURLs.contains(":ytsubs"))
+        #expect(await eventually { engine.state.accountFeeds?.subscriptionsLoadedAt != nil && !engine.isChecking })
         #expect(engine.state.accountFeeds?.subscriptions.first?.id == "feedvideo01")
         #expect(engine.accountInfo.state == .signedIn)
+        func runs() -> Int { setup.youtube.flatURLs.filter { $0 == ":ytsubs" }.count }
+        #expect(runs() == 1)
+        // A minute later the page is tried again, but not yt-dlp; five minutes later, that too.
+        clock.now += 60
+        #expect(await !engine.refreshFeed(.subscriptions, fresh: 30))
+        #expect(youtube.reads(.subscriptions) == 2 && runs() == 1)
+        clock.now += 240
+        #expect(await engine.refreshFeed(.subscriptions, fresh: 30))
+        #expect(runs() == 2)
     }
 
     @Test func aSignedOutPageLeavesItToYtDlp() async throws {
-        let server = try StandaloneRepositoryTests.youtubeServer { request in
-            Self.pages(request) != nil ? (200, AccountFeedPages.html(loggedIn: false)) : nil
-        }
-        let setup = try StandaloneRepositoryTests.make(server: server)
-        setup.repository.chooseStandalone()
-        let engine = try #require(setup.repository.standalone)
-        try await engine.signIn(cookies: try fixture("fake-cookies.txt"), source: .file, verify: false)
-        #expect(await eventually { engine.state.accountFeeds != nil })
+        let youtube = try FeedServer()
+        for feed in AccountFeed.allCases { youtube.answer(feed, (200, AccountFeedPages.html(loggedIn: false))) }
+        let (setup, clock) = try await signedIn(youtube)
+        let engine = setup.repository.standalone
         // yt-dlp read them, and it says the sign-in works.
         #expect(setup.youtube.flatURLs.contains(":ytsubs"))
         #expect(engine.accountInfo.state == .signedIn)
+        // Until it says it doesn't.
+        setup.youtube.setRejectCookies(true)
+        clock.now += 600
+        #expect(await !engine.refreshFeed(.subscriptions, fresh: 30))
+        #expect(engine.accountInfo.state == .expired)
+        let reads = youtube.reads(.subscriptions)
+        #expect(await !engine.refreshFeed(.subscriptions, fresh: 30))
+        #expect(youtube.reads(.subscriptions) == reads)
     }
 
-    // Mac mode
-
-    private let key = Data((0..<32).map { UInt8($0 * 3) })
-
-    private func document(_ name: String, sealing text: String) throws -> String {
-        let sealed = try SealHelper.seal(Data(text.utf8), key: key).base64EncodedString()
-        return #"{"name":"projects/stow-test/databases/(default)/documents/\#(name)","fields":{"sealed":{"stringValue":"\#(sealed)"}}}"#
-    }
-
-    private static func macFeeds(_ ids: [String]) -> String {
-        let videos = ids.map { #"{"id":"\#($0)","channelId":"\#(channelB)","channelTitle":"Bee","title":"Mac \#($0)","duration":300}"# }
-        return #"{"recommended":[],"subscriptions":[\#(videos.joined(separator: ","))]}"#
-    }
-
-    @Test func macModeReadsThePagesWithTheMacsSignIn() async throws {
-        let cookies = try document("secrets/cookies", sealing: try fixture("fake-cookies.txt"))
-        let feeds = Flag()
-        let firstFeeds = try document("secrets/feeds", sealing: Self.macFeeds(["macvideo001"]))
-        let laterFeeds = try document("secrets/feeds", sealing: Self.macFeeds(["macvideo002", "video000001"]))
-        let server = StubServer { request in
-            if let page = Self.pages(request) { return page }
-            switch request.path {
-            case "\(documentsPrefix)/videos": return (200, #"{"documents":[]}"#)
-            case "\(documentsPrefix)/channels": return (200, #"{"documents":[]}"#)
-            case "\(documentsPrefix)/shared/phone": return (200, try! fixture("shared-phone.json"))
-            case "\(documentsPrefix)/secrets/feeds": return (200, feeds.value ? laterFeeds : firstFeeds)
-            case "\(documentsPrefix)/secrets/cookies": return (200, cookies)
-            case "\(documentsPrefix):commit": return (200, #"{"writeResults":[{}]}"#)
-            case "\(documentsPrefix):runQuery": return (200, #"[{"readTime":"2026-11-27T09:00:01Z"}]"#)
-            default: return (404, #"{"error":{"code":404,"status":"NOT_FOUND"}}"#)
-            }
-        }
-        let defaults = freshDefaults()
-        defaults.set("stow-test", forKey: "pairedProject")
-        defaults.set(key.base64URLEncodedString, forKey: "pairingKey")
-        let repository = Repository(config: testConfig, youtube: FakeYouTube(), defaults: defaults, directory: temporaryDirectory(),
-                                    tokenStore: InMemoryTokenStore(validTokens()), network: FixedNetwork(.offline),
-                                    session: server.session, webSession: server.session)
-        #expect(await repository.refresh())
-        #expect(repository.youtubeFeeds.subscriptions.map(\.id) == ["macvideo001"])
-
-        // The phone's own read goes on top; the members-only video the Mac doesn't list stays out.
-        #expect(await repository.readFeedsHere())
-        #expect(repository.youtubeFeeds.subscriptions.map(\.id) == ["video000001", "collab00001", "streamed001", "oldstyle001", "macvideo001"])
-        #expect(repository.youtubeFeeds.channelAvatars[channelA] == "https://yt3.ggpht.com/a-big")
-        #expect(repository.item("video000001") != nil)
-        func reads() -> Int { server.requests.filter { $0.url == AccountFeedReader.subscriptionsURL }.count }
-        func cookieReads() -> Int { server.requests.filter { $0.path.hasSuffix("/secrets/cookies") }.count }
-        #expect(reads() == 1)
-        // Within a minute: not again.
-        #expect(await repository.readFeedsHere())
-        #expect(reads() == 1)
-
-        // The Mac's newer copy goes on top.
-        feeds.value = true
-        #expect(await repository.refresh(full: true))
-        #expect(repository.youtubeFeeds.subscriptions.map(\.id) == ["macvideo002", "video000001", "collab00001", "streamed001", "oldstyle001"])
-
-        // Pull to refresh doesn't wait for the Mac (which never answers here) once the phone's read worked.
-        let clock = ContinuousClock()
-        let started = clock.now
-        #expect(await repository.pullToRefresh() == .done)
-        #expect(clock.now - started < .seconds(10))
-        #expect(reads() == 2)
-        // The Mac's cookies were read once, and kept.
-        #expect(cookieReads() == 1)
-        #expect(await eventually { server.requests.contains { $0.path.hasSuffix(":commit") } })
-
-        repository.unpair()
-        #expect(repository.youtubeFeeds.isEmpty)
-        #expect(await repository.readFeedsHere() == false)
-    }
-
-    @Test func membersOnlyVideosTheMacListsStay() async throws {
-        let cookies = try document("secrets/cookies", sealing: try fixture("fake-cookies.txt"))
-        let macFeeds = try document("secrets/feeds", sealing: Self.macFeeds(["members0001"]))
-        let server = StubServer { request in
-            if let page = Self.pages(request) { return page }
-            switch request.path {
-            case "\(documentsPrefix)/videos", "\(documentsPrefix)/channels": return (200, #"{"documents":[]}"#)
-            case "\(documentsPrefix)/secrets/feeds": return (200, macFeeds)
-            case "\(documentsPrefix)/secrets/cookies": return (200, cookies)
-            default: return (404, #"{"error":{"code":404,"status":"NOT_FOUND"}}"#)
-            }
-        }
-        let defaults = freshDefaults()
-        defaults.set("stow-test", forKey: "pairedProject")
-        defaults.set(key.base64URLEncodedString, forKey: "pairingKey")
-        let repository = Repository(config: testConfig, youtube: FakeYouTube(), defaults: defaults, directory: temporaryDirectory(),
-                                    tokenStore: InMemoryTokenStore(validTokens()), network: FixedNetwork(.offline),
-                                    session: server.session, webSession: server.session)
-        _ = await repository.refresh()
-        #expect(await repository.readFeedsHere())
-        #expect(repository.youtubeFeeds.subscriptions.map(\.id).prefix(2) == ["video000001", "members0001"])
-    }
-
-    @Test func demoAndUnpairedDontRead() async throws {
+    @Test func demoAndSignedOutDontRead() async throws {
         let server = StubServer { _ in (404, "") }
-        let demo = Repository(config: testConfig, youtube: FakeYouTube(), demo: true, defaults: freshDefaults(), directory: temporaryDirectory(),
-                              tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline), session: server.session, webSession: server.session)
-        #expect(await demo.readFeedsHere() == false)
-        let unpaired = Repository(config: testConfig, youtube: FakeYouTube(), defaults: freshDefaults(), directory: temporaryDirectory(),
-                                  tokenStore: InMemoryTokenStore(), network: FixedNetwork(.offline), session: server.session, webSession: server.session)
-        unpaired.chooseMac()
-        #expect(await unpaired.readFeedsHere() == false)
+        let demo = Repository(youtube: FakeYouTube(), demo: true, defaults: freshDefaults(), directory: temporaryDirectory(),
+                              network: FixedNetwork(.offline), webSession: server.session)
+        demo.start()
+        demo.setActive(true)
+        #expect(await demo.standalone.refreshFeed(.home, fresh: 0) == false)
+        #expect(await demo.pullToRefresh() == .done)
+        demo.setActive(false)
+        let signedOut = Repository(youtube: FakeYouTube(), defaults: freshDefaults(), directory: temporaryDirectory(),
+                                   network: FixedNetwork(.offline), cookieVault: InMemoryCookieVault(), webSession: server.session)
+        #expect(await signedOut.standalone.refreshFeed(.subscriptions, fresh: 0) == false)
         #expect(server.requests.isEmpty)
     }
 }

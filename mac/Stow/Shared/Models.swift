@@ -83,6 +83,9 @@ struct Video: Codable, Hashable, Identifiable, Sendable {
     var liveStatus: LiveStatus
     /// Seconds; known for past streams and members-only videos (yt-dlp lists it), not RSS uploads.
     var duration: TimeInterval? = nil
+    /// `publishedAt` comes from YouTube's "3 days ago", not a channel's feed: it gives way to an
+    /// exact date and never replaces a known one.
+    var hasApproximateDate: Bool? = nil
 
     var watchURL: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }
 }
@@ -96,10 +99,14 @@ struct InboxItem: Codable, Hashable, Identifiable, Sendable {
 
 enum CheckTrigger: String, Codable, Sendable {
     case launch, scheduled, wake, manual, channelAdded, signIn
-    /// Pulled down to refresh on the phone.
-    case phone
     /// The alarm's prep step refreshing feeds before it picks videos.
     case alarm
+
+    /// A trigger this build doesn't know (older ones also checked when a phone asked) counts as
+    /// asked for by hand: one odd word in `lastCheck` must not make state.json unreadable.
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .manual
+    }
 }
 
 struct CheckResult: Codable, Equatable, Sendable {
@@ -196,7 +203,7 @@ enum FeedKind: String, Codable, CaseIterable, Sendable {
     /// Finished members-only live streams (UUMV via yt-dlp).
     case memberStreams
 
-    /// Past streams are kept for the phone's channel pages, but a channel's back catalogue of them
+    /// Past streams show in Recent and Subscriptions, but a channel's back catalogue of them
     /// isn't news: the first fetch of these puts nothing in the Inbox.
     var seedsInbox: Bool { self == .uploads || self == .members }
 }
@@ -229,7 +236,6 @@ struct AppState: Codable, Equatable, Sendable {
     /// fetch's entries above these are what was watched on YouTube in between.
     var youTubeHistory: [String]
     var lastWatchSync: Date?
-    var phone: PhoneSyncState
     /// What the saved sign-in's membership level can do with members-only videos, by video id.
     var memberAccess: [String: MemberAccess]
     var lastAlarmRun: AlarmRunRecord?
@@ -241,16 +247,13 @@ struct AppState: Codable, Equatable, Sendable {
     var nonMemberChannels: [String: Date] = [:]
     /// Videos found watchable before `nowPublic` existed were checked again (once).
     var accessRechecked = false
-    /// Pictures of channels in YouTube's feeds that Stow doesn't follow (the feeds list none),
-    /// looked up from each channel's page once.
-    var channelAvatars: [String: URL] = [:]
 
     static let empty = AppState(seenVideoIds: [:], inbox: [], lastCheck: nil)
 
     init(seenVideoIds: [String: [String]], checkedFeeds: [String: [FeedKind]] = [:], inbox: [InboxItem],
          recentVideos: [String: [Video]] = [:], lastCheck: CheckResult?, failedCheckStreak: Int = 0,
          alarmPlayedIds: [String] = [], watchedIds: [String] = [], pendingYouTubeWatched: [String] = [],
-         youTubeHistory: [String] = [], lastWatchSync: Date? = nil, phone: PhoneSyncState = .empty,
+         youTubeHistory: [String] = [], lastWatchSync: Date? = nil,
          memberAccess: [String: MemberAccess] = [:], lastAlarmRun: AlarmRunRecord? = nil,
          lastScheduledAlarm: Date? = nil) {
         self.seenVideoIds = seenVideoIds
@@ -264,7 +267,6 @@ struct AppState: Codable, Equatable, Sendable {
         self.pendingYouTubeWatched = pendingYouTubeWatched
         self.youTubeHistory = youTubeHistory
         self.lastWatchSync = lastWatchSync
-        self.phone = phone
         self.memberAccess = memberAccess
         self.lastAlarmRun = lastAlarmRun
         self.lastScheduledAlarm = lastScheduledAlarm
@@ -272,8 +274,8 @@ struct AppState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case seenVideoIds, checkedFeeds, inbox, recentVideos, lastCheck, failedCheckStreak, alarmPlayedIds, watchedIds,
-             pendingYouTubeWatched, youTubeHistory, lastWatchSync, phone, memberAccess, lastAlarmRun, lastScheduledAlarm,
-             nonMemberChannels, accessRechecked, channelAvatars
+             pendingYouTubeWatched, youTubeHistory, lastWatchSync, memberAccess, lastAlarmRun, lastScheduledAlarm,
+             nonMemberChannels, accessRechecked
     }
 
     init(from decoder: Decoder) throws {
@@ -289,7 +291,6 @@ struct AppState: Codable, Equatable, Sendable {
         pendingYouTubeWatched = try c.decodeIfPresent([String].self, forKey: .pendingYouTubeWatched) ?? []
         youTubeHistory = try c.decodeIfPresent([String].self, forKey: .youTubeHistory) ?? []
         lastWatchSync = try c.decodeIfPresent(Date.self, forKey: .lastWatchSync)
-        phone = (try? c.decodeIfPresent(PhoneSyncState.self, forKey: .phone)) ?? .empty
         memberAccess = (try? c.decodeIfPresent([String: MemberAccess].self, forKey: .memberAccess)) ?? [:]
         // Written by a newer build with an outcome this one doesn't know: forget it, keep the rest.
         lastAlarmRun = try? c.decodeIfPresent(AlarmRunRecord.self, forKey: .lastAlarmRun)
@@ -297,7 +298,6 @@ struct AppState: Codable, Equatable, Sendable {
             ?? lastAlarmRun.flatMap { $0.trigger == .scheduled ? $0.scheduledFor : nil }
         nonMemberChannels = (try? c.decodeIfPresent([String: Date].self, forKey: .nonMemberChannels)) ?? [:]
         accessRechecked = (try? c.decodeIfPresent(Bool.self, forKey: .accessRechecked)) ?? false
-        channelAvatars = (try? c.decodeIfPresent([String: URL].self, forKey: .channelAvatars)) ?? [:]
     }
 }
 
@@ -312,6 +312,8 @@ enum StowError: Error, Equatable, LocalizedError {
     case channelNotFound(String)
     case channelAlreadyAdded(String)
     case network(String)
+    /// YouTube answered with this HTTP status (429 or 5xx): ask again much later.
+    case slowDown(Int)
     case parse(String)
     /// No CoreAudio output matches (name or UID).
     case audioDeviceNotFound(String)
@@ -332,6 +334,7 @@ enum StowError: Error, Equatable, LocalizedError {
         case .channelNotFound(let input): "Channel not found: \(input)"
         case .channelAlreadyAdded(let title): "\(title) is already added."
         case .network(let message): "Network error: \(message)"
+        case .slowDown(let status): "YouTube asked to slow down (HTTP \(status))."
         case .parse(let message): "Unexpected response: \(message)"
         case .audioDeviceNotFound(let name): "Audio output not found: \(name)"
         case .audio(let message): "Audio error: \(message)"

@@ -8,7 +8,7 @@ import org.junit.Test
 class DownloadSearchTest {
     private fun item(title: String, channel: String) = VideoItem(
         Video(id = "v", channelId = "UC1", channelTitle = channel, title = title, publishedAt = null, thumbnailUrl = null, isMembersOnly = false),
-        null, null, false)
+        null, false)
 
     @Test fun everyWordInTheTitleOrChannel() {
         val video = item("Lofi Beats to Study", "Chill Café")

@@ -202,7 +202,4 @@ private final class DryRunHost: AlarmHost {
         log("would notify: \(title): \(body)")
     }
 
-    func pushToPhones(_ data: [String: String]) {
-        log("would push to the phones: \(data)")
-    }
 }

@@ -24,6 +24,13 @@ public protocol YouTubeTool: Sendable {
     /// Where AVPlayer can stream the video from (YouTube's HLS manifest, H.264 up to 1080p).
     func stream(_ video: Video, cookies: URL?) async throws -> StreamInfo
 
+    /// `stream` again, after what it gave last time stopped working (or never did): the thorough
+    /// way, past any shortcut that gave it.
+    func streamAgain(_ video: Video, cookies: URL?) async throws -> StreamInfo
+
+    /// When YouTube last refused a stream because the connection asked too much; nil if it hasn't.
+    var streamsRefusedAt: Date? { get }
+
     /// What a download in `quality` would take, in bytes; nil when yt-dlp doesn't say.
     func downloadSize(_ video: Video, cookies: URL?, quality: DownloadQuality) async throws -> Int64?
 
@@ -62,6 +69,13 @@ public struct FlatListing: Hashable, Sendable {
 }
 
 public extension YouTubeTool {
+    var streamsRefusedAt: Date? { nil }
+
+    /// Tools with only one way.
+    func streamAgain(_ video: Video, cookies: URL?) async throws -> StreamInfo {
+        try await stream(video, cookies: cookies)
+    }
+
     /// Tools that predate standalone mode (test fakes) list nothing.
     func flatListing(_ url: String, count: Int, cookies: URL?) async throws -> FlatListing {
         throw StandaloneError.other("This YouTube tool can't list \(url)")
@@ -92,9 +106,12 @@ public struct StreamInfo: Hashable, Sendable {
     public var details: VideoDetails?
     /// The best sound on its own (AAC), for "Listen only": much less data than any picture.
     public var listenURL: URL?
+    /// When the URLs start working (nil: at once): YouTube holds them back for a few seconds when
+    /// it has ads before the video, and refuses them until then.
+    public var availableAt: Date?
 
     public init(url: URL, headers: [String: String] = [:], audioURL: URL? = nil, expiresAt: Date? = nil, height: Int? = nil,
-                details: VideoDetails? = nil, listenURL: URL? = nil) {
+                details: VideoDetails? = nil, listenURL: URL? = nil, availableAt: Date? = nil) {
         self.url = url
         self.headers = headers
         self.audioURL = audioURL
@@ -102,6 +119,7 @@ public struct StreamInfo: Hashable, Sendable {
         self.height = height
         self.details = details
         self.listenURL = listenURL
+        self.availableAt = availableAt
     }
 
     /// `expiresAt`, else what the URLs themselves say.

@@ -23,7 +23,7 @@ struct HomeScreen: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 UpdateBanner()
-                StandaloneBanners()
+                AccountBanners()
                 ChipRow {
                     // Another chip shows its feed at once, as on YouTube (no sliding cards).
                     Chip(label: "All", selected: group == nil) { withoutAnimation { groupId = "" } }
@@ -56,9 +56,9 @@ struct HomeScreen: View {
             // The shelf slides in when there's something to continue, and folds away with its last card.
             .animation(Motion.standard, value: continuing.isEmpty)
             .animation(Motion.standard, value: BannerKey(updates: updates.showsBanner,
-                                                         expired: repository.standalone?.showsExpiredBanner ?? false,
-                                                         signIn: repository.standalone?.showsSignInPrompt ?? false))
-            .pullUpToRefresh { await shell.refresh() }
+                                                         expired: repository.standalone.showsExpiredBanner,
+                                                         signIn: repository.standalone.showsSignInPrompt))
+            .pullUpToRefresh(tab: .home) { await shell.refresh() }
         }
         .prefetchesStreams()
         .background(colors.background)
@@ -69,40 +69,20 @@ struct HomeScreen: View {
 
     @ViewBuilder private func allFeed(actions: VideoActions) -> some View {
         let recommended = repository.recommended
-        // YouTube's recommendations; your channels' newest until the Mac has shared them.
+        // YouTube's recommendations; your channels' newest until they're read, or signed out.
         let videos = recommended.isEmpty ? repository.everything.filter { !$0.watched } : recommended
-        if repository.mode == .standalone {
-            if videos.isEmpty && repository.followedIds.isEmpty {
-                StandaloneEmptyHome()
-            } else {
-                ForEach(videos) { VideoCard(item: $0, actions: actions) }
-                Text(videos.isEmpty ? "Nothing new yet. Pull down to check your channels." : "That's everything for now. Pull up to check for new videos.")
-                    .font(.footnote)
-                    .foregroundStyle(colors.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 28)
-            }
+        if videos.isEmpty && repository.followedIds.isEmpty {
+            EmptyHome()
         } else {
-            macFeed(videos: videos, recommended: recommended, actions: actions)
+            FeedVideos(items: videos, actions: actions)
+            Text(videos.isEmpty ? "Nothing new yet. Pull down to check your channels." : "That's everything for now. Pull up to check for new videos.")
+                .font(.footnote)
+                .foregroundStyle(colors.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 28)
         }
-    }
-
-    @ViewBuilder private func macFeed(videos: [VideoItem], recommended: [VideoItem], actions: VideoActions) -> some View {
-        if recommended.isEmpty {
-            FootnoteText("YouTube's recommendations come through the Mac: keep Stow there signed in to YouTube. Until then, here's what's new from your channels.")
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
-        }
-        ForEach(videos) { VideoCard(item: $0, actions: actions) }
-        Text(videos.isEmpty ? "Nothing here yet. Pull down to ask the Mac for videos." : "That's everything for now. Pull up for a fresh batch.")
-            .font(.footnote)
-            .foregroundStyle(colors.secondaryText)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 28)
     }
 
     /// Which banners are up on top of the feed.
@@ -117,12 +97,12 @@ struct HomeScreen: View {
                 .font(.body.weight(.medium))
         } else {
             let watched = videos.filter(\.watched)
-            ForEach(videos.filter { !$0.watched }) { VideoCard(item: $0, actions: actions) }
+            FeedVideos(items: videos.filter { !$0.watched }, actions: actions)
             CaughtUp(what: "That's everything new from \(group.name).", watchedCount: watched.count, showingWatched: showWatched) {
                 withAnimation(Motion.standard) { showWatched.toggle() }
             }
             if showWatched {
-                ForEach(watched) { VideoCard(item: $0, actions: actions) }
+                FeedVideos(items: watched, actions: actions)
             }
         }
     }
@@ -172,58 +152,57 @@ private struct CaughtUp: View {
     }
 }
 
-/// Standalone: the one-line banner after YouTube signed the phone out, and (after switching from
-/// the Mac) the card suggesting a sign-in here.
-private struct StandaloneBanners: View {
+/// The one-line banner after YouTube signed the phone out, and (after moving from the Mac) the card
+/// suggesting a sign-in here.
+private struct AccountBanners: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
     @Environment(\.stowColors) private var colors
 
     var body: some View {
-        if repository.mode == .standalone, let standalone = repository.standalone {
-            if standalone.showsExpiredBanner {
-                HStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.destructive)
-                    Text("YouTube signed you out.")
-                        .font(.subheadline)
-                        .foregroundStyle(colors.text)
-                    Spacer(minLength: 4)
-                    Button("Sign in") { shell.signingIn = true }
-                        .font(.subheadline.weight(.semibold))
-                    Button("Close", systemImage: "xmark") { withAnimation(Motion.standard) { standalone.closeExpiredBanner() } }
-                        .labelStyle(.iconOnly)
-                        .font(.subheadline)
-                        .foregroundStyle(colors.secondaryText)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(colors.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .motionTransition(.opacity.combined(with: .move(edge: .top)))
-            } else if standalone.showsSignInPrompt {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Sign in to YouTube on this phone for Home, Subscriptions and members-only videos.")
-                        .font(.subheadline)
-                        .foregroundStyle(colors.text)
-                    HStack(spacing: 10) {
-                        PillButton(label: "Sign in", filled: true) { shell.signingIn = true }
-                        PillButton(label: "Not now") { withAnimation(Motion.standard) { standalone.closeSignInPrompt() } }
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(colors.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .motionTransition(.opacity.combined(with: .move(edge: .top)))
+        let standalone = repository.standalone
+        if standalone.showsExpiredBanner {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.destructive)
+                Text("YouTube signed you out.")
+                    .font(.subheadline)
+                    .foregroundStyle(colors.text)
+                Spacer(minLength: 4)
+                Button("Sign in") { shell.signingIn = true }
+                    .font(.subheadline.weight(.semibold))
+                Button("Close", systemImage: "xmark") { withAnimation(Motion.standard) { standalone.closeExpiredBanner() } }
+                    .labelStyle(.iconOnly)
+                    .font(.subheadline)
+                    .foregroundStyle(colors.secondaryText)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(colors.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .motionTransition(.opacity.combined(with: .move(edge: .top)))
+        } else if standalone.showsSignInPrompt {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Sign in to YouTube on this phone for Home, Subscriptions and members-only videos.")
+                    .font(.subheadline)
+                    .foregroundStyle(colors.text)
+                HStack(spacing: 10) {
+                    PillButton(label: "Sign in", filled: true) { shell.signingIn = true }
+                    PillButton(label: "Not now") { withAnimation(Motion.standard) { standalone.closeSignInPrompt() } }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(colors.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .motionTransition(.opacity.combined(with: .move(edge: .top)))
         }
     }
 }
 
-/// Standalone with nothing followed: what to do first.
-private struct StandaloneEmptyHome: View {
+/// Nothing followed: what to do first.
+private struct EmptyHome: View {
     @Environment(Repository.self) private var repository
     @Environment(Shell.self) private var shell
     @Environment(\.stowColors) private var colors
@@ -240,7 +219,7 @@ private struct StandaloneEmptyHome: View {
                 .multilineTextAlignment(.center)
             VStack(spacing: 10) {
                 PillButton(label: "Add a channel", systemImage: "plus", filled: true) { shell.addingChannel = true }
-                if repository.standalone?.isSignedIn == true {
+                if repository.standalone.isSignedIn {
                     PillButton(label: "Import from YouTube", systemImage: "square.and.arrow.down") { shell.open(.importChannels) }
                 }
                 PillButton(label: "Search YouTube", systemImage: "magnifyingglass") { shell.open(.search) }

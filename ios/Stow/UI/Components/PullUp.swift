@@ -23,6 +23,11 @@ struct PullUpRules {
 
     static func progress(_ overscroll: CGFloat) -> Double { min(1, overscroll / threshold) }
 
+    /// Where the spinner sits: in the middle, a little above what covers the list's end (the tab bar).
+    static func indicatorFrame(in scrollFrame: CGRect, insetBottom: CGFloat) -> CGRect {
+        CGRect(x: scrollFrame.midX - 22, y: scrollFrame.maxY - insetBottom - 12 - 44, width: 44, height: 44)
+    }
+
     /// Letting go refreshes only past the threshold, and only when one isn't already running.
     static func fires(overscroll: CGFloat, refreshing: Bool) -> Bool { !refreshing && overscroll >= threshold }
 }
@@ -30,20 +35,24 @@ struct PullUpRules {
 extension View {
     /// Pull up at the end of the list to refresh, as well as pull down at the top: the spinner
     /// comes up from the bottom, and after the refresh the list goes back to the top, where the
-    /// fresh batch is. Put it on the scroll view's content.
-    func pullUpToRefresh(_ action: @escaping @MainActor () async -> Void) -> some View {
-        modifier(PullUpModifier(action: action))
+    /// fresh batch is. Put it on the scroll view's content. With `tab`, that tab tapped again while
+    /// this is its screen takes the list to the top, and refreshes once it's there.
+    func pullUpToRefresh(tab: AppTab? = nil, _ action: @escaping @MainActor () async -> Void) -> some View {
+        modifier(PullUpModifier(tab: tab, action: action))
     }
 }
 
 private struct PullUpModifier: ViewModifier {
+    let tab: AppTab?
     let action: @MainActor () async -> Void
+    @Environment(Shell.self) private var shell
     @State private var model = PullUpModel()
 
     func body(content: Content) -> some View {
         content
-            .background(ScrollViewFinder(model: model))
+            .background(ScrollViewFinder { model.attach($0) })
             .onAppear { model.action = action }
+            .onChange(of: tab.map { shell.tabTaps[$0] ?? 0 }) { model.tabTapped() }
     }
 }
 
@@ -82,6 +91,7 @@ final class PullUpModel {
     var refreshing = false
     @ObservationIgnored var action: (@MainActor () async -> Void)?
     @ObservationIgnored weak var scrollView: UIScrollView?
+    @ObservationIgnored private let top = TopScroller()
     @ObservationIgnored private var armed = false
     @ObservationIgnored private var observation: NSKeyValueObservation?
     @ObservationIgnored private var host: UIHostingController<PullUpIndicator>?
@@ -90,6 +100,7 @@ final class PullUpModel {
     func attach(_ scrollView: UIScrollView) {
         guard self.scrollView !== scrollView else { return }
         self.scrollView = scrollView
+        top.attach(scrollView)
         scrollView.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
         observation = scrollView.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.offsetChanged() }
@@ -99,16 +110,19 @@ final class PullUpModel {
             let host = UIHostingController(rootView: PullUpIndicator(model: self))
             host.view.backgroundColor = .clear
             host.view.isUserInteractionEnabled = false
-            host.view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(host.view)
-            NSLayoutConstraint.activate([
-                host.view.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
-                host.view.bottomAnchor.constraint(equalTo: scrollView.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-                host.view.widthAnchor.constraint(equalToConstant: 44),
-                host.view.heightAnchor.constraint(equalToConstant: 44),
-            ])
             self.host = host
+            placeIndicator()
         }
+    }
+
+    /// Just above the tab bar (and the mini player, when it's up). A frame worked out from the
+    /// scroll view's, not constraints to it: those follow what's scrolled, which put the spinner
+    /// mid-screen at the top of a list and off screen at its end.
+    private func placeIndicator() {
+        guard let scrollView, let view = host?.view else { return }
+        let frame = PullUpRules.indicatorFrame(in: scrollView.frame, insetBottom: scrollView.safeAreaInsets.bottom)
+        if view.frame != frame { view.frame = frame }
     }
 
     /// This drag began at the end of the list, so it can pull.
@@ -130,6 +144,7 @@ final class PullUpModel {
 
     private func offsetChanged() {
         // Only the finger pulls; a fling that bounces off the end doesn't.
+        placeIndicator()
         guard let scrollView, scrollView.isTracking, dragStartedAtEnd, !refreshing else {
             // Let go short: the ring shrinks and fades instead of vanishing.
             if overscroll != 0 { withAnimation(Motion.quick) { overscroll = 0 } }
@@ -147,6 +162,7 @@ final class PullUpModel {
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
         case .began:
+            placeIndicator()
             dragStartedAtEnd = PullUpRules.startsAtEnd(pastEnd: currentPastEnd())
             if dragStartedAtEnd { haptics.prepare() }
         case .ended:
@@ -163,26 +179,35 @@ final class PullUpModel {
         }
     }
 
+    /// The screen's tab was tapped again: up to the top, or a refresh when the list is there.
+    func tabTapped() {
+        guard scrollView != nil else { return }
+        switch TabTapRules.action(atTop: top.isAtTop, refreshes: action != nil, refreshing: refreshing) {
+        case .toTop: top.scrollToTop()
+        case .refresh: refresh()
+        case .nothing: break
+        }
+    }
+
     private func refresh() {
         guard let action else { return }
+        placeIndicator()
         withAnimation(Motion.brisk) { refreshing = true }
         Task { @MainActor in
             await action()
-            if let scrollView {
-                scrollView.setContentOffset(CGPoint(x: 0, y: -scrollView.adjustedContentInset.top), animated: true)
-            }
+            top.scrollToTop()
             withAnimation(Motion.brisk) { refreshing = false }
         }
     }
 }
 
-/// Finds the UIScrollView a SwiftUI ScrollView is drawn with, from inside its content.
-private struct ScrollViewFinder: UIViewRepresentable {
-    let model: PullUpModel
+/// Finds the UIScrollView a SwiftUI ScrollView or List is drawn with, from inside its content.
+struct ScrollViewFinder: UIViewRepresentable {
+    let found: @MainActor (UIScrollView) -> Void
 
     func makeUIView(context: Context) -> FinderView {
         let view = FinderView()
-        view.model = model
+        view.found = found
         view.isUserInteractionEnabled = false
         return view
     }
@@ -190,14 +215,14 @@ private struct ScrollViewFinder: UIViewRepresentable {
     func updateUIView(_ view: FinderView, context: Context) {}
 
     final class FinderView: UIView {
-        weak var model: PullUpModel?
+        var found: (@MainActor (UIScrollView) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
             var view: UIView? = superview
             while let current = view, !(current is UIScrollView) { view = current.superview }
-            if let scrollView = view as? UIScrollView { model?.attach(scrollView) }
+            if let scrollView = view as? UIScrollView { found?(scrollView) }
         }
     }
 }

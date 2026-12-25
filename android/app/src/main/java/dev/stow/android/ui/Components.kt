@@ -35,7 +35,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Check
@@ -73,7 +72,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.CircularProgressIndicator
@@ -301,11 +299,9 @@ data class VideoActions(
     val move: ((VideoItem, Int) -> Unit)? = null,
     /** Puts the video's channel in your channel groups. */
     val addToGroup: ((VideoItem) -> Unit)? = null,
-    /** Standalone: follows the video's channel (offered for channels not in `followed`). */
+    /** Follows the video's channel (offered for channels not in `followed`). */
     val follow: ((VideoItem) -> Unit)? = null,
     val followed: Set<String> = emptySet(),
-    /** Standalone: any video can be marked watched (otherwise only ones the Mac sent). */
-    val markAnyWatched: Boolean = false,
     /** Looks a video's stream up ahead while it's on screen, so tapping it plays at once. */
     val prefetch: (VideoItem) -> Unit = {},
     /** Where a video is playing, when it's the one loaded: its menu can share from there. */
@@ -355,10 +351,8 @@ fun VideoMenu(item: VideoItem, actions: VideoActions, expanded: Boolean, onDismi
         sharePosition(actions.positionOf(item.id))?.let { at ->
             DropdownMenuItem(text = { Text("Share from ${Format.duration(at)}") }, onClick = act { shareVideo(context, item.video, at) })
         }
-        if (item.sent != null || actions.markAnyWatched) {
-            DropdownMenuItem(text = { Text(if (item.watched) "Mark as unwatched" else "Mark as watched") },
-                             onClick = act { actions.setWatched(item, !item.watched) })
-        }
+        DropdownMenuItem(text = { Text(if (item.watched) "Mark as unwatched" else "Mark as watched") },
+                         onClick = act { actions.setWatched(item, !item.watched) })
         if (item.video.channelId.isNotEmpty()) {
             DropdownMenuItem(text = { Text("Go to channel") }, onClick = act { actions.openChannel(item.video.channelId) })
         }
@@ -436,11 +430,57 @@ fun VideoCard(item: VideoItem, avatarUrl: String?, actions: VideoActions, modifi
     }
 }
 
-/** Downloads, channel pages, playlists: thumbnail on the left, text on the right. */
+/**
+ * The Medium size of a feed: a smaller card, two or more to a row. The picture with the download
+ * disc, then the title and who and when; no channel picture (there's no room for it).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun VideoTile(item: VideoItem, actions: VideoActions, modifier: Modifier = Modifier) {
+    LookAhead(item, actions)
+    var menu by remember { mutableStateOf(false) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Column(modifier.combinedClickable(onClick = { actions.open(item) }, onLongClick = {
+        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        menu = true
+    }).padding(horizontal = 6.dp)) {
+        val calm = LocalCalm.current
+        if (!calm) {
+            Thumbnail(item, Modifier.fillMaxWidth().padding(top = 6.dp), rounded = 10.dp) {
+                DownloadDisc(item, actions, Modifier.align(Alignment.TopEnd).padding(2.dp), size = 32.dp)
+            }
+        }
+        Row(Modifier.padding(top = 8.dp, bottom = 14.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(item.video.title, style = StowType.subheadline, fontWeight = FontWeight.SemiBold, maxLines = 2,
+                     overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
+                Spacer(Modifier.height(2.dp))
+                Text(Format.meta(item, withDuration = calm), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2,
+                     overflow = TextOverflow.Ellipsis)
+                if (item.isDownloading || item.state == DownloadState.FAILED) {
+                    Spacer(Modifier.height(3.dp))
+                    DownloadStatus(item)
+                }
+                if (calm && item.progress > 0.01f) WatchedLine(item.progress)
+            }
+            if (calm) DownloadDisc(item, actions, onMedia = false, size = 30.dp)
+            Box {
+                MoreButton(compact = true) { menu = true }
+                VideoMenu(item, actions, menu) { menu = false }
+            }
+        }
+    }
+}
+
+/**
+ * Downloads, channel pages, playlists, and a feed at the Small size: thumbnail on the left, text on
+ * the right. `compact` (the feeds) leaves the title more of the row: the download disc sits on the
+ * picture, as on a card, and the menu's button is smaller.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true, trailing: (@Composable () -> Unit)? = null,
-             selection: RowSelection? = null, modifier: Modifier = Modifier) {
+             selection: RowSelection? = null, modifier: Modifier = Modifier, compact: Boolean = false) {
     LookAhead(item, actions)
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -478,6 +518,7 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
                                    exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.6f)) {
                     SelectionMark(selection?.selected == true, onImage = true)
                 }
+                if (compact && !item.isPlayable) DownloadDisc(item, actions, Modifier.align(Alignment.TopEnd).padding(2.dp), size = 30.dp)
             }
             Spacer(Modifier.width(12.dp))
         }
@@ -495,9 +536,9 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
         }
         if (selecting) return@Row
         if (trailing != null) trailing()
-        if (!item.isPlayable) DownloadDisc(item, actions, onMedia = false, size = 34.dp)
+        if (!item.isPlayable && (!compact || calm)) DownloadDisc(item, actions, onMedia = false, size = 34.dp)
         Box {
-            MoreButton { menu = true }
+            MoreButton(compact) { menu = true }
             VideoMenu(item, actions, menu) { menu = false }
         }
     }
@@ -528,8 +569,14 @@ fun SelectionMark(selected: Boolean, modifier: Modifier = Modifier, onImage: Boo
 
 /** "⋯", like iOS's More buttons. */
 @Composable
-private fun MoreButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+private fun MoreButton(compact: Boolean = false, onClick: () -> Unit) {
+    // Compact: beside a narrow card's title, where the usual 48 dp would take a third of its width.
+    if (compact) {
+        Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClickLabel = "More", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Stow.colors.secondaryText, modifier = Modifier.size(20.dp))
+        }
+    } else IconButton(onClick = onClick) {
         Icon(Icons.Rounded.MoreHoriz, contentDescription = "More", tint = Stow.colors.secondaryText, modifier = Modifier.size(22.dp))
     }
 }
@@ -669,12 +716,29 @@ fun Modifier.widthFraction(fraction: Float, max: Dp): Modifier = layout { measur
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
-/** How many video cards fit side by side: one on a phone held upright, two or more on a tablet or a phone on its side. */
+/** The size picked in Settings for the videos in Home, Subscriptions and search results. */
+val LocalVideoSize = compositionLocalOf { dev.stow.android.data.VideoSize.LARGE }
+
+/**
+ * How many videos go side by side in a feed, at the size picked in Settings: at Large, one on a
+ * phone held upright, two or more on a tablet or a phone on its side.
+ */
 val cardColumns: Int
     @Composable @androidx.compose.runtime.ReadOnlyComposable
-    get() = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / CARD_MIN_WIDTH_DP).coerceIn(1, 4)
+    get() = LocalVideoSize.current.columns(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp)
 
-private const val CARD_MIN_WIDTH_DP = 360
+/** A video in Home, Subscriptions and search results, drawn at the size picked in Settings. */
+@Composable
+fun FeedVideo(item: VideoItem, avatarUrl: String?, actions: VideoActions, modifier: Modifier = Modifier) {
+    when (LocalVideoSize.current) {
+        dev.stow.android.data.VideoSize.LARGE -> VideoCard(item, avatarUrl, actions, modifier)
+        dev.stow.android.data.VideoSize.MEDIUM -> VideoTile(item, actions, modifier)
+        dev.stow.android.data.VideoSize.SMALL -> VideoRow(item, actions, modifier = modifier, compact = true)
+    }
+}
+
+/** The room at each end of a row of [VideoTile]s: with a tile's own 6 dp, the screen's usual 16. */
+val TileRowEdge = 10.dp
 
 /**
  * Video cards, [columns] to a row (each row one item of the list). [card] gets the modifier to put
@@ -689,7 +753,8 @@ fun androidx.compose.foundation.lazy.LazyListScope.videoCards(
     } else {
         val rows = videos.chunked(columns)
         items(rows.size, key = { key(rows[it].first()) }) {
-            Row(itemMotion().fillMaxWidth()) {
+            val edge = if (LocalVideoSize.current == dev.stow.android.data.VideoSize.MEDIUM) TileRowEdge else 0.dp
+            Row(itemMotion().fillMaxWidth().padding(horizontal = edge)) {
                 rows[it].forEach { video -> card(video, Modifier.weight(1f)) }
                 repeat(columns - rows[it].size) { Spacer(Modifier.weight(1f)) }
             }

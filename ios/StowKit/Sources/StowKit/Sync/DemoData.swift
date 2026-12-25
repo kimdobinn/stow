@@ -1,7 +1,7 @@
 import Foundation
 
 /// Sample channels and videos for demo mode (see `Demo`), the same as the Android app's: public
-/// music videos, so screenshots and the simulator never need Firebase.
+/// music videos, so screenshots and the simulator need no sign-in.
 public enum DemoData {
     private static func daysAgo(_ days: Double, from now: Date) -> Date { now.addingTimeInterval(-days * 86_400) }
     private static func thumb(_ id: String) -> String { "https://i.ytimg.com/vi/\(id)/hqdefault.jpg" }
@@ -29,9 +29,9 @@ public enum DemoData {
     public static func channels(now: Date = .now) -> [Channel] {
         [
             Channel(id: "UC4QobU6STFB0P71PMvOGN5A", title: "jawed", handle: "@jawed", avatarURL: nil, order: 0,
-                    recent: jawed(now).map { RecentVideo(video: $0, watched: false) }),
+                    recent: jawed(now)),
             Channel(id: "UCuAXFkgsw1L7xaCfnd5JJOw", title: "Rick Astley", handle: "@RickAstleyYT", avatarURL: nil, order: 1,
-                    recent: rick(now).enumerated().map { RecentVideo(video: $1, watched: $0 == 1) }),
+                    recent: rick(now)),
         ]
     }
 
@@ -40,7 +40,7 @@ public enum DemoData {
               isMembersOnly: false, durationSeconds: seconds)
     }
 
-    /// What the Mac would share of YouTube's Home and Subscriptions.
+    /// What YouTube's Home and Subscriptions would list.
     public static func youtubeFeeds(now: Date = .now) -> YouTubeFeeds {
         var together = rick(now)[1]
         together.durationSeconds = 211
@@ -57,11 +57,9 @@ public enum DemoData {
         )
     }
 
-    /// Sent to the phone, so these download right away. sentAt is fixed, not relative to now:
-    /// a later sentAt means "sent again", which would bring back a deleted download at every launch.
-    public static func sent(now: Date = .now) -> [SentVideo] {
-        [SentVideo(video: jawed(now)[0], sentAt: sentAt, sentBy: "mac", watched: false)]
-    }
+    /// Already watched ("Together Forever").
+    static let watched: Set<String> = ["yPYZpwSpKmA"]
 
-    static let sentAt = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01
+    /// Downloads at the first launch, so Downloads has something in it.
+    static func downloaded(now: Date = .now) -> Video { jawed(now)[0] }
 }

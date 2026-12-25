@@ -1,7 +1,7 @@
 import StowKit
 import SwiftUI
 
-/// The iPhone app. Launch with -demo for sample data instead of Firebase, or -ytdlp-selftest to
+/// The iPhone app. Launch with -demo for sample data, or -ytdlp-selftest to
 /// check yt-dlp (see YtDlpSelfTest).
 @main
 struct StowApp: App {
@@ -18,7 +18,6 @@ struct StowApp: App {
                 .environment(services.player)
                 .environment(services.updates)
                 .environment(selfTest)
-                .onOpenURL { services.open($0) }
                 .task {
                     let arguments = ProcessInfo.processInfo.arguments
                     if arguments.contains(YtDlpSelfTest.launchArgument) {

@@ -1,3 +1,4 @@
+import StowKit
 import SwiftUI
 import UIKit
 
@@ -10,6 +11,9 @@ struct VideoGestures: UIViewRepresentable {
     /// Vertical drag: the distance so far (down is positive), and when it ends, its speed.
     var onDrag: (CGFloat) -> Void
     var onDragEnd: (CGFloat, CGFloat) -> Void
+    /// In full screen, a drag up or down a side changes a level instead (`PlayerSwipe`); nil elsewhere.
+    var levels: PlayerLevels?
+    var onLevelDrag: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -35,6 +39,8 @@ struct VideoGestures: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: VideoGestures?
         weak var hold: UILongPressGestureRecognizer?
+        /// What the drag under way does.
+        private var swipe = PlayerSwipe.leave
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view else { return }
@@ -51,6 +57,20 @@ struct VideoGestures: UIViewRepresentable {
 
         @objc func panned(_ gesture: UIPanGestureRecognizer) {
             guard let view = gesture.view else { return }
+            if swipe != .leave {
+                // Full screen can end under the finger (the phone turned): then it does nothing more.
+                guard let levels = parent?.levels else { return }
+                let distance = gesture.translation(in: view).y
+                switch gesture.state {
+                case .began:
+                    parent?.onLevelDrag()
+                    levels.begin(swipe, distance: distance, height: view.bounds.height)
+                case .changed: levels.move(swipe, distance: distance)
+                case .ended, .cancelled: levels.end()
+                default: break
+                }
+                return
+            }
             switch gesture.state {
             case .changed: parent?.onDrag(gesture.translation(in: view).y)
             case .ended, .cancelled: parent?.onDragEnd(gesture.translation(in: view).y, gesture.velocity(in: view).y)
@@ -70,7 +90,13 @@ struct VideoGestures: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard let pan = gesture as? UIPanGestureRecognizer, let view = pan.view else { return true }
             let velocity = pan.velocity(in: view)
-            return abs(velocity.y) > abs(velocity.x)
+            swipe = .leave
+            guard parent?.levels != nil else { return abs(velocity.y) > abs(velocity.x) }
+            let point = pan.location(in: view), moved = pan.translation(in: view)
+            guard let found = PlayerSwipe.starting(at: CGPoint(x: point.x - moved.x, y: point.y - moved.y),
+                                                   motion: CGVector(dx: velocity.x, dy: velocity.y), in: view.bounds.size) else { return false }
+            swipe = found
+            return true
         }
     }
 }

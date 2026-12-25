@@ -58,6 +58,44 @@ struct StoreTests {
         #expect(try store.loadSettings() == settings)
     }
 
+    /// Made-up files as the versions that synced with phones wrote them.
+    @Test func filesFromBeforeThePhoneSplitLoseNothingElse() throws {
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        let video = #"{"id": "aaaaaaaaaaa", "channelId": "UCx", "channelTitle": "X", "title": "A", "publishedAt": "2026-12-01T08:00:00Z", "isMembersOnly": true, "liveStatus": "none", "duration": 61}"#
+        let state = """
+        {"seenVideoIds": {"UCx": ["aaaaaaaaaaa", "bbbbbbbbbbb"]}, "checkedFeeds": {"UCx": ["uploads", "members", "streams", "memberStreams"]},
+         "inbox": [{"foundAt": "2026-12-01T08:05:00Z", "video": \(video)}], "recentVideos": {"UCx": [\(video)]},
+         "lastCheck": {"trigger": "phone", "startedAt": "2026-12-01T08:04:00Z", "finishedAt": "2026-12-01T08:05:00Z", "channelsChecked": 1, "newVideos": 1, "errors": []},
+         "failedCheckStreak": 2, "alarmPlayedIds": ["ccccccccccc"], "watchedIds": ["ddddddddddd"], "pendingYouTubeWatched": ["eeeeeeeeeee"],
+         "youTubeHistory": ["fffffffffff"], "lastWatchSync": "2026-12-01T08:00:00Z", "lastScheduledAlarm": "2026-12-01T08:00:00Z",
+         "memberAccess": {"aaaaaaaaaaa": {"watchable": {}}}, "nonMemberChannels": {"UCy": "2026-12-01T08:00:00Z"}, "accessRechecked": true,
+         "channelAvatars": {"UCz": "https://yt3.ggpht.com/z"},
+         "phone": {"members": [{"id": "uid1", "name": "Some Phone", "fcmToken": "made-up"}], "cursor": "2026-12-01T08:00:00.000001Z",
+                   "sent": {"aaaaaaaaaaa": {"sentAt": "2026-12-01T08:00:00Z", "reason": "auto", "watched": false, "download": {"state": "downloaded"}}},
+                   "pending": [], "syncedChannelIds": ["UCx"], "groups": [{"id": "g1", "name": "News", "channels": [{"id": "UCx", "title": "X"}]}]}}
+        """
+        try Data(state.utf8).write(to: store.stateFile)
+        let loaded = try store.loadState()
+        #expect(loaded.seenVideoIds == ["UCx": ["aaaaaaaaaaa", "bbbbbbbbbbb"]])
+        #expect(loaded.checkedFeeds["UCx"] == FeedKind.allCases)
+        #expect(loaded.inbox.map(\.id) == ["aaaaaaaaaaa"] && loaded.recentVideos["UCx"]?.first?.duration == 61)
+        // A check the phone asked for.
+        #expect(loaded.lastCheck?.newVideos == 1 && loaded.lastCheck?.trigger == .manual)
+        #expect(loaded.failedCheckStreak == 2 && loaded.alarmPlayedIds == ["ccccccccccc"] && loaded.watchedIds == ["ddddddddddd"])
+        #expect(loaded.pendingYouTubeWatched == ["eeeeeeeeeee"] && loaded.youTubeHistory == ["fffffffffff"])
+        #expect(loaded.lastWatchSync != nil && loaded.lastScheduledAlarm != nil)
+        #expect(loaded.memberAccess == ["aaaaaaaaaaa": .watchable] && loaded.nonMemberChannels["UCy"] != nil && loaded.accessRechecked)
+        try store.save(loaded)
+        #expect(try store.loadState() == loaded)
+
+        let settings = #"{"schemaVersion": 1, "checkIntervalMinutes": 15, "launchAtLogin": false, "syncWatchedWithYouTube": false, "alarm": {"time": "06:45"}, "channels": [{"id": "UCx", "title": "X", "handle": "@x", "morning": false, "phone": true}]}"#
+        try Data(settings.utf8).write(to: store.settingsFile)
+        let old = try store.loadSettings()
+        #expect(old.channels.map(\.id) == ["UCx"] && old.channels[0].handle == "@x" && !old.channels[0].morning)
+        #expect(old.checkIntervalMinutes == 15 && !old.launchAtLogin && !old.syncWatchedWithYouTube)
+        #expect(old.alarm != .default)
+    }
+
     @Test func logIsCappedKeepingNewest() throws {
         let entries = (0..<(Store.logLimit + 20)).map { LogEntry(level: .info, message: "\($0)") }
         try store.save(log: entries)

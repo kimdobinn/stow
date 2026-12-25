@@ -33,7 +33,7 @@ nonisolated protocol YtDlpService: Sendable {
 
     /// Any flat listing: `--flat-playlist -J --playlist-end <count> <url>` (count 0: the page's own
     /// fields), with the cookies when given. A run that only warned about the cookies comes back
-    /// with `cookiesRejected` set (standalone mode: channel tabs, playlists, :ytrec, :ytsubs, :ythistory).
+    /// with `cookiesRejected` set (channel tabs, playlists, :ytrec, :ytsubs, :ythistory).
     func flatListing(url: String, count: Int, cookies: URL?) async throws -> YtDlpFlatListing
 
     /// `--simulate --mark-watched` with the cookies: YouTube records a view. Rejected cookies throw.

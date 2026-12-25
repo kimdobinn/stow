@@ -9,8 +9,7 @@ extension AlarmServices {
     static func dryRun(player: any AlarmPlayer, log: @escaping @Sendable (String) -> Void) -> AlarmServices {
         AlarmServices(player: DryRunPlayer(player: player, log: log), sound: DryRunSound(log: log),
                       outputs: DryRunOutputs(log: log), speaker: DryRunSpeaker(log: log), keepAlive: DryRunKeepAlive(),
-                      power: DryRunPower(log: log), videoDetails: DryRunVideoDetails(log: log),
-                      remote: InertAlarmRemote())
+                      power: DryRunPower(log: log), videoDetails: DryRunVideoDetails(log: log))
     }
 }
 

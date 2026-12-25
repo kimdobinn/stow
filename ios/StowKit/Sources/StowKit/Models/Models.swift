@@ -2,27 +2,20 @@ import Foundation
 
 /// Errors StowKit throws. `message` is short enough to show as it is.
 public enum StowError: Error, Equatable, Sendable, LocalizedError {
-    /// The Mac unpaired this phone (or never paired it): Firestore refused the read or write.
-    case notPaired
     case network(String)
     case parse(String)
     case server(String)
-    /// The app was built without ios/Stow/Config/Firebase.plist.
-    case notConfigured
-    case pairing(String)
 
     public var message: String {
         switch self {
-        case .notPaired: "This phone isn't paired with the Mac."
-        case .network(let message), .parse(let message), .server(let message), .pairing(let message): message
-        case .notConfigured: "This build has no Firebase settings. Run ios/scripts/firebase-config.sh and build again."
+        case .network(let message), .parse(let message), .server(let message): message
         }
     }
 
     public var errorDescription: String? { message }
 }
 
-/// A YouTube video, as the Mac describes it.
+/// A YouTube video.
 public struct Video: Hashable, Codable, Sendable, Identifiable {
     public var id: String
     public var channelId: String
@@ -62,7 +55,7 @@ public struct Video: Hashable, Codable, Sendable, Identifiable {
     public static let shortsMaxSeconds = 60
 }
 
-/// A named set of channels (shared/phone): Home can show just their videos.
+/// A named set of channels: Home can show just their videos.
 public struct ChannelGroup: Hashable, Codable, Sendable, Identifiable {
     public var id: String
     public var name: String
@@ -87,22 +80,7 @@ public struct GroupChannel: Hashable, Codable, Sendable, Identifiable {
     }
 }
 
-/// A video sent to the phone (videos/{id}): by the Mac, or by a phone from a channel page.
-public struct SentVideo: Hashable, Codable, Sendable {
-    public var video: Video
-    public var sentAt: Date?
-    public var sentBy: String?
-    public var watched: Bool
-
-    public init(video: Video, sentAt: Date?, sentBy: String?, watched: Bool) {
-        self.video = video
-        self.sentAt = sentAt
-        self.sentBy = sentBy
-        self.watched = watched
-    }
-}
-
-/// A channel the Mac follows (channels/{id}) with its newest videos.
+/// A channel this phone follows, with its newest videos.
 public struct Channel: Hashable, Codable, Sendable, Identifiable {
     public var id: String
     public var title: String
@@ -110,25 +88,15 @@ public struct Channel: Hashable, Codable, Sendable, Identifiable {
     public var avatarURL: String?
     public var order: Int
     /// Newest first.
-    public var recent: [RecentVideo]
+    public var recent: [Video]
 
-    public init(id: String, title: String, handle: String?, avatarURL: String?, order: Int, recent: [RecentVideo]) {
+    public init(id: String, title: String, handle: String?, avatarURL: String?, order: Int, recent: [Video]) {
         self.id = id
         self.title = title
         self.handle = handle
         self.avatarURL = avatarURL
         self.order = order
         self.recent = recent
-    }
-}
-
-public struct RecentVideo: Hashable, Codable, Sendable {
-    public var video: Video
-    public var watched: Bool
-
-    public init(video: Video, watched: Bool) {
-        self.video = video
-        self.watched = watched
     }
 }
 
@@ -149,22 +117,18 @@ public struct LocalVideo: Hashable, Codable, Sendable {
     public var sizeBytes: Int64
     public var durationMs: Int
     public var positionMs: Int
-    /// The sentAt this state belongs to; a newer one ("Send to Phone Again") retries.
+    /// When the download was asked for.
     public var sentAt: Date
     public var downloadedAt: Date?
     public var updatedAt: Date
     /// What the video is, so a download stays listed (and can be retried after a relaunch) when
-    /// no feed, search or sent video mentions it any more.
+    /// no feed or search mentions it any more.
     public var video: Video?
-    /// Set while this phone's own request (picked from a search, channel page or YouTube's feeds)
-    /// hasn't been seen on the server. Until then `sentAt` is the tap's time, not the server's
-    /// stamp; the first server value seen replaces it, so it doesn't count as "sent again".
-    public var requestedAt: Date?
 
     public init(id: String, state: DownloadState, progress: Int = 0, error: String? = nil, fileName: String? = nil,
                 sizeBytes: Int64 = 0, durationMs: Int = 0, positionMs: Int = 0,
                 sentAt: Date = Date(timeIntervalSince1970: 0), downloadedAt: Date? = nil, updatedAt: Date = .now,
-                video: Video? = nil, requestedAt: Date? = nil) {
+                video: Video? = nil) {
         self.id = id
         self.state = state
         self.progress = progress
@@ -177,36 +141,32 @@ public struct LocalVideo: Hashable, Codable, Sendable {
         self.downloadedAt = downloadedAt
         self.updatedAt = updatedAt
         self.video = video
-        self.requestedAt = requestedAt
     }
 }
 
-/// A video as the app shows it: what it is, whether it was sent, and what the phone has.
+/// A video as the app shows it: what it is, and what the phone has of it.
 public struct VideoItem: Hashable, Sendable, Identifiable {
     public var video: Video
-    public var sent: SentVideo?
     public var local: LocalVideo?
-    public var watchedOnMac: Bool
-    /// Only in YouTube's Home or Subscriptions feed (or a search): not from a Stow channel, never sent.
+    public var watched: Bool
+    /// Only in YouTube's Home or Subscriptions feed (or a search): not from a followed channel.
     public var onlyInYouTubeFeeds: Bool
     /// Only known from a YouTube search or channel page on the phone (kept out of Home and the other lists).
     public var fromSearch: Bool
     /// Where you left off when it was streamed (a download keeps its own place, in `local`).
     public var saved: SavedPosition?
 
-    public init(video: Video, sent: SentVideo?, local: LocalVideo?, watchedOnMac: Bool,
+    public init(video: Video, local: LocalVideo?, watched: Bool,
                 onlyInYouTubeFeeds: Bool = false, fromSearch: Bool = false, saved: SavedPosition? = nil) {
         self.video = video
-        self.sent = sent
         self.local = local
-        self.watchedOnMac = watchedOnMac
+        self.watched = watched
         self.onlyInYouTubeFeeds = onlyInYouTubeFeeds
         self.fromSearch = fromSearch
         self.saved = saved
     }
 
     public var id: String { video.id }
-    public var watched: Bool { sent?.watched ?? watchedOnMac }
     /// nil when it was never downloaded (or the download was deleted).
     public var state: DownloadState? { local?.state == .deleted ? nil : local?.state }
     public var isPlayable: Bool { local?.state == .downloaded && local?.fileName != nil }
@@ -230,8 +190,6 @@ public struct VideoItem: Hashable, Sendable, Identifiable {
         return saved?.resumeSeconds ?? 0
     }
 
-    /// For newest-first lists: the upload date, else when it was sent.
-    public var sortDate: Date? { video.publishedAt ?? sent?.sentAt }
 }
 
 /// A list of videos you made on the phone.
@@ -352,12 +310,12 @@ public enum DownloadQuality: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// What YouTube itself would show the account, as the Mac last read it (its Home
+/// What YouTube itself would show the account, as last read (its Home
 /// recommendations and the Subscriptions feed), in YouTube's order.
 public struct YouTubeFeeds: Hashable, Sendable {
     public var recommended: [Video]
     public var subscriptions: [Video]
-    /// Pictures of the channels in them, by channel id (the Mac looks them up; the feeds have none).
+    /// Pictures of the channels in them, by channel id.
     public var channelAvatars: [String: String]
 
     public init(recommended: [Video] = [], subscriptions: [Video] = [], channelAvatars: [String: String] = [:]) {
@@ -367,43 +325,9 @@ public struct YouTubeFeeds: Hashable, Sendable {
     }
 
     public var isEmpty: Bool { recommended.isEmpty && subscriptions.isEmpty }
-
-    /// The Mac's AccountFeeds JSON. Leaves out Shorts and streams that are live now.
-    public static func parse(_ json: String) throws -> YouTubeFeeds {
-        try parse(Data(json.utf8))
-    }
-
-    public static func parse(_ data: Data) throws -> YouTubeFeeds {
-        let root = try JSONObject(parsing: data)
-        func list(_ key: String) -> [Video] {
-            (root.objects(key) ?? []).compactMap { o -> Video? in
-                guard let id = o.string("id") else { return nil }
-                let live: String? = o.bool("wasLive") ? "wasLive" : o.bool("isLive") ? "is_live" : nil
-                let video = Video(
-                    id: id,
-                    channelId: o.string("channelId") ?? "",
-                    channelTitle: o.string("channelTitle") ?? "",
-                    title: o.string("title") ?? id,
-                    publishedAt: o.number("timestamp").map(Date.init(epochSeconds:)),
-                    thumbnailURL: o.string("thumbnailURL"),
-                    isMembersOnly: o.bool("isMembersOnly"),
-                    liveStatus: live,
-                    durationSeconds: o.int("duration")
-                )
-                return video.isShort || video.liveStatus == "is_live" ? nil : video
-            }
-        }
-        var avatars: [String: String] = [:]
-        if let object = root.object("channelAvatars") {
-            for key in object.raw.keys {
-                if let url = object.string(key) { avatars[key] = url }
-            }
-        }
-        return YouTubeFeeds(recommended: list("recommended"), subscriptions: list("subscriptions"), channelAvatars: avatars)
-    }
 }
 
-/// A channel's latest uploads and past streams, loaded on the phone for channels the Mac doesn't follow.
+/// A channel's latest uploads and past streams, loaded for channels you don't follow.
 public struct ChannelPage: Hashable, Sendable {
     public var title: String
     public var avatarURL: String?
@@ -436,17 +360,9 @@ public struct KnownChannel: Hashable, Sendable, Identifiable {
 /// The answer to pull-to-refresh.
 public enum RefreshResult: Sendable {
     case done
-    /// The Mac didn't answer in time (Stow isn't running on it, or it's asleep).
-    case noAnswer
     case failed
-    /// Standalone: most channels couldn't be reached (offline).
+    /// Most channels couldn't be reached (offline).
     case youtubeFailed
-    /// Standalone: YouTube answered HTTP 429; automatic checks back off.
+    /// YouTube answered HTTP 429; automatic checks back off.
     case slowedDown
-}
-
-public enum PairState: Equatable, Sendable {
-    case unpaired(message: String?)
-    case pairing
-    case paired
 }

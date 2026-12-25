@@ -11,9 +11,8 @@ private struct PreviewYouTube: YouTubeService {
     func fetchMembersStreams(channelId: String, cookiesFile: URL) async throws -> MembersFeed { MembersFeed(videos: []) }
     func fetchWatchHistory(cookiesFile: URL, limit: Int) async throws -> WatchHistory { WatchHistory(videoIds: []) }
     func markWatched(videoId: String, cookiesFile: URL) async throws {}
-    func fetchAccountFeeds(cookiesFile: URL, limit: Int) async throws -> AccountFeeds {
-        AccountFeeds(recommended: [], subscriptions: [])
-    }
+    func fetchFeedPage(_ feed: AccountFeedKind, cookiesFile: URL) async throws -> [FeedVideo] { [] }
+    func fetchAccountFeed(_ feed: AccountFeedKind, cookiesFile: URL, limit: Int) async throws -> [FeedVideo] { [] }
 
     func memberAccess(videoId: String, cookiesFile: URL) async throws -> MemberAccess { .watchable }
 }

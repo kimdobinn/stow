@@ -3,7 +3,7 @@ package dev.stow.android.data
 import java.util.Date
 import org.json.JSONObject
 
-/** A YouTube video, as the Mac describes it. */
+/** A YouTube video. */
 data class Video(
     val id: String,
     val channelId: String,
@@ -34,10 +34,7 @@ data class ChannelGroup(val id: String, val name: String, val channels: List<Gro
 
 data class GroupChannel(val id: String, val title: String)
 
-/** A video sent to the phone (videos/{id}): by the Mac, or by the phone from a channel page. */
-data class SentVideo(val video: Video, val sentAt: Date?, val sentBy: String?, val watched: Boolean)
-
-/** A channel the Mac follows (channels/{id}) with its newest videos. */
+/** A followed channel with its newest videos. */
 data class Channel(
     val id: String,
     val title: String,
@@ -63,18 +60,18 @@ data class LocalVideo(
     val sizeBytes: Long = 0,
     val durationMs: Long = 0,
     val positionMs: Long = 0,
-    /** The sentAt this state belongs to; a newer one ("Send to Phone Again") retries. */
+    /** When the download was asked for. */
     val sentAt: Long = 0,
     val downloadedAt: Long = 0,
     val updatedAt: Long = System.currentTimeMillis(),
-    /** What was downloaded, so it stays listed without the Mac (or after its channel goes). */
+    /** What was downloaded, so it stays listed after its channel goes. */
     val video: Video? = null,
 )
 
-/** A video as the app shows it: what it is, whether it was sent, and what the phone has. */
+/** A video as the app shows it: what it is, whether you watched it, and what the phone has. */
 data class VideoItem(
-    val video: Video, val sent: SentVideo?, val local: LocalVideo?, val watchedOnMac: Boolean,
-    /** Only in YouTube's Home or Subscriptions feed: not from a Stow channel, never sent. */
+    val video: Video, val local: LocalVideo?, val watched: Boolean,
+    /** Only in YouTube's Home or Subscriptions feed: not from a channel you follow. */
     val onlyInYouTubeFeeds: Boolean = false,
     /** Only known from a YouTube search on the phone (kept out of Home and the other lists). */
     val fromSearch: Boolean = false,
@@ -82,7 +79,6 @@ data class VideoItem(
     val saved: SavedPosition? = null,
 ) {
     val id: String get() = video.id
-    val watched: Boolean get() = sent?.watched ?: watchedOnMac
     /** null when it was never downloaded (or the download was deleted). */
     val state: DownloadState? get() = local?.state?.takeIf { it != DownloadState.DELETED }
     val isPlayable: Boolean get() = local?.state == DownloadState.DOWNLOADED && local.filePath != null
@@ -119,53 +115,17 @@ enum class DownloadSort(val label: String) {
 
 enum class WatchFilter(val label: String) { ALL("All"), UNWATCHED("Unwatched"), WATCHED("Watched") }
 
-/**
- * What YouTube itself would show the account, as the Mac last read it (its Home
- * recommendations and the Subscriptions feed), in YouTube's order.
- */
+/** What YouTube itself shows the account: its Home recommendations and the Subscriptions feed, in YouTube's order. */
 data class YouTubeFeeds(
     val recommended: List<Video> = emptyList(),
     val subscriptions: List<Video> = emptyList(),
-    /** Pictures of the channels in them, by channel id (the Mac looks them up; the feeds have none). */
+    /** Pictures of the channels in them, by channel id (looked up; the feeds may have none). */
     val channelAvatars: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = recommended.isEmpty() && subscriptions.isEmpty()
-
-    companion object {
-        /** The Mac's AccountFeeds JSON. */
-        fun parse(json: String): YouTubeFeeds {
-            val root = JSONObject(json)
-            fun list(key: String): List<Video> {
-                val array = root.optJSONArray(key) ?: return emptyList()
-                return (0 until array.length()).mapNotNull { i ->
-                    val o = array.optJSONObject(i) ?: return@mapNotNull null
-                    val id = o.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                    Video(
-                        id = id,
-                        channelId = o.optString("channelId"),
-                        channelTitle = o.optString("channelTitle"),
-                        title = o.optString("title").ifEmpty { id },
-                        thumbnailUrl = o.optString("thumbnailURL").takeIf { it.isNotEmpty() },
-                        isMembersOnly = o.optBoolean("isMembersOnly"),
-                        liveStatus = when {
-                            o.optBoolean("wasLive") -> "wasLive"
-                            o.optBoolean("isLive") -> "is_live"
-                            else -> null
-                        },
-                        durationSeconds = if (o.has("duration") && !o.isNull("duration")) o.optDouble("duration").toLong() else null,
-                        publishedAt = if (o.has("timestamp") && !o.isNull("timestamp")) java.util.Date((o.optDouble("timestamp") * 1000).toLong()) else null,
-                    ).takeUnless { it.isShort || it.liveStatus == "is_live" }
-                }
-            }
-            val avatars = root.optJSONObject("channelAvatars")?.let { o ->
-                o.keys().asSequence().mapNotNull { id -> o.optString(id).takeIf { it.isNotEmpty() }?.let { id to it } }.toMap()
-            }.orEmpty()
-            return YouTubeFeeds(list("recommended"), list("subscriptions"), avatars)
-        }
-    }
 }
 
-/** A channel's latest uploads and past streams, loaded on the phone for channels the Mac doesn't follow. */
+/** A channel's latest uploads and past streams, loaded on the phone for channels you don't follow. */
 data class ChannelPage(val title: String, val avatarUrl: String?, val videoIds: List<String>, val streamIds: List<String>, val loadedAt: Long,
                        val handle: String? = null)
 
