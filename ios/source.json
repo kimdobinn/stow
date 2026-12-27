@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.16",
+          "buildVersion": "19",
+          "date": "2026-12-27",
+          "localizedDescription": "- Wi-Fi에서는 화면에 보이는 동영상을 미리 불러와 더 빨리 시작합니다. 모바일 데이터에서도 쓰려면 설정 > 재생에서 켜세요 (데이터를 더 씁니다).\n- 업데이트 창에 SideStore로 설치할 때 필요한 것이 나옵니다.\n\n- Videos on screen load ahead on Wi-Fi, so they start sooner. To do it on mobile data too, turn it on in Settings > Playback (it uses more data).\n- The update sheet shows what SideStore needs to install it.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.16/Stow-0.2.16.ipa",
+          "size": 16784605,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.15",
           "buildVersion": "18",
           "date": "2026-12-25",
