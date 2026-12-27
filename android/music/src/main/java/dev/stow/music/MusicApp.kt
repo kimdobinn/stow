@@ -49,7 +49,7 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
     /** Main thread only. */
     val player by lazy { MusicPlayer(this, library, prefs, files, lookups, youTube, MainScope()) }
     override val updater by lazy {
-        Updater(this, prefs, UpdateSource("Stow Music", tagPrefix = "music-v", feedUrl = Updater.ALL_URL, icon = R.drawable.ic_stat_music, preReleases = true))
+        Updater(this, prefs, UpdateSource("Stow Music", feedUrl = Updater.MUSIC_URL, icon = R.drawable.ic_stat_music))
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

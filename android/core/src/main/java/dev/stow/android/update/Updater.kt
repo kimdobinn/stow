@@ -157,7 +157,7 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
         }
         try {
             when (val code = connection.responseCode) {
-                200 -> Release.newest(connection.inputStream.bufferedReader().use { it.readText() }, source)
+                200 -> Release.parse(connection.inputStream.bufferedReader().use { it.readText() }, source.fileName)
                 404 -> null // No release yet.
                 403, 429 -> throw IOException(tr("GitHub is limiting checks for now (it lifts within an hour)."))
                 else -> throw IOException(tr("GitHub answered with error %s.", code))
@@ -368,10 +368,9 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
 
     companion object {
         private const val TAG = "StowUpdate"
-        /** Stow for Android: the only app whose releases aren't pre-releases. */
-        const val LATEST_URL = "https://api.github.com/repos/kimdobinn/stow/releases/latest"
-        /** Every app's releases, newest first. */
-        const val ALL_URL = "https://api.github.com/repos/kimdobinn/stow/releases?per_page=100"
+        /** Stow's repository also has the iPhone's and Mac's releases: pre-releases, which "latest" skips. */
+        const val STOW_URL = "https://api.github.com/repos/kimdobinn/stow/releases/latest"
+        const val MUSIC_URL = "https://api.github.com/repos/kimdobinn/stow-music/releases/latest"
         const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
         private const val DIR = "updates"
         private const val EXTRA_VERSION = "version"

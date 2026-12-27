@@ -50,6 +50,11 @@ class ReleaseTest {
         assertEquals("- Fix\n- Faster", r.notes)
     }
 
+    @Test fun readsStowMusicsReleaseByItsOwnFileName() {
+        val r = Release.parse(release("v0.1.1", asset("Other.apk"), asset("Stow-Music-0.1.1.apk")).toString(), "Stow-Music")!!
+        assertEquals("Stow-Music-0.1.1.apk", r.apkName)
+    }
+
     @Test fun skipsIphoneAndMacReleases() {
         assertNull(Release.parse(release("ios-v0.1.0", asset("Stow.ipa"), prerelease = true)))
         assertNull(Release.parse(release("mac-v1.2.0", asset("Stow.zip"), prerelease = true)))

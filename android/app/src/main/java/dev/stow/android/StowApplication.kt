@@ -38,7 +38,7 @@ class StowApplication : Application(), SingletonImageLoader.Factory, UpdatingApp
     val playing: String? get() = if (playerConnection.isInitialized()) player.current.value else null
     /** Checks GitHub for a newer version of the app and installs it. */
     override val updater: Updater by lazy {
-        Updater(this, repository.prefs, UpdateSource("Stow", tagPrefix = "v", feedUrl = Updater.LATEST_URL, icon = R.drawable.ic_stat_stow))
+        Updater(this, repository.prefs, UpdateSource("Stow", feedUrl = Updater.STOW_URL, icon = R.drawable.ic_stat_stow))
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** What keeps the lists current while the app is on screen. */

@@ -1,6 +1,5 @@
 package dev.stow.android.update
 
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** A phone release on GitHub: tag v<version> with the signed APK as an asset (see android/release.sh). */
@@ -27,13 +26,12 @@ data class Release(
 
         /**
          * A release from GitHub's API (`/releases/latest`, or one entry of `/releases`). Null for what
-         * isn't one of this app's: drafts, pre-releases (the iPhone's ios-v* and the Mac's mac-v*) unless
-         * it takes them, tags not of the form v1.2.3, and releases without an APK. Prefers the asset
-         * named Stow-<version>.apk.
+         * isn't one of this app's: drafts, pre-releases (the iPhone's ios-v* and the Mac's mac-v*), tags
+         * not of the form v1.2.3, and releases without an APK. Prefers the asset named Stow-<version>.apk.
          */
-        fun parse(json: JSONObject, tagPrefix: String = "v", appFile: String = "Stow", preReleases: Boolean = false): Release? {
-            if (json.optBoolean("draft") || (json.optBoolean("prerelease") && !preReleases)) return null
-            val version = json.optString("tag_name").takeIf { it.startsWith(tagPrefix) }?.removePrefix(tagPrefix)
+        fun parse(json: JSONObject, appFile: String = "Stow"): Release? {
+            if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null
+            val version = json.optString("tag_name").takeIf { it.startsWith("v") }?.removePrefix("v")
                 ?.takeIf(VERSION::matches) ?: return null
             val assets = json.optJSONArray("assets") ?: return null
             val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter {
@@ -52,16 +50,7 @@ data class Release(
             )
         }
 
-        fun parse(json: String): Release? = parse(JSONObject(json))
-
-        /** This app's newest release in GitHub's answer: the latest one, or a list with every app's in it. */
-        fun newest(json: String, source: UpdateSource): Release? {
-            fun read(o: JSONObject) = parse(o, source.tagPrefix, source.fileName, source.preReleases)
-            if (!json.trimStart().startsWith("[")) return read(JSONObject(json))
-            val list = JSONArray(json)
-            return (0 until list.length()).mapNotNull { read(list.getJSONObject(it)) }
-                .maxWithOrNull { a, b -> Versions.compare(a.version, b.version) }
-        }
+        fun parse(json: String, appFile: String = "Stow"): Release? = parse(JSONObject(json), appFile)
 
         private val VERSION = Regex("""\d+(?:\.\d+)*""")
     }

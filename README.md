@@ -142,9 +142,9 @@ and downloads go up to 1080p.
 `android/music` is a second Android app, Stow Music: songs from YouTube with playlists, shuffle, a
 radio of similar songs, quick picks from what you play, and downloads. It shares `android/core` with
 Stow and nothing else; the two install side by side. See [`android/README.md`](android/README.md#stow-music).
-Its releases are the GitHub pre-releases tagged `music-v<version>`. [Add it to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22dev.stow.music%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fkimdobinn%2Fstow%22%2C%22author%22%3A%22kimdobinn%22%2C%22name%22%3A%22Stow%20Music%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Atrue%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22filterReleaseTitlesByRegEx%5C%22%3A%5C%22%5EStow%20Music%5C%22%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22Stow-Music%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22music-v%28.%2A%29%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%221%5C%22%2C%5C%22appName%5C%22%3A%5C%22Stow%20Music%5C%22%7D%22%7D)
-(the link brings the settings that tell it from Stow, which has the same repository), or install the APK
-from there once: it updates itself from **Settings › About**. To publish one: bump `versionCode` and `versionName` in
+Its releases have their own repository, [stow-music](https://github.com/kimdobinn/stow-music): paste
+`https://github.com/kimdobinn/stow-music` in Obtainium, or install the APK from there once; it also
+updates itself from **Settings › About**. To publish one: bump `versionCode` and `versionName` in
 `android/music/build.gradle.kts`, commit and push, then run `android/release.sh music "What changed"`.
 
 ### Installing and updating the iPhone app with SideStore
