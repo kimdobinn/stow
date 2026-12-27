@@ -55,11 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import dev.stow.android.i18n.tr
 import dev.stow.android.ui.LocalTabTaps
 import dev.stow.android.ui.Motion
@@ -76,6 +78,7 @@ import dev.stow.android.update.Updater
 import dev.stow.music.library.Song
 import dev.stow.music.library.SongList
 import dev.stow.music.ui.AddToListSheet
+import dev.stow.music.ui.ArtistScreen
 import dev.stow.music.ui.HomeScreen
 import dev.stow.music.ui.ImportScreen
 import dev.stow.music.ui.LibraryScreen
@@ -93,6 +96,7 @@ import dev.stow.music.ui.SettingsScreen
 import dev.stow.music.ui.Shelf
 import dev.stow.music.ui.ShelfScreen
 import dev.stow.music.ui.Shell
+import dev.stow.music.ui.SimilarScreen
 import dev.stow.music.ui.SongMenu
 import dev.stow.music.youtube.YouTubeMusic
 import kotlinx.coroutines.launch
@@ -158,7 +162,16 @@ class MainActivity : ComponentActivity() {
         val notify: (String) -> Unit = { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
         val shell = remember(nav) {
             Shell(menu = { song, list -> menu = song to list }, addToList = { adding = it }, notify = notify,
-                  open = { route -> if (route in TABS.map { it.route }) nav.tab(route) else nav.navigate(route) { launchSingleTop = true } },
+                  open = { route ->
+                      // From the open player: it makes way for the screen.
+                      if (sheet.open) sheet.settle(false)
+                      if (route in TABS.map { it.route }) nav.tab(route)
+                      // Not again when it's the one on show; another artist's page goes on top of this one's.
+                      else if (nav.currentBackStackEntry?.savedStateHandle?.get<String>(OPENED) != route) {
+                          nav.navigate(route)
+                          nav.currentBackStackEntry?.savedStateHandle?.set(OPENED, route)
+                      }
+                  },
                   back = { nav.popBackStack() })
         }
         val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -233,6 +246,8 @@ class MainActivity : ComponentActivity() {
             composable(Routes.LIST + "{id}") { ListScreen(it.arguments?.getString("id").orEmpty(), bottom) }
             composable(Routes.REMOTE + "{id}") { RemoteScreen(it.arguments?.getString("id").orEmpty(), bottom) }
             composable(Routes.SHELF + "{id}") { ShelfScreen(Shelf.valueOf(it.arguments?.getString("id").orEmpty()), bottom) }
+            composable(Routes.ARTIST + Routes.SONG_ARGS, SONG_ARGS) { ArtistScreen(it.song(), bottom) }
+            composable(Routes.SIMILAR + Routes.SONG_ARGS, SONG_ARGS) { SimilarScreen(it.song(), bottom) }
             composable(Routes.SETTINGS) { SettingsScreen(bottom, onUpdate) }
             composable(Routes.IMPORT) {
                 ImportScreen(bottom)
@@ -265,7 +280,12 @@ class MainActivity : ComponentActivity() {
         restoreState = true
     }
 
+    private fun NavBackStackEntry.song() = Song(arguments?.getString("id").orEmpty(), arguments?.getString("title").orEmpty(), arguments?.getString("artist").orEmpty())
+
     private companion object {
+        /** The route a screen was opened with, kept with it. */
+        const val OPENED = "opened"
+        val SONG_ARGS = listOf(navArgument("title") { defaultValue = "" }, navArgument("artist") { defaultValue = "" })
         val TABS = listOf(Tab(Routes.HOME, "Home", Icons.Rounded.Home), Tab(Routes.SEARCH, "Search", Icons.Rounded.Search), Tab(Routes.LIBRARY, "Library", Icons.Rounded.LibraryMusic))
     }
 }

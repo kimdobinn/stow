@@ -36,7 +36,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -82,10 +85,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,14 +204,54 @@ private fun Header(song: Song, sheet: PlayerSheetState, queueOpen: Boolean, onQu
     val player = LocalMusic.current.player
     val shell = LocalShell.current
     val source by player.source.collectAsState()
+    val from by player.from.collectAsState()
+    // Not to a playlist deleted since.
+    val lists = LocalLibrary.current.lists
+    val route = from?.takeIf { !it.startsWith(Routes.LIST) || lists.any { list -> it == Routes.LIST + list.id } }
+        // A queue left by a version that didn't keep the screen: by the playlist's name.
+        ?: lists.firstOrNull { it.name == source }?.let { Routes.LIST + it.id }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { sheet.settle(false) }) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = tr("Close player"), tint = Color.White, modifier = Modifier.size(30.dp)) }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).then(if (route != null) Modifier.clickable(onClickLabel = tr("Open")) { shell.open(route) } else Modifier).padding(vertical = 4.dp),
+               horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (queueOpen) tr("Next songs") else tr("Playing from"), style = StowType.caption, color = Dim)
-            Text(plain(source.ifEmpty { "Stow Music" }), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Linked(source.ifEmpty { "Stow Music" }, StowType.subheadline, Color.White, route != null, FontWeight.SemiBold)
         }
         IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = tr("Queue"), tint = if (queueOpen) Stow.colors.accent else Color.White) }
         IconButton(onClick = { shell.menu(song, null) }) { Icon(Icons.Rounded.MoreVert, contentDescription = tr("More"), tint = Color.White) }
+    }
+}
+
+/** A name that leads somewhere, with the arrow that says so. */
+@Composable
+private fun Linked(name: String, style: TextStyle, color: Color, link: Boolean, weight: FontWeight? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(plain(name), style = style, fontWeight = weight, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (link) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Dim, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Where to go from the song: songs like it, and your playlists it's in. */
+@Composable
+private fun Ways(song: Song) {
+    val shell = LocalShell.current
+    val places = places(song.id)
+    var choosing by remember(song.id) { mutableStateOf(false) }
+    Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 28.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
+        Way(Icons.Rounded.AutoAwesome, tr("Similar songs")) { shell.open(Routes.similar(song)) }
+        if (places.isNotEmpty()) Way(Icons.Rounded.LibraryMusic, places.singleOrNull()?.name ?: Format.count(places.size, "playlist"), Modifier.weight(1f, fill = false)) {
+            if (places.size > 1) choosing = true else shell.open(places.single().route)
+        }
+    }
+    if (choosing) PlacesSheet(places) { choosing = false }
+}
+
+@Composable
+private fun Way(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.height(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(plain(label), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -218,7 +263,8 @@ private fun SongPage(song: Song, modifier: Modifier) {
     val playing by app.player.playing.collectAsState()
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         // The picture gets what's left of the height after the controls, on short and wide screens too.
-        val side = minOf(maxWidth - 56.dp, maxHeight - 290.dp, 520.dp).coerceAtLeast(120.dp)
+        val ways = maxHeight > 480.dp
+        val side = minOf(maxWidth - 56.dp, maxHeight - (if (ways) 350.dp else 290.dp), 520.dp).coerceAtLeast(120.dp)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
             val inset by animateDpAsState(if (playing) 0.dp else 14.dp, Motion.enter(), label = "art")
             var pulled by remember(song.id) { mutableFloatStateOf(0f) }
@@ -235,7 +281,9 @@ private fun SongPage(song: Song, modifier: Modifier) {
                 Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(plain(song.title), style = StowType.title2, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(plain(song.artist), style = StowType.callout, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (song.artist.isNotEmpty()) Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = tr("Go to artist")) { shell.open(Routes.artist(song)) }.padding(vertical = 4.dp)) {
+                            Linked(song.artist, StowType.callout, Dim, link = true)
+                        }
                     }
                     val done = library.downloads[song.id]?.state
                     IconButton(onClick = {
@@ -256,6 +304,7 @@ private fun SongPage(song: Song, modifier: Modifier) {
                 Spacer(Modifier.height(10.dp))
                 Controls(song, compact = false)
             }
+            if (ways) Ways(song)
         }
     }
 }

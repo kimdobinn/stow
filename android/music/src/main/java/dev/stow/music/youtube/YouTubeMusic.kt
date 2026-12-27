@@ -20,7 +20,7 @@ import java.net.URLEncoder
  * answers only Premium accounts. Without the account, but for reading its playlists once.
  */
 class YouTubeMusic(private val web: WebClient, private val clock: () -> Long = System::currentTimeMillis) {
-    enum class Kind(val params: String) { SONGS("EgIQAQ=="), LISTS("EgIQAw==") }
+    enum class Kind(val params: String) { SONGS("EgIQAQ=="), LISTS("EgIQAw=="), CHANNELS("EgIQAg==") }
 
     suspend fun search(query: String, kind: Kind): MusicPage =
         parse(post("search", JSONObject().put("query", query).put("params", kind.params)))
@@ -31,6 +31,13 @@ class YouTubeMusic(private val web: WebClient, private val clock: () -> Long = S
     /** Songs like `id`, starting with itself: YouTube's mix for it. */
     suspend fun radio(id: String): List<Song> =
         parse(post("next", JSONObject().put("videoId", id).put("playlistId", "RD$id"))).songs
+
+    /** Whose channel a song is on, and its album. */
+    suspend fun about(id: String): SongAbout = MusicParser.about(post("next", JSONObject().put("videoId", id)))
+
+    /** An artist's albums and singles, newest first: their channel's Releases (a "- Topic" channel has them on its front page). */
+    suspend fun releases(channel: String): List<RemoteList> =
+        parse(post("browse", JSONObject().put("browseId", channel).put("params", RELEASES))).lists.filter { it.id.startsWith("OLAK5uy_") }
 
     /** What people type after `text`. */
     suspend fun suggestions(text: String): List<String> {
@@ -115,6 +122,8 @@ class YouTubeMusic(private val web: WebClient, private val clock: () -> Long = S
     companion object {
         private const val CLIENT_VERSION = "2.20261213.01.00"
         private const val SUGGEST_URL = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8"
+        /** A channel's Releases tab. */
+        private const val RELEASES = "EghyZWxlYXNlc_IGBQoDsgEA"
         /** Between pages, so a long playlist doesn't come as a burst. */
         private const val PAUSE_MS = 300L
         const val MAX_SONGS = 2_000

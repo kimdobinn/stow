@@ -16,6 +16,7 @@ import dev.stow.music.library.LibraryEdits
 import dev.stow.music.library.MusicPrefs
 import dev.stow.music.library.SavedQueue
 import dev.stow.music.library.Song
+import dev.stow.music.ui.Routes
 import dev.stow.music.youtube.YouTubeMusic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -54,6 +55,9 @@ class MusicPlayer(
     private val _source = MutableStateFlow("")
     /** What the queue was started from ("Liked songs", a playlist's name). */
     val source: StateFlow<String> = _source.asStateFlow()
+    private val _from = MutableStateFlow<String?>(null)
+    /** The screen that is, as a route. */
+    val from: StateFlow<String?> = _from.asStateFlow()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -71,6 +75,7 @@ class MusicPlayer(
             _queue.value = MusicQueue(it.ids, it.original.ifEmpty { it.ids }, it.shuffled)
             _current.value = it.ids[it.index]
             _source.value = it.source
+            _from.value = it.from
         }
     }
 
@@ -106,7 +111,7 @@ class MusicPlayer(
     // Playing
 
     /** Plays `songs` from `start` (or at random), in place of the queue. */
-    fun play(songs: List<Song>, start: Song? = null, source: String = "", shuffle: Boolean = false) {
+    fun play(songs: List<Song>, start: Song? = null, source: String = "", shuffle: Boolean = false, from: String? = null) {
         if (songs.isEmpty()) return
         library.edit { LibraryEdits.know(it, songs) }
         val first = start ?: if (shuffle) songs.random() else songs.first()
@@ -117,6 +122,7 @@ class MusicPlayer(
         _queue.value = queue
         _current.value = first.id
         _source.value = source
+        _from.value = from
         _playing.value = true
         with { player ->
             player.setMediaItems(items(queue.ids), queue.ids.indexOf(first.id), 0)
@@ -129,7 +135,7 @@ class MusicPlayer(
 
     /** `song`, then songs like it: YouTube's mix. */
     fun radio(song: Song) {
-        play(listOf(song), source = tr("%s radio", song.title))
+        play(listOf(song), source = tr("%s radio", song.title), from = Routes.similar(song))
         fill(now = true)
     }
 
@@ -234,7 +240,7 @@ class MusicPlayer(
         val queue = _queue.value
         val at = queue.ids.indexOf(_current.value)
         if (at < 0) return
-        val saved = SavedQueue(queue.ids, queue.original, at, controller?.currentPosition ?: 0, queue.shuffled, _source.value)
+        val saved = SavedQueue(queue.ids, queue.original, at, controller?.currentPosition ?: 0, queue.shuffled, _source.value, _from.value)
         library.edit { it.copy(queue = saved) }
     }
 

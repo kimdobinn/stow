@@ -117,6 +117,9 @@ screen at launch: `adb shell am start -n dev.stow.android/.MainActivity --es sto
 - **Quick picks** (`QuickPicks`, `HomeFeed`): YouTube's mixes for five songs weighted by plays, likes
   and skips, taken in turns, at most two songs an artist, redone every four hours. Until a few songs
   have been played it's the Korean chart (a public playlist of YouTube Music's).
+- **From a song** (the player and the ⋮ menu): its artist (`youtube/Artists`: the channel the song is on
+  when that's the artist's, else the verified one a search finds; songs, albums and singles), songs like
+  it, and your playlists it's in. The queue keeps the route of the screen it was started from.
 - **Playing** (`player/`): the whole queue goes to Media3 as `stowmusic://song/<id>`; `SongSource` turns
   one into the downloaded file, the cached stream (512 MB), or a stream looked up when its bytes are
   needed. `MusicQueue` holds the order; shuffling reorders the queue itself. Near the queue's end, songs

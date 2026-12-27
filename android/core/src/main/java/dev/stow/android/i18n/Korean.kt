@@ -10,6 +10,7 @@ object Korean {
     val counted: Map<String, String> = mapOf(
         "video" to "동영상 %d개",
         "song" to "%d곡",
+        "playlist" to "재생목록 %d개",
         "recent video" to "최근 동영상 %d개",
         "channel" to "채널 %d개",
         "group" to "그룹 %d개",
@@ -659,6 +660,14 @@ object Korean {
         "Remove download" to "다운로드 삭제",
         "Remove from this playlist" to "이 재생목록에서 삭제",
         "Start radio" to "라디오 시작",
+        "Open" to "열기",
+        "Go to artist" to "아티스트 페이지로 이동",
+        "Go to playlist" to "재생목록으로 이동",
+        "Go to %s" to "%s 열기",
+        "Similar songs" to "비슷한 곡",
+        "The album" to "수록 앨범",
+        "Albums and singles" to "앨범 및 싱글",
+        "In your library" to "내 보관함",
         "YouTube didn't show that playlist. It may be private." to "재생목록을 열 수 없습니다. 비공개일 수 있습니다.",
     )
 }

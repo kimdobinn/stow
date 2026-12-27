@@ -98,6 +98,7 @@ import dev.stow.music.library.HomeFeed
 import dev.stow.music.library.RemoteList
 import dev.stow.music.library.Song
 import dev.stow.music.library.SongList
+import dev.stow.music.youtube.Artists
 import dev.stow.music.youtube.MusicPage
 import dev.stow.music.youtube.YouTubeMusic
 import kotlinx.coroutines.CancellationException
@@ -115,7 +116,17 @@ object Routes {
     const val LIST = "list/"
     const val REMOTE = "remote/"
     const val SHELF = "shelf/"
+    const val ARTIST = "artist/"
+    const val SIMILAR = "similar/"
+    /** After the two above: the song, whole, since the library may not know it. */
+    const val SONG_ARGS = "{id}?title={title}&artist={artist}"
     fun remote(list: RemoteList) = REMOTE + list.id
+    /** The page of a song's artist. */
+    fun artist(song: Song) = ARTIST + args(song)
+    /** Songs like a song. */
+    fun similar(song: Song) = SIMILAR + args(song)
+    private fun args(song: Song) = "${song.id}?title=${encode(song.title)}&artist=${encode(song.artist)}"
+    private fun encode(text: String) = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 }
 
 /** The songs the phone keeps without a playlist of yours. */
@@ -178,14 +189,14 @@ fun HomeScreen(bottom: Dp, onUpdate: () -> Unit) {
                 } else Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Stow.colors.accent) }
             } else item(key = "picks") {
                 Header(tr("Quick picks"), if (content.personal) tr("From what you listen to") else tr("Popular now, until you've played a few songs")) {
-                    PillButton(tr("Play all"), Icons.Rounded.PlayArrow, { app.player.play(content.picks, source = tr("Quick picks")) })
+                    PillButton(tr("Play all"), Icons.Rounded.PlayArrow, { app.player.play(content.picks, source = tr("Quick picks"), from = Routes.SHELF + Shelf.PICKS.name) })
                 }
-                PickGrid(content.picks) { app.player.play(content.picks, it, tr("Quick picks")) }
+                PickGrid(content.picks) { app.player.play(content.picks, it, tr("Quick picks"), from = Routes.SHELF + Shelf.PICKS.name) }
             }
             val recent = library.songs(library.recent.take(20))
             if (recent.isNotEmpty()) item(key = "again") {
                 Header(tr("Listen again"), onMore = { shell.open(Routes.SHELF + Shelf.RECENT.name) })
-                Tiles(recent) { app.player.play(recent, it, tr("Listen again")) }
+                Tiles(recent) { app.player.play(recent, it, tr("Listen again"), from = Routes.SHELF + Shelf.RECENT.name) }
             }
             if (library.lists.isNotEmpty()) item(key = "lists") {
                 Header(tr("Your playlists"), onMore = { shell.open(Routes.LIBRARY) })
@@ -194,12 +205,12 @@ fun HomeScreen(bottom: Dp, onUpdate: () -> Unit) {
                 }
             }
             items(content.rows, key = { "row-${it.seed.id}" }) { row ->
-                Header(tr("More like %s", row.seed.artist), row.seed.title)
-                Tiles(row.songs) { app.player.play(row.songs, it, tr("More like %s", row.seed.artist)) }
+                Header(tr("More like %s", row.seed.artist), row.seed.title, onMore = { shell.open(Routes.similar(row.seed)) })
+                Tiles(row.songs) { app.player.play(row.songs, it, tr("More like %s", row.seed.artist), from = Routes.similar(row.seed)) }
             }
             if (content.chart.isNotEmpty()) item(key = "chart") {
                 Header(tr("Top songs in Korea"), onMore = { shell.open(Routes.REMOTE + HomeFeed.CHART_KOREA) })
-                PickGrid(content.chart.take(40), numbered = true) { app.player.play(content.chart, it, tr("Top songs in Korea")) }
+                PickGrid(content.chart.take(40), numbered = true) { app.player.play(content.chart, it, tr("Top songs in Korea"), from = Routes.REMOTE + HomeFeed.CHART_KOREA) }
             }
             if (content.chart.isNotEmpty()) item(key = "global") {
                 Row(Modifier.fillMaxWidth().clickable { shell.open(Routes.REMOTE + HomeFeed.CHART_GLOBAL) }.padding(horizontal = 16.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -369,10 +380,8 @@ private fun Paged(
                 next = new.next?.takeIf { it != old.next && (new.songs.isNotEmpty() || new.lists.isNotEmpty()) })
         } catch (e: CancellationException) {
             throw e
-        } catch (e: java.net.UnknownHostException) {
-            failure = tr("No connection.")
         } catch (e: Exception) {
-            failure = e.message ?: tr("Something went wrong.")
+            failure = why(e)
         }
         loading = false
     }
@@ -382,6 +391,8 @@ private fun Paged(
         if (!loading && failure == null && token != null) scope.launch { load { next(token) } }
     }
 }
+
+private fun why(e: Exception): String = if (e is java.net.UnknownHostException) tr("No connection.") else e.message ?: tr("Something went wrong.")
 
 /** A list's end: the next page on its way, why it isn't, or nothing. */
 private fun LazyListScope.end(loading: Boolean, failure: String?, retry: () -> Unit, next: String?, more: () -> Unit) {
@@ -460,7 +471,7 @@ fun LibraryScreen(bottom: Dp) {
 
 /** A list of songs' head: its cover, name, and what's done with all of it. */
 @Composable
-private fun ListHead(name: String, songs: List<Song>, detail: String, extra: @Composable () -> Unit = {}) {
+private fun ListHead(name: String, songs: List<Song>, detail: String, from: String, extra: @Composable () -> Unit = {}) {
     val app = LocalMusic.current
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         ListArt(songs.take(4), Modifier.padding(top = 8.dp).size(190.dp), corner = 14.dp)
@@ -469,8 +480,8 @@ private fun ListHead(name: String, songs: List<Song>, detail: String, extra: @Co
         Text(plain(detail), style = StowType.footnote, color = Stow.colors.secondaryText, modifier = Modifier.padding(top = 3.dp))
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            PillButton(tr("Play"), Icons.Rounded.PlayArrow, { app.player.play(songs, source = name) }, filled = true)
-            PillButton(tr("Shuffle"), Icons.Rounded.Shuffle, { app.player.play(songs, source = name, shuffle = true) })
+            PillButton(tr("Play"), Icons.Rounded.PlayArrow, { app.player.play(songs, source = name, from = from) }, filled = true)
+            PillButton(tr("Shuffle"), Icons.Rounded.Shuffle, { app.player.play(songs, source = name, shuffle = true, from = from) })
             extra()
         }
     }
@@ -526,9 +537,9 @@ fun ListScreen(id: String, bottom: Dp) {
     Column(Modifier.fillMaxSize()) {
         BackBar("") { IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = tr("More"), tint = Stow.colors.text) } }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
-            item(key = "head") { ListHead(mine.name, songs, detail(songs)) { if (songs.isNotEmpty()) DownloadAll(songs) } }
+            item(key = "head") { ListHead(mine.name, songs, detail(songs), Routes.LIST + id) { if (songs.isNotEmpty()) DownloadAll(songs) } }
             if (songs.isEmpty()) item { EmptyState(tr("Add songs from their ⋮ menu.")) }
-            items(songs, key = { it.id }) { song -> SongRow(song, { app.player.play(songs, song, mine.name) }, Modifier.animateItem(), mine) }
+            items(songs, key = { it.id }) { song -> SongRow(song, { app.player.play(songs, song, mine.name, from = Routes.LIST + id) }, Modifier.animateItem(), mine) }
         }
     }
     if (more) Sheet({ more = false }) { close ->
@@ -558,7 +569,7 @@ fun ShelfScreen(shelf: Shelf, bottom: Dp) {
     Column(Modifier.fillMaxSize()) {
         BackBar("")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
-            if (songs.isNotEmpty()) item(key = "head") { ListHead(title, songs, detail(songs)) { if (shelf == Shelf.LIKED) DownloadAll(songs) } }
+            if (songs.isNotEmpty()) item(key = "head") { ListHead(title, songs, detail(songs), Routes.SHELF + shelf.name) { if (shelf == Shelf.LIKED) DownloadAll(songs) } }
             if (songs.isEmpty() && waiting.isEmpty()) item {
                 EmptyState(when (shelf) {
                     Shelf.LIKED -> tr("Songs you give a heart are here.")
@@ -575,7 +586,7 @@ fun ShelfScreen(shelf: Shelf, bottom: Dp) {
                 items(waiting, key = { "waiting-${it.id}" }) { song -> WaitingRow(song) }
                 if (songs.isNotEmpty()) item(key = "done") { SectionHeader(tr("Downloaded")) }
             }
-            itemsIndexed(songs, key = { _, song -> song.id }) { _, song -> SongRow(song, { app.player.play(songs, song, title) }, Modifier.animateItem()) }
+            itemsIndexed(songs, key = { _, song -> song.id }) { _, song -> SongRow(song, { app.player.play(songs, song, title, from = Routes.SHELF + shelf.name) }, Modifier.animateItem()) }
         }
     }
 }
@@ -615,7 +626,7 @@ fun RemoteScreen(id: String, bottom: Dp) {
             BackBar("")
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
                 if (songs.isNotEmpty()) item(key = "head") {
-                    ListHead(title, songs, if (page?.next == null) detail(songs) else tr("%s and more", Format.count(songs.size, "song"))) {
+                    ListHead(title, songs, if (page?.next == null) detail(songs) else tr("%s and more", Format.count(songs.size, "song")), Routes.REMOTE + id) {
                         PillButton(if (saved != null) tr("Saved") else if (saving) tr("Saving…") else tr("Save"), if (saved != null) Icons.Rounded.DownloadDone else Icons.Rounded.Add, {
                             if (saved != null) shell.open(Routes.LIST + saved.id)
                             else if (!saving) scope.launch {
@@ -630,11 +641,101 @@ fun RemoteScreen(id: String, bottom: Dp) {
                     }
                 }
                 itemsIndexed(songs, key = { _, song -> song.id }) { i, song ->
-                    SongRow(song, { app.player.play(songs, song, title) }, number = if (id == HomeFeed.CHART_KOREA || id == HomeFeed.CHART_GLOBAL) i + 1 else null)
+                    SongRow(song, { app.player.play(songs, song, title, from = Routes.REMOTE + id) }, number = if (id == HomeFeed.CHART_KOREA || id == HomeFeed.CHART_GLOBAL) i + 1 else null)
                 }
                 if (page != null && songs.isEmpty() && !loading) item { EmptyState(tr("There are no songs in it.")) }
                 end(loading, failure, retry, page?.next, more)
             }
+        }
+    }
+}
+
+/** What's read once for a screen: null until it's here, and why it isn't. */
+@Composable
+private fun <T> once(key: Any, known: T?, read: suspend () -> T): Triple<T?, String?, () -> Unit> {
+    var value by remember(key) { mutableStateOf(known) }
+    var failure by remember(key) { mutableStateOf<String?>(null) }
+    var attempt by remember(key) { mutableStateOf(0) }
+    LaunchedEffect(key, attempt) {
+        if (value != null) return@LaunchedEffect
+        failure = null
+        try { value = read() } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = why(e) }
+    }
+    return Triple(value, failure) { attempt++ }
+}
+
+/** The artist of `song`: their songs, albums and singles, and what of theirs is kept here (that part without a connection too). */
+@Composable
+fun ArtistScreen(song: Song, bottom: Dp) {
+    val app = LocalMusic.current
+    val shell = LocalShell.current
+    val library = LocalLibrary.current
+    val (page, failure, retry) = once(song.id, app.artists.known(song)) { app.artists.page(song) }
+    val name = page?.name ?: song.artist
+    val from = Routes.artist(song)
+    val kept = remember(library, name) { library.kept { Artists.credits(it, name) || Artists.credits(it, song.artist) } }
+    Column(Modifier.fillMaxSize()) {
+        BackBar("")
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+            item(key = "head") {
+                Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Picture(page?.artUrl, Modifier.padding(top = 8.dp).size(170.dp), corner = 85.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Text(plain(name), style = StowType.title2, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
+                    val songs = page?.songs ?: kept
+                    if (songs.isNotEmpty()) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillButton(tr("Play"), Icons.Rounded.PlayArrow, { app.player.play(songs, source = name, from = from) }, filled = true)
+                        PillButton(tr("Shuffle"), Icons.Rounded.Shuffle, { app.player.play(songs, source = name, shuffle = true, from = from) })
+                    }
+                }
+            }
+            page?.album?.let { album ->
+                item(key = "album") {
+                    Header(tr("The album"), song.title)
+                    RemoteRow(album) { shell.open(Routes.remote(album)) }
+                }
+            }
+            if (page != null && page.songs.isNotEmpty()) item(key = "songs") {
+                Header(tr("Songs"))
+                PickGrid(page.songs) { app.player.play(page.songs, it, name, from = from) }
+            }
+            if (page != null && page.releases.isNotEmpty()) item(key = "releases") {
+                Header(tr("Albums and singles"))
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(page.releases, key = { it.id }) { release ->
+                        Column(Modifier.width(136.dp).clickable { shell.open(Routes.remote(release)) }) {
+                            Picture(release.artUrl, Modifier.size(136.dp), corner = 10.dp)
+                            Spacer(Modifier.height(7.dp))
+                            Text(plain(release.title), style = StowType.subheadline, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // "Artist · Album": whose it is is said above.
+                            Text(plain(release.byline.substringAfterLast(" · ")), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            if (page == null) end(loading = failure == null, failure, retry, null) {}
+            if (kept.isNotEmpty()) {
+                item(key = "kept") { Header(tr("In your library")) }
+                items(kept, key = { "kept-${it.id}" }) { mine -> SongRow(mine, { app.player.play(kept, mine, name, from = from) }) }
+            }
+        }
+    }
+}
+
+/** Songs like one song: YouTube's mix for it. */
+@Composable
+fun SimilarScreen(song: Song, bottom: Dp) {
+    val app = LocalMusic.current
+    val (songs, failure, retry) = once(song.id, null) { app.artists.like(song) }
+    val title = tr("More like %s", song.artist.ifEmpty { song.title })
+    val from = Routes.similar(song)
+    Column(Modifier.fillMaxSize()) {
+        BackBar("")
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+            if (!songs.isNullOrEmpty()) item(key = "head") { ListHead(title, songs, song.title, from) }
+            items(songs.orEmpty(), key = { it.id }) { one -> SongRow(one, { app.player.play(songs.orEmpty(), one, title, from = from) }) }
+            if (songs != null && songs.isEmpty()) item { EmptyState(tr("Nothing found")) }
+            if (songs == null) end(loading = failure == null, failure, retry, null) {}
         }
     }
 }

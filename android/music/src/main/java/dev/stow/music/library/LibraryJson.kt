@@ -21,7 +21,7 @@ object LibraryJson {
         })
         .put("queue", state.queue?.let {
             JSONObject().put("ids", JSONArray(it.ids)).put("original", JSONArray(it.original)).put("index", it.index)
-                .put("position", it.positionMs).put("shuffled", it.shuffled).put("source", it.source)
+                .put("position", it.positionMs).put("shuffled", it.shuffled).put("source", it.source).put("from", it.from)
         })
         .toString()
 
@@ -44,7 +44,7 @@ object LibraryJson {
             queue = o.optJSONObject("queue")?.let {
                 val ids = known(it.optJSONArray("ids").strings())
                 if (ids.isEmpty()) null
-                else SavedQueue(ids, known(it.optJSONArray("original").strings()), it.optInt("index").coerceIn(ids.indices), it.optLong("position"), it.optBoolean("shuffled"), it.optString("source"))
+                else SavedQueue(ids, known(it.optJSONArray("original").strings()), it.optInt("index").coerceIn(ids.indices), it.optLong("position"), it.optBoolean("shuffled"), it.optString("source"), it.text("from"))
             },
         )
     }

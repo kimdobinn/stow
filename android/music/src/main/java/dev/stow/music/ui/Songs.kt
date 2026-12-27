@@ -33,12 +33,15 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Share
@@ -206,6 +209,9 @@ fun SongMenu(song: Song, list: SongList?, onAdd: () -> Unit, onDismiss: () -> Un
     val shell = LocalShell.current
     val library = LocalLibrary.current
     val context = LocalContext.current
+    val places = places(song.id).filter { it.route != list?.let { mine -> Routes.LIST + mine.id } }
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) return PlacesSheet(places, onDismiss)
     Sheet(onDismiss) { close ->
         Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Art(song, Modifier.size(48.dp))
@@ -224,6 +230,11 @@ fun SongMenu(song: Song, list: SongList?, onAdd: () -> Unit, onDismiss: () -> Un
         SheetRow(Icons.AutoMirrored.Rounded.PlaylistPlay, tr("Play next")) { app.player.playNext(listOf(song)); shell.notify(tr("Playing next")); close() }
         SheetRow(Icons.AutoMirrored.Rounded.QueueMusic, tr("Add to queue")) { app.player.append(listOf(song)); shell.notify(tr("Added to the queue")); close() }
         SheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, tr("Add to playlist")) { onAdd() }
+        if (song.artist.isNotEmpty()) SheetRow(Icons.Rounded.Person, tr("Go to artist")) { close(); shell.open(Routes.artist(song)) }
+        if (places.isNotEmpty()) SheetRow(Icons.Rounded.LibraryMusic, places.singleOrNull()?.let { tr("Go to %s", it.name) } ?: tr("Go to playlist")) {
+            if (places.size > 1) choosing = true else { close(); shell.open(places.single().route) }
+        }
+        SheetRow(Icons.Rounded.AutoAwesome, tr("Similar songs")) { close(); shell.open(Routes.similar(song)) }
         val download = library.downloads[song.id]?.state
         if (download == DownloadState.DONE || download == DownloadState.QUEUED) {
             SheetRow(Icons.Rounded.DownloadDone, if (download == DownloadState.DONE) tr("Remove download") else tr("Cancel download")) { app.downloads.remove(listOf(song.id)); close() }
@@ -232,6 +243,42 @@ fun SongMenu(song: Song, list: SongList?, onAdd: () -> Unit, onDismiss: () -> Un
         SheetRow(Icons.Rounded.Share, tr("Share")) {
             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, song.shareUrl), null))
             close()
+        }
+    }
+}
+
+/** A playlist of yours with a song in it, or the liked songs. */
+class Place(val name: String, val route: String, val songIds: List<String>)
+
+@Composable
+fun places(songId: String): List<Place> {
+    val library = LocalLibrary.current
+    return remember(library.lists, library.liked, songId) {
+        library.lists.filter { songId in it.songIds }.map { Place(it.name, Routes.LIST + it.id, it.songIds) } +
+            listOfNotNull(Place(tr(Shelf.LIKED.title), Routes.SHELF + Shelf.LIKED.name, library.liked).takeIf { songId in library.liked })
+    }
+}
+
+/** Which of the playlists a song is in to go to. */
+@Composable
+fun PlacesSheet(places: List<Place>, onDismiss: () -> Unit) {
+    val shell = LocalShell.current
+    val library = LocalLibrary.current
+    Sheet(onDismiss) { close ->
+        Text(tr("Go to playlist"), style = StowType.headline, color = Stow.colors.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        places.forEach { place -> ListRow(place.name, library.songs(place.songIds.take(4)), place.songIds.size) { close(); shell.open(place.route) } }
+    }
+}
+
+/** A playlist in a sheet. */
+@Composable
+private fun ListRow(name: String, first: List<Song>, count: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        ListArt(first, Modifier.size(44.dp), corner = 8.dp)
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(plain(name), style = StowType.callout, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(Format.count(count, "song"), style = StowType.footnote, color = Stow.colors.secondaryText)
         }
     }
 }
@@ -261,17 +308,10 @@ fun AddToListSheet(songs: List<Song>, onDismiss: () -> Unit) {
         Text(tr("Add to playlist"), style = StowType.headline, color = Stow.colors.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         SheetRow(Icons.Rounded.Add, tr("New playlist"), accent = true) { naming = true }
         library.lists.forEach { list ->
-            Row(Modifier.fillMaxWidth().clickable {
+            ListRow(list.name, library.songs(list.songIds.take(4)), list.songIds.size) {
                 val added = app.library.addTo(list.id, songs)
                 shell.notify(if (added == 0) tr("Already in %s", list.name) else tr("Added to %s", list.name))
                 close()
-            }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ListArt(library.songs(list.songIds.take(4)), Modifier.size(44.dp), corner = 8.dp)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(plain(list.name), style = StowType.callout, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(Format.count(list.songIds.size, "song"), style = StowType.footnote, color = Stow.colors.secondaryText)
-                }
             }
         }
     }

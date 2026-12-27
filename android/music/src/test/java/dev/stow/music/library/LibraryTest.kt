@@ -15,8 +15,14 @@ class LibraryTest {
         state = LibraryEdits.played(state, song("b"), 5)
         state = LibraryEdits.import(state, "Imported", "PL1", listOf(song("c"), song("a")), 7) { "list" }
         state = state.copy(downloads = mapOf("c" to Download(DownloadState.DONE, 100, 8), "a" to Download(DownloadState.FAILED, error = "no")),
-                           queue = SavedQueue(listOf("a", "b"), listOf("b", "a"), 1, 900, true, "Imported"))
+                           queue = SavedQueue(listOf("a", "b"), listOf("b", "a"), 1, 900, true, "Imported", "list/list"))
         assertEquals(state, LibraryJson.decode(LibraryJson.encode(state)))
+    }
+
+    @Test fun anArtistsSongsKeptHereAreFoundOnce() {
+        val songs = listOf(song("a", "Ann"), song("b", "Ben"), song("c", "Ann"), song("d", "Ann"))
+        val state = LibraryState(songs.associateBy { it.id }, liked = listOf("a", "b"), lists = listOf(SongList("l", "L", listOf("a", "c"), 0)), recent = listOf("d"))
+        assertEquals(listOf("a", "c"), state.kept { it == "Ann" }.map { it.id })
     }
 
     @Test fun aFileWithFieldsMissingStillReads() {

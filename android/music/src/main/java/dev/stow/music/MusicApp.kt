@@ -26,6 +26,7 @@ import dev.stow.music.library.Library
 import dev.stow.music.library.MusicPrefs
 import dev.stow.music.player.MusicPlayer
 import dev.stow.music.player.SongLookups
+import dev.stow.music.youtube.Artists
 import dev.stow.music.youtube.YouTubeMusic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
     lateinit var library: Library private set
     val files by lazy { SongFiles(this) }
     val youTube by lazy { YouTubeMusic(YouTubeWeb(timeoutMs = 15_000)) }
+    val artists by lazy { Artists(youTube) }
     val lookups by lazy { SongLookups(this, prefs, scope) }
     val downloads by lazy { SongDownloads(this, library, prefs, files) }
     val home by lazy { HomeFeed(File(filesDir, "home.json"), library, youTube) }

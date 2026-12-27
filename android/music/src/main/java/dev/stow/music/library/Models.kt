@@ -36,7 +36,8 @@ enum class DownloadState { QUEUED, DONE, FAILED }
 data class Download(val state: DownloadState, val bytes: Long = 0, val at: Long = 0, val error: String? = null)
 
 /** The queue as it was left, to go on with after the app was closed. */
-data class SavedQueue(val ids: List<String>, val original: List<String>, val index: Int, val positionMs: Long, val shuffled: Boolean, val source: String)
+data class SavedQueue(val ids: List<String>, val original: List<String>, val index: Int, val positionMs: Long, val shuffled: Boolean, val source: String,
+                      /** The screen it was started from, to go back to. */ val from: String? = null)
 
 /** Everything kept on this phone. */
 data class LibraryState(
@@ -54,6 +55,8 @@ data class LibraryState(
 ) {
     fun songs(ids: List<String>): List<Song> = ids.mapNotNull(songs::get)
     fun isDownloaded(id: String) = downloads[id]?.state == DownloadState.DONE
+    /** The songs kept here, by any of the artists `credits` says yes to: liked, in a playlist or downloaded. */
+    fun kept(credits: (String) -> Boolean): List<Song> = songs((liked + downloaded + lists.flatMap { it.songIds }).distinct()).filter { credits(it.artist) }
     /** Latest first. */
     val downloaded: List<String> get() = downloads.entries.filter { it.value.state == DownloadState.DONE }.sortedByDescending { it.value.at }.map { it.key }
 }
