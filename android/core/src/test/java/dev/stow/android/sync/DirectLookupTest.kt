@@ -46,6 +46,13 @@ class DirectLookupTest {
         assertEquals(listOf(1080), DirectLookup.parse(answer(video("137", "1080p", 800), audio("140", 1)), id).heights)
     }
 
+    @Test fun theLoudnessIsReadWhenYouTubeSaysIt() {
+        fun loudness(config: JSONObject) = DirectLookup.parse(answer(*usual).put("playerConfig", JSONObject().put("audioConfig", config)), id).loudnessDb
+        assertEquals(3.01, loudness(JSONObject().put("loudnessDb", 3.01))!!, 0.0)
+        assertNull(loudness(JSONObject()))
+        assertNull(DirectLookup.parse(answer(*usual), id).loudnessDb)
+    }
+
     @Test fun aDubbedVideoPlaysItsOriginalSound() {
         val dub = audio("140-1", 200_000).put("audioTrack", JSONObject().put("audioIsDefault", false))
         val original = audio("140-0", 130_000).put("audioTrack", JSONObject().put("audioIsDefault", true))

@@ -34,6 +34,8 @@ class MusicPrefs(context: Context) : UpdateMemory, YtDlpMemory {
     val wifiOnly = flag("wifiOnly", true)
     /** When the queue runs out, songs like its last one go on. */
     val autoplay = flag("autoplay", true)
+    /** Songs play about equally loud. */
+    val evenLoudness = flag("evenLoudness", true)
     /** The version whose banner on Home was closed. */
     val dismissedUpdate = Setting("dismissedUpdate", { it }, { it })
     /** 0 off, 1 the whole queue, 2 one song. */

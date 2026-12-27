@@ -28,6 +28,8 @@ data class StreamInfo(
      * seconds on videos with ads; asking before gets a 403.
      */
     val availableAt: Long = 0,
+    /** How much louder than YouTube's level the sound is, in dB (below 0: quieter). Null when it wasn't said. */
+    val loudnessDb: Double? = null,
 ) {
     /** The qualities a fixed choice can have, highest first (one per height). */
     val heights: List<Int> get() = videos.map { it.height }.distinct().sortedDescending()

@@ -75,6 +75,15 @@ class SongDownloads(private val context: Context, private val library: Library, 
         ids.forEach(files::delete)
     }
 
+    /** On a new phone Android's backup brings the library without the songs: those are downloaded again. */
+    fun findMissing() {
+        if (Environment.getExternalStorageState() != Environment.MEDIA_MOUNTED) return
+        val gone = library.now.downloads.filter { it.value.state == DownloadState.DONE && !files.song(it.key).exists() }.keys
+        if (gone.isNotEmpty()) library.edit { state ->
+            state.copy(downloads = state.downloads.mapValues { (id, download) -> if (id in gone) Download(DownloadState.QUEUED, at = download.at) else download })
+        }
+    }
+
     /** Goes on with what's waiting. `restart`: the Wi-Fi setting changed. */
     fun start(restart: Boolean = false) {
         if (library.now.downloads.values.none { it.state == DownloadState.QUEUED }) return

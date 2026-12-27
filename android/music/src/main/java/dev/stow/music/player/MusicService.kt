@@ -11,10 +11,15 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -31,12 +36,14 @@ import dev.stow.music.MainActivity
 import dev.stow.music.MusicApp
 import dev.stow.music.downloads.SongFiles
 import dev.stow.music.library.Song
+import dev.stow.music.loudness.LoudnessTap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
 /** Plays in the background, with the system's controls in the shade, on the lock screen and on headphones. */
@@ -48,7 +55,12 @@ class MusicService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val app = application as MusicApp
-        val player = ExoPlayer.Builder(this)
+        val tap = LoudnessTap(app.loudness)
+        val player = ExoPlayer.Builder(this, object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(tap)))
+                    .setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).build()
+        })
             .setMediaSourceFactory(DefaultMediaSourceFactory(SongSource.Factory(this, app.files, app.lookups))
                 .setLoadErrorHandlingPolicy(NoRetryOffline()))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
@@ -56,6 +68,14 @@ class MusicService : MediaSessionService() {
             // The next song loads with the screen off.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        fun level() {
+            tap.song = player.currentMediaItem?.mediaId
+            player.volume = app.loudness.volume(tap.song)
+        }
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) = level()
+        })
+        scope.launch { merge(app.loudness.reports, app.prefs.evenLoudness.state).collect { level() } }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val session = MediaSession.Builder(this, player).setSessionActivity(open)

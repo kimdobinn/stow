@@ -24,6 +24,8 @@ import dev.stow.music.library.HomeFeed
 import dev.stow.music.library.Importer
 import dev.stow.music.library.Library
 import dev.stow.music.library.MusicPrefs
+import dev.stow.music.loudness.Loudness
+import dev.stow.music.lyrics.LyricsFinder
 import dev.stow.music.player.MusicPlayer
 import dev.stow.music.player.SongLookups
 import dev.stow.music.youtube.Artists
@@ -44,7 +46,9 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
     val files by lazy { SongFiles(this) }
     val youTube by lazy { YouTubeMusic(YouTubeWeb(timeoutMs = 15_000)) }
     val artists by lazy { Artists(youTube) }
-    val lookups by lazy { SongLookups(this, prefs, scope) }
+    val loudness by lazy { Loudness(this, prefs) }
+    val lyrics by lazy { LyricsFinder(File(filesDir, "lyrics")) }
+    val lookups by lazy { SongLookups(this, prefs, loudness, scope) }
     val downloads by lazy { SongDownloads(this, library, prefs, files) }
     val home by lazy { HomeFeed(File(filesDir, "home.json"), library, youTube) }
     val importer by lazy { Importer(library, youTube, scope) }
@@ -70,6 +74,7 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
         scope.launch {
             // After the first screen has drawn: unpacking yt-dlp keeps the phone busy.
             delay(4_000)
+            downloads.findMissing()
             downloads.start()
             runCatching { YtDlp.ensureReady(this@MusicApp) }
             YtDlp.updateIfDue(this@MusicApp, prefs)

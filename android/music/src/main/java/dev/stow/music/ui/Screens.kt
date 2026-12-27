@@ -392,7 +392,7 @@ private fun Paged(
     }
 }
 
-private fun why(e: Exception): String = if (e is java.net.UnknownHostException) tr("No connection.") else e.message ?: tr("Something went wrong.")
+fun why(e: Exception): String = if (e is java.net.UnknownHostException) tr("No connection.") else e.message ?: tr("Something went wrong.")
 
 /** A list's end: the next page on its way, why it isn't, or nothing. */
 private fun LazyListScope.end(loading: Boolean, failure: String?, retry: () -> Unit, next: String?, more: () -> Unit) {

@@ -93,7 +93,8 @@ object DirectLookup {
             .maxWithOrNull(compareBy<StreamFormat> { it.height }.thenBy { it.fps }) ?: throw IOException("no H.264 streams")
         if (audio == null) throw IOException("no AAC sound")
         return StreamInfo(videos, audio, fallback.url, audio, mapOf("User-Agent" to USER_AGENT),
-                          StreamInfo.expiry(videos.map { it.url } + audio, now), details = null, availableAt = availableAt(root, now))
+                          StreamInfo.expiry(videos.map { it.url } + audio, now), details = null, availableAt = availableAt(root, now),
+                          loudnessDb = root.path("playerConfig", "audioConfig")?.optDouble("loudnessDb")?.takeIf { it.isFinite() })
     }
 
     /** "1080p60" → 1080: a wide film's 1920×800 is 1080p (as [StreamInfo.quality]). */

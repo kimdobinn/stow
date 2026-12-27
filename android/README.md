@@ -120,6 +120,15 @@ screen at launch: `adb shell am start -n dev.stow.android/.MainActivity --es sto
 - **From a song** (the player and the ⋮ menu): its artist (`youtube/Artists`: the channel the song is on
   when that's the artist's, else the verified one a search finds; songs, albums and singles), songs like
   it, and your playlists it's in. The queue keeps the route of the screen it was started from.
+- **Lyrics** (`lyrics/`): from LRCLIB, asked with the title and artist when a song's lyrics are opened,
+  and kept in `files/lyrics`. Timed ones follow the song when the recording is as long as this one (3 s);
+  else only when asked to. The listener can move them by half seconds.
+- **Even loudness** (`loudness/`): each song is turned down by what it's over YouTube's -14 LUFS.
+  YouTube says it with the song's link (`loudnessDb`); a song without it is measured while it plays, for
+  the next time. Quiet songs aren't turned up.
+- **Backup** (`library/Backup`): the library as a JSON file, from Settings. Restoring adds what's missing
+  and takes nothing away. Android's own backup takes `library.json` alone (`backup_rules.xml`: over
+  25 MB it would take nothing). Songs marked as downloaded without their file are downloaded again.
 - **Playing** (`player/`): the whole queue goes to Media3 as `stowmusic://song/<id>`; `SongSource` turns
   one into the downloaded file, the cached stream (512 MB), or a stream looked up when its bytes are
   needed. `MusicQueue` holds the order; shuffling reorders the queue itself. Near the queue's end, songs

@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import dev.stow.android.data.Video
 import dev.stow.android.sync.YtDlp
 import dev.stow.android.sync.YtDlpMemory
+import dev.stow.music.loudness.Loudness
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -18,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 class Offline : IOException("no connection")
 
 /** Where a song's sound is on YouTube's servers, for a few hours at a time. Asked for once by whoever needs it first. */
-class SongLookups(private val context: Context, private val memory: YtDlpMemory, private val scope: CoroutineScope) {
+class SongLookups(private val context: Context, private val memory: YtDlpMemory, private val loudness: Loudness, private val scope: CoroutineScope) {
     data class Link(val url: String, val headers: Map<String, String>, val expiresAt: Long) {
         val fresh: Boolean get() = System.currentTimeMillis() < expiresAt - 5 * 60_000
     }
@@ -50,6 +51,7 @@ class SongLookups(private val context: Context, private val memory: YtDlpMemory,
         if (!direct) YtDlp.updateBeforeUse(context, memory)
         val video = Video(id, channelId = "", channelTitle = "", title = "", publishedAt = null, thumbnailUrl = null, isMembersOnly = false)
         val info = YtDlp.stream(context, video, cookies = null, direct = direct)
+        info.loudnessDb?.let { loudness.reported(id, it) }
         // Held back for the ads before the video: asking sooner gets a refusal.
         val wait = info.availableAt - System.currentTimeMillis()
         if (wait > 0) delay(wait.coerceAtMost(30_000))

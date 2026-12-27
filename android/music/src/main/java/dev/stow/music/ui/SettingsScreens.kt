@@ -1,5 +1,7 @@
 package dev.stow.music.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,10 +37,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,9 +58,15 @@ import dev.stow.android.ui.StowSwitch
 import dev.stow.android.ui.StowType
 import dev.stow.android.ui.Text
 import dev.stow.android.update.Updater
+import dev.stow.music.library.Backup
 import dev.stow.music.library.DownloadState
 import dev.stow.music.library.Importer
 import dev.stow.music.youtube.YouTubeMusic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.LocalDate
 
 @Composable
 fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
@@ -67,15 +77,18 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
     val language by app.prefs.language.state.collectAsState()
     val wifiOnly by app.prefs.wifiOnly.state.collectAsState()
     val autoplay by app.prefs.autoplay.state.collectAsState()
+    val even by app.prefs.evenLoudness.state.collectAsState()
     var removing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
         BackBar(tr("Settings"))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = bottom)) {
             Group(tr("Your music")) {
-                Row(tr("Import from YouTube Music"), tr("Your playlists and liked songs, once"), onClick = { shell.open(Routes.IMPORT) }, last = true)
+                Row(tr("Import from YouTube Music"), tr("Your playlists and liked songs, once"), onClick = { shell.open(Routes.IMPORT) })
+                BackupRows()
             }
             Group(tr("Playback")) {
-                Row(tr("Keep playing"), tr("When the queue ends, songs like the last one play"), last = true) { StowSwitch(autoplay) { app.prefs.autoplay.value = it } }
+                Row(tr("Keep playing"), tr("When the queue ends, songs like the last one play")) { StowSwitch(autoplay) { app.prefs.autoplay.value = it } }
+                Row(tr("Even loudness"), tr("Loud songs are turned down to the level of the others"), last = true) { StowSwitch(even) { app.prefs.evenLoudness.value = it } }
             }
             Group(tr("Downloads")) {
                 Row(tr("Only on Wi-Fi"), tr("Off: downloads use mobile data too, about 4 MB a song")) {
@@ -102,6 +115,39 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
     if (removing) Confirm(tr("Remove all downloads?"), tr("The songs stay in your library and play from YouTube."), tr("Remove"), { removing = false }) {
         app.downloads.remove(library.downloads.keys.toList())
     }
+}
+
+/** The library to a file and back, wherever the phone's file picker reaches (Drive too). */
+@Composable
+private fun BackupRows() {
+    val app = LocalMusic.current
+    val shell = LocalShell.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching {
+                (context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()).use { it.write(Backup.encode(app.library.now).toByteArray()) }
+            } }
+            shell.notify(if (saved.isSuccess) tr("Backup saved") else tr("Couldn't save the backup"))
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val read = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }?.let(Backup::decode) }.getOrNull() }
+            if (read == null) return@launch shell.notify(tr("That isn't a Stow Music backup"))
+            app.library.restore(read)
+            app.downloads.start()
+            shell.notify(tr("Restored %s and %s", Format.count(read.songs.size, "song"), Format.count(read.lists.size, "playlist")))
+        }
+    }
+    Row(tr("Save a backup"), tr("Playlists, likes and history, in a file you keep"), onClick = {
+        runCatching { save.launch("Stow Music ${LocalDate.now()}.json") }.onFailure { shell.notify(tr("Couldn't save the backup")) }
+    })
+    Row(tr("Restore a backup"), tr("Adds what's missing here. Downloads come from YouTube again."), onClick = {
+        // Some file apps call it text, or nothing.
+        runCatching { open.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+    }, last = true)
 }
 
 @Composable

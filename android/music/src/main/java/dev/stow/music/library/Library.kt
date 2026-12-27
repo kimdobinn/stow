@@ -75,6 +75,9 @@ class Library(private val file: File, scope: CoroutineScope, private val clock: 
 
     fun likeAll(songs: List<Song>) = edit { s -> LibraryEdits.know(s, songs).let { it.copy(liked = (it.liked + songs.map(Song::id)).distinct()) } }
 
+    /** Brings a backup's library into this one. */
+    fun restore(saved: LibraryState) = edit { Backup.merge(it, saved) }
+
     fun played(song: Song) = edit { LibraryEdits.played(it, song, clock()) }
     fun skipped(id: String) = edit { s -> s.copy(stats = s.stats + (id to (s.stats[id] ?: PlayStat()).let { it.copy(skips = it.skips + 1) })) }
 
