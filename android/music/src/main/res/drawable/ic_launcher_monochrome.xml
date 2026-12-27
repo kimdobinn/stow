@@ -1,0 +1,6 @@
+<!-- The themed (Material You) icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M66.5,33.5v29.6a9.2,8 0,1 1,-5 -7.1V43.2l-16.5,3.7v20.6a9.2,8 0,1 1,-5 -7.1V39.4z" />
+</vector>

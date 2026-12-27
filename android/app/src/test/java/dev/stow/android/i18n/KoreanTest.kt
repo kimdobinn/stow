@@ -115,12 +115,12 @@ class KoreanTest {
      * A text that is rightly the same in both languages goes in [SAME].
      */
     @Test fun noTextIsLeftWithoutKorean() {
-        val root = File("src/main/java/dev/stow/android")
-        assertTrue("run from the app module", root.isDirectory)
+        val roots = listOf(File("src/main/java/dev/stow/android"), File("../core/src/main/java/dev/stow/android"))
+        assertTrue("run from the app module", roots.all { it.isDirectory })
         val asked = Regex("""\btr\("((?:[^"\\]|\\.)*)"""")
         val literal = Regex(""""((?:[^"\\]|\\.)*)"""")
         val missing = sortedSetOf<String>()
-        root.walkTopDown().filter { it.extension == "kt" && it.parentFile.name != "i18n" }.forEach { file ->
+        roots.asSequence().flatMap { it.walkTopDown() }.filter { it.extension == "kt" && it.parentFile.name != "i18n" }.forEach { file ->
             val screens = file.parentFile.name == "ui" || file.name == "MainActivity.kt"
             file.readLines().forEachIndexed { index, raw ->
                 val line = raw.substringBefore(" // ").trim()

@@ -332,7 +332,7 @@ class MainActivity : ComponentActivity() {
                 dev.stow.android.data.Repository.RefreshResult.SLOWED_DOWN -> notify(tr("YouTube asked Stow to slow down. It'll try again later."))
             }
         }
-        val cookiesImport = dev.stow.android.ui.rememberCookiesImport(engine, ::notify) {
+        val cookiesImport = dev.stow.android.ui.rememberCookiesImport(engine::signInFrom, ::notify) {
             if (route == "account-signin") nav.popBackStack()
         }
         LaunchedEffect(all.count { it.isPlayable }) {
@@ -603,7 +603,7 @@ class MainActivity : ComponentActivity() {
                                        })
                     }
                     screen("account-signin") {
-                        dev.stow.android.ui.SignInScreen(engine, onImportFile = { cookiesImport.start() },
+                        dev.stow.android.ui.SignInScreen(engine::signInFrom, onImportFile = { cookiesImport.start() },
                                                          onDone = { message -> notify(message); nav.popBackStack() },
                                                          onCancel = { nav.back() })
                     }

@@ -13,4 +13,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Stow"
+include(":core")
 include(":app")
+include(":music")

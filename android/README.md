@@ -98,3 +98,30 @@ adb -s emulator-5554 shell rm /data/local/tmp/c.txt
 `app/src/test/resources/fake-cookies.txt` is obviously fake (the next check marks it signed out).
 The intent extra `stow.route` (`settings`, `account`, `channels`, `import`, `search`) opens a
 screen at launch: `adb shell am start -n dev.stow.android/.MainActivity --es stow.route channels`.
+
+## Modules
+
+- `:core`: what both apps use: YouTube's web requests and yt-dlp (`standalone/`, `sync/`), the YouTube
+  sign-in page and cookies.txt (`account/`, `ui/SignInScreen.kt`), the self-update (`update/`), Korean
+  for both (`i18n/`), the themes and small controls (`ui/`). Its files keep Stow's package names.
+- `:app`: Stow. `:music`: Stow Music. Neither knows the other.
+
+## Stow Music
+
+- **Where songs come from** (`youtube/`): plain YouTube, asked the way its web page asks (InnerTube
+  `search`, `browse`, `next`), signed out. YouTube Music's own service answers only Premium accounts in
+  Korea. `SongTitle` works a song's title and artist out of the video's title and channel.
+- **Library** (`library/`): `files/library.json` holds the songs, playlists, likes, plays and skips, the
+  queue and the downloads. `Importer` reads the account's playlists and likes once: the cookies stay in
+  memory and go when the screen closes, and nothing is written to the account.
+- **Quick picks** (`QuickPicks`, `HomeFeed`): YouTube's mixes for five songs weighted by plays, likes
+  and skips, taken in turns, at most two songs an artist, redone every four hours. Until a few songs
+  have been played it's the Korean chart (a public playlist of YouTube Music's).
+- **Playing** (`player/`): the whole queue goes to Media3 as `stowmusic://song/<id>`; `SongSource` turns
+  one into the downloaded file, the cached stream (512 MB), or a stream looked up when its bytes are
+  needed. `MusicQueue` holds the order; shuffling reorders the queue itself. Near the queue's end, songs
+  like the last one are added (a setting).
+- **Downloads** (`downloads/`): one song at a time, AAC as YouTube has it, into the app's Music folder.
+  When YouTube asks to confirm it isn't a bot, downloads wait 10 minutes and the player stays with
+  what's on the phone.
+- `adb shell am start -n dev.stow.music/.MainActivity --es route settings` opens a screen in debug builds.

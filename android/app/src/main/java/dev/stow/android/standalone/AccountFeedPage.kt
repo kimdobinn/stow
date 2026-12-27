@@ -26,7 +26,7 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
 
     /** Throws [SignedOutByYouTube] when the cookies no longer sign in, [SlowDown] on 429 or 5xx, IOException otherwise. */
     suspend fun read(feed: FeedPages.Feed, cookieText: String): First {
-        val header = SubscriptionsImport.cookieHeader(NetscapeCookies.parse(cookieText))
+        val header = AccountRequests.cookieHeader(NetscapeCookies.parse(cookieText))
         val (page, config) = page(if (feed == FeedPages.Feed.HOME) HOME_URL else SUBSCRIPTIONS_URL, header)
         return First(page.videos, page.avatars, page.next?.let { Next(cookieText, config, it) })
     }
@@ -38,8 +38,8 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
     suspend fun more(next: Next): More {
         val cookies = NetscapeCookies.parse(next.cookieText)
         val body = JSONObject().put("context", next.config.optJSONObject("INNERTUBE_CONTEXT") ?: JSONObject()).put("continuation", next.token)
-        val headers = HashMap(SubscriptionsImport.continuationHeaders(next.config, cookies, clock() / 1000))
-        headers["Cookie"] = SubscriptionsImport.cookieHeader(cookies)
+        val headers = HashMap(AccountRequests.continuationHeaders(next.config, cookies, clock() / 1000))
+        headers["Cookie"] = AccountRequests.cookieHeader(cookies)
         val response = web.post(SubscriptionsImport.BROWSE_URL, body.toString(), headers)
         if (response.status == 401 || response.status == 403) throw SignedOutByYouTube()
         if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status), response.status)
@@ -55,8 +55,8 @@ class AccountFeedReader(private val web: WebClient, private val clock: () -> Lon
         if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status), response.status)
         if (response.status != 200) throw IOException(tr("YouTube answered %s", response.status))
         if (SIGNED_OUT in response.body) throw SignedOutByYouTube()
-        val data = SubscriptionsImport.initialData(response.body) ?: throw IOException("YouTube's page had no videos")
-        val config = clientConfig(SubscriptionsImport.config(response.body))
+        val data = AccountRequests.initialData(response.body) ?: throw IOException("YouTube's page had no videos")
+        val config = clientConfig(AccountRequests.config(response.body))
         // Other requests for the account (a like) send the same settings.
         YouTubeClient.config = config
         return AccountFeedParser.parse(JSONObject(data), clock()) to config

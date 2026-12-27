@@ -742,6 +742,10 @@ class Standalone(
         return SignInResult.Done
     }
 
+    /** [signIn] as the sign-in screens take it: why it didn't work, or null. */
+    suspend fun signInFrom(cookiesText: String, fromFile: Boolean): String? =
+        (signIn(cookiesText, if (fromFile) SOURCE_FILE else SOURCE_WEB) as? SignInResult.Failed)?.message
+
     /** Deletes the sign-in and everything read with it. Members-only recent videos hide again (access unknown); downloads stay. */
     fun signOut() {
         runCatching { vault.save(null) }.onFailure { Logs.w("Couldn't delete the YouTube sign-in", it) }

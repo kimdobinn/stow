@@ -64,7 +64,7 @@ class VideoLikesTest {
         assertEquals("video0000001", body.getString("videoId"))
         assertEquals("WEB", body.getJSONObject("context").getJSONObject("client").getString("clientName"))
         assertTrue(headers.getValue("Cookie").contains("SAPISID=sid-value"))
-        assertEquals("SAPISIDHASH " + SubscriptionsImport.sapisidHash(1_700_000_000, "sid-value"), headers["Authorization"])
+        assertEquals("SAPISIDHASH " + AccountRequests.sapisidHash(1_700_000_000, "sid-value"), headers["Authorization"])
         assertEquals("https://www.youtube.com", headers["Origin"])
     }
 

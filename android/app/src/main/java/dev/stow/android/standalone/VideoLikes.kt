@@ -46,10 +46,10 @@ class VideoLikes(private val web: WebClient, private val clock: () -> Long = Sys
         val cookies = NetscapeCookies.parse(cookieText)
         val config = YouTubeClient.config ?: DEFAULT_CONFIG
         body.put("context", config.optJSONObject("INNERTUBE_CONTEXT") ?: DEFAULT_CONFIG.getJSONObject("INNERTUBE_CONTEXT"))
-        val headers = HashMap(SubscriptionsImport.continuationHeaders(config, cookies, clock() / 1000))
+        val headers = HashMap(AccountRequests.continuationHeaders(config, cookies, clock() / 1000))
         // Without the hash YouTube would answer as if signed out, and a like would silently do nothing.
         if ("Authorization" !in headers) throw SignedOutByYouTube()
-        headers["Cookie"] = SubscriptionsImport.cookieHeader(cookies)
+        headers["Cookie"] = AccountRequests.cookieHeader(cookies)
         val response = web.post(url, body.toString(), headers)
         if (response.status == 401 || response.status == 403) throw SignedOutByYouTube()
         if (response.isSlowDown) throw SlowDown(tr("YouTube answered %s", response.status), response.status)

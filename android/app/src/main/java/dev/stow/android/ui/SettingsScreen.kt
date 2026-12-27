@@ -445,7 +445,7 @@ private fun AccountSections(repository: Repository, onSignIn: () -> Unit, onMana
     val syncError by engine.watchSyncError.collectAsStateWithLifecycle()
     val status by engine.checkStatus.collectAsStateWithLifecycle()
     var confirmSignOut by remember { mutableStateOf(false) }
-    val cookies = rememberCookiesImport(engine, notify)
+    val cookies = rememberCookiesImport(engine::signInFrom, notify)
     val since = account.since.takeIf { it > 0 }?.let { java.text.SimpleDateFormat(tr("d MMM"), dev.stow.android.i18n.Strings.locale).format(java.util.Date(it)) }
     Section(tr("YouTube account"), first = true) {
         when (account.state) {

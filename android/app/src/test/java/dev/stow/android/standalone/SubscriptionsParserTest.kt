@@ -13,18 +13,18 @@ class SubscriptionsParserTest {
     private val html = fixture("feed-channels.html")
 
     @Test fun findsTheInitialDataAndConfig() {
-        val data = SubscriptionsImport.initialData(html)!!
+        val data = AccountRequests.initialData(html)!!
         assertTrue(data.startsWith("{\"contents\"") && data.endsWith("}"))
         JSONObject(data)
-        val config = SubscriptionsImport.config(html)
+        val config = AccountRequests.config(html)
         assertEquals("2.20261120.00.00", config.getString("INNERTUBE_CLIENT_VERSION"))
         assertEquals("999", config.getString("DELEGATED_SESSION_ID"))
         assertEquals("WEB", config.getJSONObject("INNERTUBE_CONTEXT").getJSONObject("client").getString("clientName"))
-        assertNull(SubscriptionsImport.initialData("<html>signed out</html>"))
+        assertNull(AccountRequests.initialData("<html>signed out</html>"))
     }
 
     @Test fun parsesRenderersHandlesAvatarsAndTheContinuation() {
-        val page = SubscriptionsParser.parse(SubscriptionsImport.initialData(html)!!)
+        val page = SubscriptionsParser.parse(AccountRequests.initialData(html)!!)
         assertEquals(listOf(CHANNEL_A, CHANNEL_B), page.channels.map { it.id })
         assertEquals(ChannelInfo(CHANNEL_A, "First Channel", "@firsté", "https://yt3.ggpht.com/a=s176"), page.channels[0])
         assertEquals(ChannelInfo(CHANNEL_B, "Second Channel", "@second", "https://yt3.ggpht.com/b=s88"), page.channels[1])
@@ -68,7 +68,7 @@ class SubscriptionsParserTest {
     }
 
     @Test fun theCookieHeaderHasYouTubesCookiesAndConsent() {
-        assertEquals("SAPISID=sapisid; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=l; SOCS=CAI", SubscriptionsImport.cookieHeader(cookies))
-        assertEquals("SOCS=x", SubscriptionsImport.cookieHeader(listOf(Cookie(".youtube.com", "SOCS", "x"))))
+        assertEquals("SAPISID=sapisid; __Secure-1PAPISID=one; __Secure-3PAPISID=three; LOGIN_INFO=l; SOCS=CAI", AccountRequests.cookieHeader(cookies))
+        assertEquals("SOCS=x", AccountRequests.cookieHeader(listOf(Cookie(".youtube.com", "SOCS", "x"))))
     }
 }

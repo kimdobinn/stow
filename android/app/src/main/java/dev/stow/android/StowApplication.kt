@@ -12,7 +12,9 @@ import dev.stow.android.data.Repository
 import dev.stow.android.player.PlayerConnection
 import dev.stow.android.sync.SyncWorker
 import dev.stow.android.sync.YtDlp
+import dev.stow.android.update.UpdateSource
 import dev.stow.android.update.Updater
+import dev.stow.android.update.UpdatingApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +28,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import dev.stow.android.standalone.FeedPages
 import dev.stow.android.standalone.Trigger
 
-class StowApplication : Application(), SingletonImageLoader.Factory {
+class StowApplication : Application(), SingletonImageLoader.Factory, UpdatingApp {
     lateinit var repository: Repository
         private set
     /** Created on first use (it binds to the playback service). */
@@ -35,7 +37,9 @@ class StowApplication : Application(), SingletonImageLoader.Factory {
     /** The video loaded in the player, without starting the player for it (background work asks). */
     val playing: String? get() = if (playerConnection.isInitialized()) player.current.value else null
     /** Checks GitHub for a newer version of the app and installs it. */
-    val updater: Updater by lazy { Updater(this, repository.prefs) }
+    override val updater: Updater by lazy {
+        Updater(this, repository.prefs, UpdateSource("Stow", tagPrefix = "v", feedUrl = Updater.LATEST_URL, icon = R.drawable.ic_stat_stow))
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** What keeps the lists current while the app is on screen. */
     private var onScreen: Job? = null

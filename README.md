@@ -137,6 +137,15 @@ then open `ios/Stow.xcodeproj`. More in [ios/README.md](ios/README.md). It diffe
 a few ways: iOS decides when it may check in the background; downloads stop a few minutes after you leave the app and continue when you come back;
 and downloads go up to 1080p.
 
+### Stow Music
+
+`android/music` is a second Android app, Stow Music: songs from YouTube with playlists, shuffle, a
+radio of similar songs, quick picks from what you play, and downloads. It shares `android/core` with
+Stow and nothing else; the two install side by side. See [`android/README.md`](android/README.md#stow-music).
+Its releases are the GitHub pre-releases tagged `music-v<version>`: install the APK from there once,
+and it updates itself from **Settings › About**. To publish one: bump `versionCode` and `versionName` in
+`android/music/build.gradle.kts`, commit and push, then run `android/release.sh music "What changed"`.
+
 ### Installing and updating the iPhone app with SideStore
 
 Apple doesn't allow YouTube downloaders in the App Store either. `ios/release.sh` publishes

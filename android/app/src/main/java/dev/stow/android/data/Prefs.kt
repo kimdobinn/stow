@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Settings, in app-private preferences. */
-class Prefs(context: Context) {
+class Prefs(context: Context) : dev.stow.android.update.UpdateMemory, dev.stow.android.sync.YtDlpMemory {
     private val prefs: SharedPreferences = context.getSharedPreferences("stow", Context.MODE_PRIVATE)
 
     init {
@@ -167,17 +167,17 @@ class Prefs(context: Context) {
         prefs.edit().remove(KEY_PROJECT).remove("pairingKey").apply()
     }
 
-    var lastYtDlpUpdate: Long
+    override var lastYtDlpUpdate: Long
         get() = prefs.getLong(KEY_YTDLP_UPDATE, 0)
         set(value) { prefs.edit().putLong(KEY_YTDLP_UPDATE, value).apply() }
 
     /** When the app last asked GitHub for a newer release (see update/Updater). */
-    var lastUpdateCheck: Long
+    override var lastUpdateCheck: Long
         get() = prefs.getLong(KEY_UPDATE_CHECK, 0)
         set(value) { prefs.edit().putLong(KEY_UPDATE_CHECK, value).apply() }
 
     /** The newer release that check found (JSON, see update/Release), kept so the dot shows offline too. */
-    var availableUpdate: String?
+    override var availableUpdate: String?
         get() = prefs.getString(KEY_UPDATE_AVAILABLE, null)
         set(value) { prefs.edit().putString(KEY_UPDATE_AVAILABLE, value).apply() }
 
@@ -226,16 +226,6 @@ class Prefs(context: Context) {
 }
 
 /** The app's look. Paper is a light theme in warm off-white with a terracotta accent. */
-enum class AppTheme(val label: String) {
-    SYSTEM("Automatic"), LIGHT("Light"), DARK("Dark"), PAPER("Paper");
-
-    fun isDark(systemDark: Boolean) = when (this) {
-        SYSTEM -> systemDark
-        DARK -> true
-        LIGHT, PAPER -> false
-    }
-}
-
 /** The highest resolution downloads take. */
 enum class DownloadQuality(val height: Int?, val label: String, val detail: String) {
     BEST(null, "Best available", "Up to 4K or more; the largest files"),
