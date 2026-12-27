@@ -37,6 +37,13 @@ class MusicQueueTest {
         assertEquals(listOf("a", "c", "d", "e"), queue.remove("b").ids)
     }
 
+    @Test fun onlySomeKeepTheirOrderShuffledOrNot() {
+        val some = queue.shuffle("c", Random(4)).only { it in setOf("e", "a", "c") }
+        assertEquals("c", some.ids.first())
+        assertEquals(setOf("a", "c", "e"), some.ids.toSet())
+        assertEquals(listOf("a", "c", "e"), some.unshuffle().ids)
+    }
+
     @Test fun whatGoesAroundTheSongPlaying() = assertEquals(listOf("a", "b") to listOf("d", "e"), MusicQueue.around(queue.ids, "c"))
 
     @Test fun halfASongCountsAndAQuickLeaveIsASkip() {

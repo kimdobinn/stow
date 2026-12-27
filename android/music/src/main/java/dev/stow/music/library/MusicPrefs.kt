@@ -36,6 +36,11 @@ class MusicPrefs(context: Context) : UpdateMemory, YtDlpMemory {
     val autoplay = flag("autoplay", true)
     /** Songs play about equally loud. */
     val evenLoudness = flag("evenLoudness", true)
+    /** The offline mode, as it was last picked. */
+    val offline = flag("offline", false)
+    /** The offline mode's tab (the songs, to begin with), and how its songs are sorted. */
+    val offlineTab = Setting("offlineTab", { it?.toIntOrNull() ?: 2 }, Int::toString)
+    val offlineOrder = Setting("offlineOrder", dev.stow.music.offline.Order::of, dev.stow.music.offline.Order::toString)
     /** The version whose banner on Home was closed. */
     val dismissedUpdate = Setting("dismissedUpdate", { it }, { it })
     /** 0 off, 1 the whole queue, 2 one song. */

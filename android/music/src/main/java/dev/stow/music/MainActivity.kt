@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +78,7 @@ import dev.stow.android.ui.rememberCookiesImport
 import dev.stow.android.update.Updater
 import dev.stow.music.library.Song
 import dev.stow.music.library.SongList
+import dev.stow.music.offline.OfflineApp
 import dev.stow.music.ui.AddToListSheet
 import dev.stow.music.ui.ArtistScreen
 import dev.stow.music.ui.HomeScreen
@@ -107,6 +109,9 @@ class MainActivity : ComponentActivity() {
     /** A link shared to the app, until it's opened. */
     private var shared by mutableStateOf<String?>(null)
 
+    /** It opened offline for want of a connection: said once. */
+    private var noConnection = false
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         take(intent)
@@ -118,7 +123,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) take(intent)
+        if (savedInstanceState == null) {
+            take(intent)
+            noConnection = app.pickMode()
+        }
         setContent {
             val theme by app.prefs.theme.state.collectAsStateWithLifecycle()
             val dark = theme.isDark(isSystemInDarkTheme())
@@ -131,7 +139,7 @@ class MainActivity : ComponentActivity() {
                     val style = if (lightIcons) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     enableEdgeToEdge(style, style)
                 }
-                CompositionLocalProvider(LocalMusic provides app, LocalLibrary provides library) { App(sheet) }
+                CompositionLocalProvider(LocalMusic provides app, LocalLibrary provides library) { App(sheet, dark) }
             }
         }
     }
@@ -151,8 +159,33 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** The online mode or the offline one; each is as it was left when it comes back. */
     @Composable
-    private fun App(sheet: PlayerSheetState) {
+    private fun App(sheet: PlayerSheetState, dark: Boolean) {
+        val offline by app.offline.collectAsState()
+        val kept = rememberSaveableStateHolder()
+        var going by remember { mutableStateOf<String?>(null) }
+        val updating by app.updater.install.collectAsStateWithLifecycle()
+        var showUpdate by remember { mutableStateOf(false) }
+        val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        LaunchedEffect(Unit) { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        // Links are YouTube's.
+        LaunchedEffect(shared) { if (shared != null) app.setOffline(false, keep = false) }
+        LaunchedEffect(offline) { sheet.settle(false) }
+        Box(Modifier.fillMaxSize().background(Stow.colors.background)) {
+            kept.SaveableStateProvider(offline) {
+                if (offline) {
+                    val first = remember { tr("No connection: these are the songs on this phone").takeIf { noConnection }.also { noConnection = false } }
+                    OfflineApp(dark, sheet, first, goOnline = { going = it; app.setOffline(false) }) { showUpdate = true }
+                } else OnlineApp(sheet, going, { going = null }) { showUpdate = true }
+            }
+            Update(updating, showUpdate) { showUpdate = false }
+        }
+    }
+
+    /** `going`: where the offline mode sent it. */
+    @Composable
+    private fun OnlineApp(sheet: PlayerSheetState, going: String?, onGone: () -> Unit, onUpdate: () -> Unit) {
         val nav = rememberNavController()
         val scope = rememberCoroutineScope()
         val snackbar = remember { SnackbarHostState() }
@@ -174,10 +207,9 @@ class MainActivity : ComponentActivity() {
                   },
                   back = { nav.popBackStack() })
         }
-        val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-        LaunchedEffect(Unit) { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
         LaunchedEffect(Unit) { app.player.messages.collect { notify(it) } }
         if (BuildConfig.DEBUG) LaunchedEffect(Unit) { intent?.getStringExtra("route")?.let(shell.open) }
+        LaunchedEffect(going) { if (going != null) { shell.open(going); onGone() } }
         LaunchedEffect(shared) {
             val text = shared ?: return@LaunchedEffect
             shared = null
@@ -197,9 +229,7 @@ class MainActivity : ComponentActivity() {
             var barHeight by remember { mutableStateOf(0.dp) }
             val density = LocalDensity.current
             Box(Modifier.fillMaxSize().background(Stow.colors.background)) {
-                val updating by app.updater.install.collectAsStateWithLifecycle()
-                var showUpdate by remember { mutableStateOf(false) }
-                Screens(nav, barHeight) { showUpdate = true }
+                Screens(nav, barHeight, onUpdate)
                 if (route != Routes.SIGN_IN) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Stow.colors.background)
                         .onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
                     AnimatedVisibility(song != null, enter = expandVertically(Motion.enter()) + fadeIn(), exit = shrinkVertically(Motion.exit()) + fadeOut()) {
@@ -217,7 +247,6 @@ class MainActivity : ComponentActivity() {
                 song?.let { PlayerSheet(it, sheet) }
                 menu?.let { (song, list) -> SongMenu(song, list, onAdd = { menu = null; adding = listOf(song) }, onDismiss = { menu = null }) }
                 adding?.let { songs -> AddToListSheet(songs) { adding = null } }
-                Update(updating, showUpdate) { showUpdate = false }
             }
         }
     }

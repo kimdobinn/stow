@@ -52,6 +52,7 @@ import dev.stow.android.ui.StowType
 import dev.stow.android.ui.Text
 import dev.stow.music.library.Song
 import dev.stow.music.lyrics.Lyrics
+import dev.stow.music.lyrics.LyricsFinder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,13 +61,14 @@ import java.util.Locale
 private sealed interface Words {
     data object Loading : Words
     data object None : Words
+    data object NotKept : Words
     data class Failed(val message: String) : Words
     data class Found(val lyrics: Lyrics) : Words
 }
 
-/** The song's words, going along with it when they have times that fit. A tap on a line plays from there. */
+/** The song's words, going along with it when they have times that fit. A tap on a line plays from there. `ask`: look them up right away. */
 @Composable
-fun LyricsPage(song: Song, modifier: Modifier) {
+fun LyricsPage(song: Song, modifier: Modifier, ask: Boolean = true) {
     val app = LocalMusic.current
     val scope = rememberCoroutineScope()
     var tries by remember(song.id) { mutableIntStateOf(0) }
@@ -74,9 +76,11 @@ fun LyricsPage(song: Song, modifier: Modifier) {
     LaunchedEffect(song.id, tries) {
         words = Words.Loading
         words = try {
-            app.lyrics.find(song)?.let(Words::Found) ?: Words.None
+            app.lyrics.find(song, ask = ask || tries > 0)?.let(Words::Found) ?: Words.None
         } catch (e: CancellationException) {
             throw e
+        } catch (e: LyricsFinder.NotKept) {
+            Words.NotKept
         } catch (e: Exception) {
             Words.Failed(why(e))
         }
@@ -85,6 +89,10 @@ fun LyricsPage(song: Song, modifier: Modifier) {
         when (val w = words) {
             Words.Loading -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.5.dp)
             Words.None -> Text(tr("No lyrics for this song"), style = StowType.callout, color = Dim)
+            Words.NotKept -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 28.dp)) {
+                Text(tr("This song's lyrics aren't on the phone yet."), style = StowType.callout, color = Dim, textAlign = TextAlign.Center)
+                PillButton(tr("Get them online"), null, { tries++ })
+            }
             is Words.Failed -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 28.dp)) {
                 Text(w.message, style = StowType.callout, color = Dim, textAlign = TextAlign.Center)
                 PillButton(tr("Try again"), null, { tries++ })

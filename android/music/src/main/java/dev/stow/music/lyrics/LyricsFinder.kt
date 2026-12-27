@@ -2,6 +2,7 @@ package dev.stow.music.lyrics
 
 import dev.stow.android.i18n.tr
 import dev.stow.android.standalone.WebResponse
+import dev.stow.music.BuildConfig
 import dev.stow.music.library.Song
 import dev.stow.music.youtube.Artists
 import kotlinx.coroutines.Dispatchers
@@ -21,12 +22,13 @@ import kotlin.math.abs
  * song's lyrics, with the title and artist and nothing else; what it has is kept on the phone.
  */
 class LyricsFinder(private val folder: File, private val clock: () -> Long = System::currentTimeMillis, private val get: suspend (String) -> WebResponse = ::ask) {
-    /** Null when there are none. */
-    suspend fun find(song: Song, durationMs: Long = song.durationMs): Lyrics? = withContext(Dispatchers.IO) {
+    /** Null when there are none. `ask`: look them up when they aren't kept, else that's [NotKept]. */
+    suspend fun find(song: Song, durationMs: Long = song.durationMs, ask: Boolean = true): Lyrics? = withContext(Dispatchers.IO) {
         val kept = runCatching { JSONObject(file(song).readText()) }.getOrNull()
         if (kept != null && kept.has("lines")) runCatching { Lyrics.decode(kept) }.getOrNull()?.let { return@withContext it }
         // Someone may have added them since.
         if (kept != null && clock() - kept.optLong("noneAt") in 0 until AGAIN_MS) return@withContext null
+        if (!ask) throw NotKept()
         look(song, durationMs).also { write(song, it?.encode() ?: JSONObject().put("noneAt", clock())) }
     }
 
@@ -50,6 +52,8 @@ class LyricsFinder(private val folder: File, private val clock: () -> Long = Sys
         }
         return found
     }
+
+    class NotKept : Exception()
 
     companion object {
         private const val AGAIN_MS = 3 * 86_400_000L
@@ -91,7 +95,7 @@ class LyricsFinder(private val folder: File, private val clock: () -> Long = Sys
             try {
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 20_000
-                connection.setRequestProperty("User-Agent", "music-player/1.0")
+                connection.setRequestProperty("User-Agent", "Stow Music/${BuildConfig.VERSION_NAME} (https://github.com/kimdobinn/stow-music)")
                 val status = connection.responseCode
                 val text = (if (status >= 400) connection.errorStream else connection.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
                 return WebResponse(status, text, url)

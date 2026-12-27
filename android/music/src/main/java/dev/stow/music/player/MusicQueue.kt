@@ -28,6 +28,8 @@ data class MusicQueue(val ids: List<String> = emptyList(), val original: List<St
         return copy(ids = ids + add, original = original + add)
     }
 
+    fun only(keep: (String) -> Boolean) = copy(ids = ids.filter(keep), original = original.filter(keep))
+
     fun remove(id: String) = copy(ids = ids - id, original = original - id)
 
     fun move(from: Int, to: Int): MusicQueue {

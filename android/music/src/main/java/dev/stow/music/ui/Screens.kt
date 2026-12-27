@@ -98,6 +98,7 @@ import dev.stow.music.library.HomeFeed
 import dev.stow.music.library.RemoteList
 import dev.stow.music.library.Song
 import dev.stow.music.library.SongList
+import dev.stow.music.offline.ModeSwitch
 import dev.stow.music.youtube.Artists
 import dev.stow.music.youtube.MusicPage
 import dev.stow.music.youtube.YouTubeMusic
@@ -176,7 +177,7 @@ fun HomeScreen(bottom: Dp, onUpdate: () -> Unit) {
     PullToRefreshBox(refreshing && content.picks.isNotEmpty(), refresh, Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottom)) {
             item(key = "title") {
-                TabTitle(tr("Home")) { IconButton(onClick = { shell.open(Routes.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = tr("Settings"), tint = Stow.colors.text) } }
+                TabTitle(tr("Home")) { ModeSwitch(false); IconButton(onClick = { shell.open(Routes.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = tr("Settings"), tint = Stow.colors.text) } }
             }
             (check as? dev.stow.android.update.Updater.Check.Available)?.release?.takeIf { it.version != dismissed }?.let { release ->
                 item(key = "update") { UpdateBanner(release.version, onUpdate, { app.prefs.dismissedUpdate.value = release.version }, appName = "Stow Music") }
@@ -420,7 +421,7 @@ fun LibraryScreen(bottom: Dp) {
     OnTabTap(Routes.LIBRARY, list)
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottom)) {
         item(key = "title") {
-            TabTitle(tr("Library")) { IconButton(onClick = { shell.open(Routes.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = tr("Settings"), tint = Stow.colors.text) } }
+            TabTitle(tr("Library")) { ModeSwitch(false); IconButton(onClick = { shell.open(Routes.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = tr("Settings"), tint = Stow.colors.text) } }
         }
         items(listOf(Shelf.LIKED, Shelf.DOWNLOADS, Shelf.RECENT), key = { it.name }) { shelf ->
             val count = when (shelf) { Shelf.LIKED -> library.liked.size; Shelf.DOWNLOADS -> library.downloaded.size; else -> library.recent.size }

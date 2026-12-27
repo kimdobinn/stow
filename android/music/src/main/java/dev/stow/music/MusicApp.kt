@@ -3,6 +3,8 @@ package dev.stow.music
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -35,6 +37,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -54,6 +59,30 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
     val importer by lazy { Importer(library, youTube, scope) }
     /** Main thread only. */
     val player by lazy { MusicPlayer(this, library, prefs, files, lookups, youTube, MainScope()) }
+    private val _offline = MutableStateFlow(false)
+    /** Only what's on the phone, looking like the phone's own music app ([dev.stow.music.offline.OfflineApp]). */
+    val offline: StateFlow<Boolean> = _offline.asStateFlow()
+
+    /** `keep`: picked by hand, so the app opens in it from now on. */
+    fun setOffline(on: Boolean, keep: Boolean = true) {
+        if (keep) prefs.offline.value = on
+        if (_offline.value == on) return
+        _offline.value = on
+        player.setOffline(on, trim = keep)
+    }
+
+    /** The app opens as it was left, or offline when there's no connection. True when it's for that. */
+    fun pickMode(): Boolean {
+        val forced = !prefs.offline.value && !connected() && library.now.downloaded.isNotEmpty()
+        setOffline(prefs.offline.value || forced, keep = false)
+        return forced
+    }
+
+    private fun connected(): Boolean {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
+
     override val updater by lazy {
         Updater(this, prefs, UpdateSource("Stow Music", feedUrl = Updater.MUSIC_URL, icon = R.drawable.ic_stat_music))
     }

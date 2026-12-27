@@ -131,7 +131,7 @@ class PlayerSheetState(private val scope: kotlinx.coroutines.CoroutineScope) {
 }
 
 @Composable
-private fun Modifier.sheetDrag(sheet: PlayerSheetState): Modifier {
+internal fun Modifier.sheetDrag(sheet: PlayerSheetState): Modifier {
     val flick = with(androidx.compose.ui.platform.LocalDensity.current) { Motion.FLICK_DP_PER_SECOND.dp.toPx() / 2 }
     return draggable(rememberDraggableState { sheet.drag(it) }, Orientation.Vertical, onDragStopped = { sheet.release(it, flick) })
 }
@@ -206,7 +206,7 @@ fun PlayerSheet(song: Song, sheet: PlayerSheetState) {
     }
 }
 
-private enum class PlayerPage { SONG, QUEUE, LYRICS }
+internal enum class PlayerPage { SONG, QUEUE, LYRICS }
 
 val Dim = Color.White.copy(alpha = 0.65f)
 
@@ -352,17 +352,17 @@ private fun Controls(song: Song, compact: Boolean) {
 
 /** On is in the accent with a dot under it, so it isn't told by colour alone. */
 @Composable
-private fun Toggle(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+internal fun Toggle(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit, lit: Color = Stow.colors.accent, unlit: Color = Color.White) {
     IconButton(onClick = onClick) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = if (on) tr("%s, on", label) else label, tint = if (on) Stow.colors.accent else Color.White)
-            Box(Modifier.padding(top = 2.dp).size(4.dp).clip(CircleShape).background(if (on) Stow.colors.accent else Color.Transparent))
+            Icon(icon, contentDescription = if (on) tr("%s, on", label) else label, tint = if (on) lit else unlit)
+            Box(Modifier.padding(top = 2.dp).size(4.dp).clip(CircleShape).background(if (on) lit else Color.Transparent))
         }
     }
 }
 
 @Composable
-private fun SeekBar(song: Song) {
+internal fun SeekBar(song: Song) {
     val player = LocalMusic.current.player
     val position by rememberPosition(player, song)
     var dragged by remember(song.id) { mutableStateOf<Float?>(null) }
@@ -408,7 +408,7 @@ private fun SeekBar(song: Song) {
 
 /** The order it all plays in: tap to jump, hold the handle to move, × to take out. */
 @Composable
-private fun Queue(modifier: Modifier) {
+internal fun Queue(modifier: Modifier) {
     val player = LocalMusic.current.player
     val library = LocalLibrary.current
     val queue by player.queue.collectAsState()

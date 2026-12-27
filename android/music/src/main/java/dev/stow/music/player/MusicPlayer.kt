@@ -197,6 +197,26 @@ class MusicPlayer(
         library.edit { it.copy(queue = null) }
     }
 
+    private var offline = false
+    /** The queue without the songs that aren't on the phone, and whole. */
+    private var aside: Pair<MusicQueue, MusicQueue>? = null
+
+    /**
+     * The offline mode adds nothing from YouTube. `trim`: what's in the queue from there goes too,
+     * except the song playing, and comes back with the online mode if the queue wasn't changed since.
+     */
+    fun setOffline(on: Boolean, trim: Boolean) {
+        offline = on
+        if (on) filling?.cancel()
+        if (on && trim) change { whole ->
+            whole.only { it == _current.value || library.now.isDownloaded(it) }.also { if (it.ids != whole.ids) aside = it to whole }
+        } else if (!on && aside != null) change { now ->
+            val (left, whole) = aside ?: return@change now
+            aside = null
+            if (now == left && _current.value in whole.ids) whole else now
+        }
+    }
+
     /** Changes the queue around the song playing, which goes on untouched. */
     private fun change(edit: (MusicQueue) -> MusicQueue) = with { player ->
         val current = _current.value ?: return@with
@@ -215,7 +235,7 @@ class MusicPlayer(
 
     /** With the queue nearly over, songs like its last one go on it. */
     private fun fill(now: Boolean = false) {
-        if (!now && (!prefs.autoplay.value || prefs.repeat.value != Player.REPEAT_MODE_OFF)) return
+        if (offline || !now && (!prefs.autoplay.value || prefs.repeat.value != Player.REPEAT_MODE_OFF)) return
         val queue = _queue.value
         val at = queue.ids.indexOf(_current.value)
         if (at < 0 || queue.ids.size - at > 2 || filling?.isActive == true) return
@@ -226,7 +246,7 @@ class MusicPlayer(
                 return@launch
             }
             // Another queue was started meanwhile.
-            if (_queue.value.ids.lastOrNull() != last) return@launch
+            if (offline || _queue.value.ids.lastOrNull() != last) return@launch
             val new = songs.filter { it.durationMs in dev.stow.music.library.QuickPicks.LENGTH_MS && it.id !in _queue.value.ids }
             if (new.isEmpty()) return@launch
             library.edit { LibraryEdits.know(it, new) }

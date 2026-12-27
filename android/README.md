@@ -126,6 +126,11 @@ screen at launch: `adb shell am start -n dev.stow.android/.MainActivity --es sto
 - **From a song** (the player and the ⋮ menu): its artist (`youtube/Artists`: the channel the song is on
   when that's the artist's, else the verified one a search finds; songs, albums and singles), songs like
   it, and your playlists it's in. The queue keeps the route of the screen it was started from.
+- **Offline mode** (`offline/`): the downloaded songs, laid out as Galaxy phones' own music app does (with
+  icons and colours of its own). The switch is at the top of Home, Library and the offline screens; the app
+  opens as it was left, or offline when there's no connection. Library, player and queue are the online
+  mode's. Nothing there asks YouTube: switching takes the queue's songs that aren't on the phone out (not
+  the one playing) and puts them back when it returns unchanged, and lyrics are only looked up when asked.
 - **Lyrics** (`lyrics/`): from LRCLIB, asked with the title and artist when a song's lyrics are opened,
   and kept in `files/lyrics`. Timed ones follow the song when the recording is as long as this one (3 s);
   else only when asked to. The listener can move them by half seconds.
