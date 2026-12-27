@@ -37,7 +37,7 @@ if git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null || gh release view
   echo "$tag is already released. Bump versionName (and versionCode) in $module/build.gradle.kts." >&2; exit 1
 fi
 
-./gradlew -q ":$module:assembleRelease"
+./gradlew -q ":${module}:assembleRelease"
 apk="$repo_root/${app// /-}-$version.apk"
 cp "$module/build/outputs/apk/release/$module-release.apk" "$apk"
 
