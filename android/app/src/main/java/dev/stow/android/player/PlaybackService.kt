@@ -22,10 +22,14 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(StreamSourceFactory(this))
             // Start once half a second is buffered: a streamed video shows its first frames
-            // sooner, like YouTube's. After a stall it still waits longer.
+            // sooner, like YouTube's. After a stall it still waits longer. A minute or two is kept
+            // loaded (Media3's own: 50 s), so a weak spot in the connection isn't noticed, and the
+            // last 20 s stay, so going back a little needs no loading. All of it within 80 MB of
+            // memory: at 1080p that's the two minutes, at 4K about half a minute.
             .setLoadControl(DefaultLoadControl.Builder()
-                .setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
-                                      500, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+                .setBufferDurationsMs(60_000, 120_000, 500, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+                .setBackBuffer(20_000, true)
+                .setTargetBufferBytes(80 * 1024 * 1024)
                 .build())
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)

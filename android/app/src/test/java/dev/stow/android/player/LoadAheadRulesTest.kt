@@ -29,6 +29,15 @@ class LoadAheadRulesTest {
         assertEquals(LoadAheadRules.videoBytes(1080), LoadAheadRules.videoBytes(null))
     }
 
+    @Test fun theSecondHelpingIsMoreAndStillOneRequest() {
+        for (height in listOf(null, 1080, 720, 480, 360)) {
+            assertTrue(LoadAheadRules.moreVideoBytes(height) > LoadAheadRules.videoBytes(height))
+            // Bigger ones YouTube slows down (see Parts).
+            assertTrue(LoadAheadRules.moreVideoBytes(height) <= Parts.BYTES)
+        }
+        assertTrue(LoadAheadRules.MORE_AUDIO_BYTES > LoadAheadRules.AUDIO_BYTES)
+    }
+
     @Test fun settingsSaysWhatAVideoCosts() {
         // Auto is 720p on mobile data.
         assertEquals(1, LoadAheadRules.megabytes(null))

@@ -39,6 +39,12 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
   into a small cache the player reads first. Always on Wi-Fi; on mobile data only with Settings ›
   Playback › Load ahead on mobile data, never with Data Saver. A tap stops it. In the emulator the
   first frame came at a median of 320 ms after the tap with it and 585 ms without (6 taps each).
+  On an unmetered network, once every video on screen has its first seconds, each gets more (about
+  10 s).
+- Reading a stream (`player/PartSource`): in requests of 5 MB. YouTube sends one for much more than
+  10 MB, so also the player's usual "the rest of the file", at only twice the video's average
+  bitrate (4 instead of 84 Mbit/s, measured 2026-12-27), which stalls wherever a video is busier
+  than that. The player keeps up to 2 minutes loaded, in at most 80 MB of memory, and the last 20 s.
 - Likes (the thumb on the watch page, only when signed in): `standalone/VideoLikes` reads whether
   the account likes the video from InnerTube's `next` once it plays, and sets it with `like/like`
   and `like/removelike`, signed like the web page's requests (cookies and SAPISIDHASH, with the
