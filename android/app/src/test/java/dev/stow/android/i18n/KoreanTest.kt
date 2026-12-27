@@ -132,7 +132,9 @@ class KoreanTest {
                     val before = line.substring(0, match.range.first)
                     // A whole text, or a piece joined to something else (" followed"): both are written for people.
                     val piece = (text.startsWith(" ") || text.endsWith(" ")) && Regex("[a-z]{3,}").containsMatchIn(text)
-                    val looksWritten = piece || Regex("""^[A-Z][a-z]+( .*)?$""").matches(text) || (Regex("""^[A-Z“]""").containsMatchIn(text) && " " in text)
+                    // Straight into Text(…): on screen whatever it starts with ("…more").
+                    val shown = before.endsWith("Text(") && Regex("[a-z]{3,}").containsMatchIn(text) && "$" !in text
+                    val looksWritten = piece || shown || Regex("""^[A-Z][a-z]+( .*)?$""").matches(text) || (Regex("""^[A-Z“]""").containsMatchIn(text) && " " in text)
                     if (!looksWritten || before.endsWith("tr(") || text in Korean.text || text in SAME || SAME.any { it.endsWith("*") && text.startsWith(it.dropLast(1)) }) return@forEach
                     missing += "${file.name}:${index + 1}: \"$text\""
                 }

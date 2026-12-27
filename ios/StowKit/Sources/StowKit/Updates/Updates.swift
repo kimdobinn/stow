@@ -167,6 +167,25 @@ public enum Updates {
         }
         return (update.pageURL, .browser)
     }
+
+    /// What has to be on (and off) for `installer` to put an update on the phone, in order. SideStore's
+    /// are from its documentation (Prerequisites, Error codes 1414, Common issues); none for the release page.
+    public static func steps(for installer: Installer) -> [String] {
+        switch installer {
+        case .sideStore: [
+            tr("Connect to Wi-Fi. Mobile data isn't enough."),
+            tr("Turn off any other VPN and DNS ad blocker."),
+            tr("Open LocalDevVPN and connect it."),
+            tr("Come back to Stow and tap Update in SideStore."),
+        ]
+        case .altStore: [
+            tr("Turn on the computer that has AltServer."),
+            tr("Connect the iPhone to the same Wi-Fi as the computer."),
+            tr("Come back to Stow and tap Update in AltStore."),
+        ]
+        case .browser: []
+        }
+    }
 }
 
 /// Checks GitHub for a newer iPhone release: at most once a day (`checkIfDue`, at launch, when
@@ -190,6 +209,9 @@ public final class UpdateChecker {
     public private(set) var lastChecked: Date?
     /// The version whose banner was closed ("Not now" or the banner's close button).
     public private(set) var dismissedVersion: String?
+
+    /// The version last handed to SideStore or AltStore. Still on offer afterwards, it didn't install.
+    public private(set) var triedVersion: String?
 
     public static let interval: TimeInterval = 24 * 60 * 60
     /// After a failed check, how long the automatic checks wait (asking in Settings doesn't).
@@ -218,6 +240,7 @@ public final class UpdateChecker {
         lastChecked = defaults.object(forKey: Keys.lastChecked) as? Date
         latest = defaults.data(forKey: Keys.latest).flatMap { try? JSONDecoder().decode(AppUpdate.self, from: $0) }
         dismissedVersion = defaults.string(forKey: Keys.dismissed)
+        triedVersion = defaults.string(forKey: Keys.tried)
         if lastChecked != nil { status = .checked }
     }
 
@@ -237,6 +260,12 @@ public final class UpdateChecker {
         guard let available else { return }
         dismissedVersion = available.version
         defaults.set(available.version, forKey: Keys.dismissed)
+    }
+
+    /// `update` was handed to SideStore or AltStore, which don't say how it went.
+    public func tried(_ update: AppUpdate) {
+        triedVersion = update.version
+        defaults.set(update.version, forKey: Keys.tried)
     }
 
     /// A day since the last check (or never checked, or the clock went back), and no failure in the last hour.
@@ -317,5 +346,6 @@ public final class UpdateChecker {
         static let lastChecked = "updates.lastChecked"
         static let latest = "updates.latest"
         static let dismissed = "updates.dismissedVersion"
+        static let tried = "updates.triedVersion"
     }
 }

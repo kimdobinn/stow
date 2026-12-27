@@ -1,7 +1,9 @@
 package dev.stow.android.ui
 
 import dev.stow.android.i18n.tr
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -29,9 +32,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stow.android.update.Release
+import dev.stow.android.update.UpdateHelp
 import dev.stow.android.update.Updater
 
 /** A newer version is out: the settings buttons get a dot. */
@@ -64,12 +72,13 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
     val install by updater.install.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val close = { updater.dismiss(); onDismiss() }
+    val help = UpdateHelp.here
     when (val state = install) {
         Updater.Install.Idle -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Stow ${release.version}") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(tr("You have %s. The download is %s.", updater.currentVersion, Format.bytes(release.apkSize)),
                          style = StowType.footnote, color = Stow.colors.secondaryText)
                     if (release.notes.isNotBlank()) {
@@ -77,6 +86,8 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
                         Text(release.notes, fontSize = 15.sp, lineHeight = 21.sp, color = Stow.colors.text,
                              modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
                     }
+                    // Only where updates are known to be stopped; elsewhere it comes when one fails.
+                    if (help == UpdateHelp.GALAXY) UpdateHelpFold(help, updater)
                 }
             },
             confirmButton = { TextButton(onClick = { updater.update(release) }) { Text(tr("Update"), fontWeight = FontWeight.SemiBold) } },
@@ -85,7 +96,12 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
         is Updater.Install.NeedsPermission -> AlertDialog(
             onDismissRequest = close,
             title = { Text(tr("Allow updates")) },
-            text = { Text(tr("Turn on “Allow from this source” for Stow, then come back here to install.")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(tr("Turn on “Allow from this source” for Stow, then come back here to install."))
+                    if (help == UpdateHelp.GALAXY) UpdateHelpFold(help, updater, title = tr("Can't turn it on?"))
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { context.startActivity(updater.allowInstallsIntent()) }) {
                     Text(tr("Open settings"), fontWeight = FontWeight.SemiBold)
@@ -121,16 +137,64 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
         is Updater.Install.Installing, is Updater.Install.Confirm -> AlertDialog(
             onDismissRequest = close,
             title = { Text(tr("Installing %s", state.release?.version.orEmpty())) },
-            text = { Text(tr("Confirm on Android's screen. Stow closes to update; open it again when it's done.")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(tr("Confirm on Android's screen. Stow closes to update; open it again when it's done."))
+                    UpdateHelpFold(help, updater)
+                }
+            },
             confirmButton = { TextButton(onClick = close) { Text(tr("Close")) } },
         )
         is Updater.Install.Failed -> AlertDialog(
             onDismissRequest = close,
             title = { Text(tr("Couldn't update")) },
-            text = { Text(state.message) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(state.message)
+                    if (state.refused) {
+                        Spacer(Modifier.height(16.dp))
+                        UpdateHelpSteps(help, updater)
+                    }
+                }
+            },
             confirmButton = { TextButton(onClick = { updater.update(state.release) }) { Text(tr("Try again"), fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = close) { Text(tr("Close")) } },
         )
+    }
+}
+
+/** [UpdateHelp] under a line to tap, for before anything has gone wrong. */
+@Composable
+private fun UpdateHelpFold(help: UpdateHelp, updater: Updater, title: String = help.title) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(Motion.SHORT), label = "update-help")
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }.heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Stow.colors.accent, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.ExpandMore, contentDescription = if (open) tr("Hide") else tr("Show"), tint = Stow.colors.accent,
+                 modifier = Modifier.size(22.dp).rotate(turn))
+        }
+        AnimatedVisibility(open) { UpdateHelpSteps(help, updater) }
+    }
+}
+
+/** Why Android stops an update on this phone and the steps past it, with the settings page to start from. */
+@Composable
+private fun UpdateHelpSteps(help: UpdateHelp, updater: Updater) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Stow.colors.chip).padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp)) {
+        Text(help.why, fontSize = 15.sp, lineHeight = 21.sp, color = Stow.colors.text)
+        help.steps.forEachIndexed { index, step ->
+            Row(Modifier.padding(top = 10.dp)) {
+                Text("${index + 1}", fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = Stow.colors.accent,
+                     modifier = Modifier.width(20.dp))
+                Text(step, fontSize = 15.sp, lineHeight = 21.sp, color = Stow.colors.text)
+            }
+        }
+        TextButton(onClick = { help.openSettings(context, updater) }, modifier = Modifier.align(Alignment.End)) {
+            Text(help.settingsLabel, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

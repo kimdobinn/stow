@@ -87,6 +87,11 @@ class Prefs(context: Context) {
         _videoSize.value = size
     }
 
+    /** Load the start of the videos on screen before they're tapped on mobile data too (Wi-Fi always does). Uses more data. */
+    private val _loadAheadOnMobile = flag(KEY_LOAD_AHEAD_MOBILE, false)
+    val loadAheadOnMobile: StateFlow<Boolean> = _loadAheadOnMobile.asStateFlow()
+    fun setLoadAheadOnMobile(on: Boolean) = set(_loadAheadOnMobile, KEY_LOAD_AHEAD_MOBILE, on)
+
     /** Play the next video when one ends (off: stop with a "done" screen). PlaybackService reads it too. */
     private val _autoplay = flag(KEY_AUTOPLAY, false)
     val autoplay: StateFlow<Boolean> = _autoplay.asStateFlow()
@@ -211,6 +216,7 @@ class Prefs(context: Context) {
         const val KEY_QUALITY = "downloadQuality"
         const val KEY_STREAM_QUALITY = "streamQuality"
         const val KEY_VIDEO_SIZE = "videoSize"
+        const val KEY_LOAD_AHEAD_MOBILE = "loadAheadOnMobile"
         const val KEY_LANGUAGE = "language"
         const val KEY_RECENT_SEARCHES = "recentSearches"
         const val KEY_SIGN_IN_PROMPT = "signInPrompt"

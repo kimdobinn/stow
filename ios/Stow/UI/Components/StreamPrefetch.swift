@@ -4,8 +4,9 @@ import SwiftUI
 
 extension View {
     /// On a feed's scroll view: once it has been still for a moment, the streams of the first
-    /// videos wholly on screen are looked up (`Repository.prefetchStreams`), so a tap on one plays
-    /// at once instead of waiting for yt-dlp. The feed's cards say where they are (`prefetchPlace`).
+    /// videos wholly on screen are looked up (`Repository.prefetchStreams`) and the start of the
+    /// first ones loaded (`LoadAhead`), so a tap on one plays at once instead of waiting for
+    /// yt-dlp. The feed's cards say where they are (`prefetchPlace`).
     func prefetchesStreams() -> some View { modifier(PrefetchingFeed()) }
 
     /// On a video card or row: where it is, for its feed's prefetching (nothing outside a feed).
@@ -17,15 +18,19 @@ extension View {
 @MainActor
 final class FeedPrefetch {
     private weak var repository: Repository?
+    private weak var loadAhead: LoadAhead?
     private var viewport: CGRect = .zero
     private var places: [String: CGRect] = [:]
     private var lastMove = ContinuousClock.now
     private var waiting: Task<Void, Never>?
     private var shown = false
+    /// The watch page is up over the feed.
+    private var covered = false
     private let log = Logger(subsystem: "dev.stow.ios", category: "streams")
 
-    func show(_ repository: Repository) {
+    func show(_ repository: Repository, loadAhead: LoadAhead?) {
         self.repository = repository
+        self.loadAhead = loadAhead
         shown = true
         moved()
     }
@@ -34,6 +39,20 @@ final class FeedPrefetch {
         shown = false
         waiting?.cancel()
         waiting = nil
+        loadAhead?.show([])
+    }
+
+    /// With the watch page up nothing loads ahead; when it goes down, what's on screen does again
+    /// (playing a video dropped it).
+    func setCovered(_ on: Bool) {
+        guard on != covered else { return }
+        covered = on
+        if !on, shown, waiting == nil { loadAhead?.show(onScreen().map(\.id)) }
+    }
+
+    private func onScreen() -> [Video] {
+        guard let repository else { return [] }
+        return StreamPrefetch.pick(places: places, viewport: viewport) { repository.item($0) }
     }
 
     func setViewport(_ frame: CGRect) {
@@ -67,14 +86,17 @@ final class FeedPrefetch {
 
     private func prefetch() {
         guard let repository else { return }
-        let videos = StreamPrefetch.pick(places: places, viewport: viewport) { repository.item($0) }
+        let videos = onScreen()
         log.debug("Still on \(videos.map(\.id).joined(separator: ", "), privacy: .public)")
         repository.prefetchStreams(videos)
+        if !covered { loadAhead?.show(videos.map(\.id)) }
     }
 }
 
 private struct PrefetchingFeed: ViewModifier {
     @Environment(Repository.self) private var repository
+    @Environment(PlaybackController.self) private var controller: PlaybackController?
+    @Environment(Shell.self) private var shell: Shell?
     @State private var feed = FeedPrefetch()
 
     func body(content: Content) -> some View {
@@ -83,7 +105,8 @@ private struct PrefetchingFeed: ViewModifier {
             // What's on screen: the scroll view's frame, which already stops at the bars (its
             // content scrolls on under them).
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.setViewport($0) }
-            .onAppear { feed.show(repository) }
+            .onAppear { feed.show(repository, loadAhead: controller?.loadAhead) }
+            .onChange(of: shell?.playerExpanded, initial: true) { _, expanded in feed.setCovered(expanded == true) }
             // Another tab or a pushed page: nothing of this feed is on screen.
             .onDisappear { feed.hide() }
     }

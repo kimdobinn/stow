@@ -6,7 +6,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -30,11 +29,7 @@ class StreamSourceFactory(context: Context) : MediaSource.Factory {
             val o = JSONObject(json)
             o.keys().asSequence().associateWith { o.getString(it) }
         }.orEmpty()
-        val http = DefaultHttpDataSource.Factory()
-            .setDefaultRequestProperties(headers)
-            .setUserAgent(headers["User-Agent"])
-            .setAllowCrossProtocolRedirects(true)
-        val progressive = ProgressiveMediaSource.Factory(http)
+        val progressive = ProgressiveMediaSource.Factory(LoadAhead.source(headers))
         // The video source keeps the original item, so the player reports its id and title.
         val video = progressive.createMediaSource(mediaItem)
         val audioUrl = extras.getString(AUDIO_URL) ?: return video

@@ -6,10 +6,13 @@ public struct NetworkStatus: Hashable, Sendable {
     public var isConnected: Bool
     /// Cellular or a personal hotspot (NWPath.isExpensive), or Low Data Mode (isConstrained).
     public var isMetered: Bool
+    /// Low Data Mode: only what was asked for.
+    public var isConstrained: Bool
 
-    public init(isConnected: Bool, isMetered: Bool) {
+    public init(isConnected: Bool, isMetered: Bool, isConstrained: Bool = false) {
         self.isConnected = isConnected
         self.isMetered = isMetered
+        self.isConstrained = isConstrained
     }
 
     public static let wifi = NetworkStatus(isConnected: true, isMetered: false)
@@ -51,7 +54,8 @@ public final class PathMonitor: NetworkMonitoring {
     deinit { monitor.cancel() }
 
     nonisolated static func status(of path: NWPath) -> NetworkStatus {
-        NetworkStatus(isConnected: path.status == .satisfied, isMetered: path.isExpensive || path.isConstrained)
+        NetworkStatus(isConnected: path.status == .satisfied, isMetered: path.isExpensive || path.isConstrained,
+                      isConstrained: path.isConstrained)
     }
 }
 

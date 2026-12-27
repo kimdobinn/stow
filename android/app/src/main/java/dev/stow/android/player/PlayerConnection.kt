@@ -238,6 +238,7 @@ class PlayerConnection(private val context: Context, private val repository: Rep
     private fun startAt(id: String, from: Long? = null) {
         val controller = _controller.value ?: return
         val item = itemOf(id) ?: return
+        ahead.stop()
         if (from == null) savePosition()
         if (from == null) recovered = null
         becomeCurrent(id)
@@ -391,6 +392,13 @@ class PlayerConnection(private val context: Context, private val repository: Rep
         // A queued video looked up ahead joins the player's list, so it starts at once.
         lookups.onFound = { id -> if (id in order.value.ids && id != _current.value) syncPlaylist() }
     }
+
+    /** The first seconds of the videos on screen, loaded before a tap (see [LoadAhead]). */
+    private val ahead = LoadAhead(
+        context, scope, onMobile = { repository.prefs.loadAheadOnMobile.value },
+        playerWaits = { _resolving.value != null || (_streamInfo.value != null && _controller.value?.playbackState == Player.STATE_BUFFERING) },
+        choose = { it.choose(repository.prefs.streamQuality.value.height ?: autoHeight()) },
+    ).also { ahead -> lookups.onAhead = { id, info -> if (id != _current.value) ahead.want(id, info, fromStart = (itemOf(id)?.resumeMs ?: 0) == 0L) } }
 
     /** The watch page's details (description, chapters, storyboards), see [VideoDetailsStore]. */
     val details = VideoDetailsStore(context, repository, scope, lookups)

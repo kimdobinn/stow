@@ -216,8 +216,7 @@ class MainActivity : ComponentActivity() {
         val install by app.updater.install.collectAsStateWithLifecycle()
         LaunchedEffect(install) {
             val confirm = install as? dev.stow.android.update.Updater.Install.Confirm ?: return@LaunchedEffect
-            runCatching { startActivity(confirm.intent) }
-            app.updater.confirmShown(confirm)
+            app.updater.confirmShown(confirm, shown = runCatching { startActivity(confirm.intent) }.isSuccess)
         }
         Shell()
     }

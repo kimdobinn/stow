@@ -165,6 +165,13 @@ struct SettingsScreen: View {
                     Text(prefs.streamQuality.label)
                 }
             }
+            Toggle(isOn: $prefs.loadAheadOnMobile) {
+                SettingLabel(tr("Load ahead on mobile data"),
+                             tr("Videos start faster, but this uses more data: about %@ MB for each video on screen.", LoadAhead.megabytes),
+                             icon: "bolt.fill", color: .orange)
+            }
+        } footer: {
+            Text(tr("On Wi-Fi, the start of videos on screen always loads ahead."))
         }
         .toggleStyle(.switch)
         .tint(.green)

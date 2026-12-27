@@ -138,6 +138,12 @@ xcrun simctl launch <simulator> dev.stow.ios -reset -channels UCLA_DiR1FfKNvjuUp
   request can't settle (or a stream that stopped working), go through yt-dlp. The description's
   chapters and the seek bar's previews come from yt-dlp once the first picture shows. After YouTube
   answers "confirm you're not a bot", nothing is looked up ahead of a tap for 10 minutes.
+- **The start of videos on screen loads before a tap** (`LoadAhead`): once a feed is still, the first
+  two of the videos looked up ahead each load a few seconds (up to about 2 MB) into a paused, muted player
+  of their own, and the tapped one's player becomes the app's. (An `AVPlayerItem` belongs to one
+  player for good, so the player moves, not the item.) Always on Wi-Fi; on mobile data only with
+  Settings › Playback › Load ahead on mobile data; never in Low Data Mode (`LoadAheadRules`).
+  Another tap, leaving the feed or the app, or a memory warning drops them.
 
 ### Moving from the Mac
 
@@ -232,7 +238,9 @@ ios/
   one-line banner on Home (closable, per version). "Update in SideStore" opens
   `sidestore://install?url=<Stow-x.y.z.ipa>` (AltStore's `altstore://install?url=` when SideStore
   isn't there, the release page when neither is); SideStore asks before it installs. SideStore can
-  also update Stow from its Updates list, from `source.json`.
+  also update Stow from its Updates list, from `source.json`. SideStore doesn't tell Stow how it
+  went, so the sheet has what it needs (Wi-Fi, LocalDevVPN, no other VPN) folded under "Before you
+  update", and opens on it when that version was tried and still isn't installed.
 - **yt-dlp updates with the app.** Android updates yt-dlp by itself every day; here the pinned
   version changes only when you run `fetch-python.sh` with a new version and rebuild.
 - **Not on iPhone:** Android's

@@ -20,6 +20,9 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
   (`/releases/latest`, which skips the iPhone's and Mac's pre-releases; tag `v<version>` with an
   `.apk`), and on Update downloads it and installs it with Android's package installer. Debug
   builds read the feed URL from `files/update-feed` if it exists, to test against a local server.
+  When Android doesn't install it (cancelled, blocked), the dialog says so with the steps past it
+  (`UpdateHelp`): on a Galaxy with Android 14 or later, turning off Samsung's Auto Blocker, which
+  stops updates from outside an app store. A Galaxy also gets those steps, folded, before updating.
 
 ## Channels and feeds
 
@@ -31,6 +34,11 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
   5 minutes, each on its own timer (`StowApplication.whileOnScreen`), with one page request and the
   phone's cookies. yt-dlp (`:ytsubs`, `:ytrec`) stands in when a page can't be read, at most every
   20 minutes. A followed channel's video on the Subscriptions page joins that channel right away.
+- Loading ahead (`player/LoadAhead`): once a video resting on screen has been looked up, its first
+  seconds (about 1 MB at 720p, 1.6 MB at 1080p; only the index of one you're partway through) go
+  into a small cache the player reads first. Always on Wi-Fi; on mobile data only with Settings ›
+  Playback › Load ahead on mobile data, never with Data Saver. A tap stops it. In the emulator the
+  first frame came at a median of 320 ms after the tap with it and 585 ms without (6 taps each).
 - Likes (the thumb on the watch page, only when signed in): `standalone/VideoLikes` reads whether
   the account likes the video from InnerTube's `next` once it plays, and sets it with `like/like`
   and `like/removelike`, signed like the web page's requests (cookies and SAPISIDHASH, with the

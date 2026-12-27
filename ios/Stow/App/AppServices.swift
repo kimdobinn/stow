@@ -82,6 +82,7 @@ final class AppServices {
     /// Looks for new videos while the app is on screen; asks iOS for a refresh (and time for downloads) when it leaves.
     func scenePhaseChanged(_ phase: ScenePhase) {
         repository.setActive(phase == .active)
+        if phase != .inactive { player.loadAhead.setOnScreen(phase == .active) }
         if phase == .active {
             backgroundDownloads.appBecameActive()
             cleanUpWatchedDownloads()

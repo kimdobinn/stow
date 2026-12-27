@@ -258,6 +258,29 @@ import Testing
         #expect(updates.showsBanner)
     }
 
+    @Test func aVersionTriedAndStillOfferedIsRemembered() async throws {
+        let server = StubServer { _ in (200, Self.releasesJSON(["ios-v0.1.1"])) }
+        let defaults = freshDefaults()
+        let clock = Clock()
+        let updates = checker(server, defaults: defaults, clock: clock)
+        await updates.check()
+        #expect(updates.triedVersion == nil)
+        updates.tried(try #require(updates.available))
+        // SideStore closes Stow to install, so it's read again at the next launch.
+        let relaunched = checker(server, defaults: defaults, clock: clock)
+        #expect(relaunched.triedVersion == relaunched.available?.version)
+        // A newer version hasn't been tried.
+        server.setHandler { _ in (200, Self.releasesJSON(["ios-v0.1.2", "ios-v0.1.1"])) }
+        await relaunched.check()
+        #expect(relaunched.triedVersion != relaunched.available?.version)
+    }
+
+    @Test func eachInstallerHasItsSteps() {
+        #expect(Updates.steps(for: .sideStore).contains { $0.contains("LocalDevVPN") })
+        #expect(Updates.steps(for: .altStore).contains { $0.contains("AltServer") })
+        #expect(Updates.steps(for: .browser).isEmpty)
+    }
+
     @Test func failuresSayWhyAndWaitAnHourBeforeTheNextAutomaticCheck() async {
         let server = StubServer { _ in (403, #"{"message":"API rate limit exceeded"}"#) }
         let clock = Clock()

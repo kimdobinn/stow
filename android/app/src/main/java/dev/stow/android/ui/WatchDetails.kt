@@ -147,7 +147,7 @@ fun DescriptionCard(details: VideoDetails, onSeek: (Long) -> Unit) {
             Text(details.description.ifEmpty { tr("No description") }, style = StowType.subheadline,
                  color = if (details.description.isEmpty()) colors.secondaryText else colors.text,
                  maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text("…more", style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = colors.text,
+            Text(tr("…more"), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = colors.text,
                  modifier = Modifier.padding(top = 2.dp))
         }
     }

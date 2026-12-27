@@ -25,7 +25,10 @@ final class PlaybackController {
     static let holdRate: Float = 2
 
     let repository: Repository
-    @ObservationIgnored let player = AVPlayer()
+    /// Playing a video whose start was loaded ahead brings its own player (see `take`).
+    @ObservationIgnored private(set) var player = AVPlayer()
+    /// The start of videos on screen, loaded before they're tapped.
+    @ObservationIgnored private(set) lazy var loadAhead = LoadAhead(repository: repository) { [weak self] in self?.currentId }
     /// The view the video draws in; the watch page or the mini player holds it (see `VideoSurface`).
     @ObservationIgnored let videoView = PlayerVideoView()
     @ObservationIgnored private(set) lazy var pictureInPicture = PictureInPicture(controller: self)
@@ -104,6 +107,7 @@ final class PlaybackController {
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    @ObservationIgnored private var playerObservation: NSKeyValueObservation?
     @ObservationIgnored private var itemObservations: [NSKeyValueObservation] = []
     @ObservationIgnored private var markedWatched: Set<String> = []
     /// Where to start once the new item can seek.
@@ -123,12 +127,8 @@ final class PlaybackController {
             defer { if let cookies { try? FileManager.default.removeItem(at: cookies) } }
             return try await repository.youtube.info(videoId: video.id, cookies: cookies)
         }
-        player.defaultRate = Float(repository.prefs.playbackSpeed)
-        // A video keeps playing (as sound) with the app in the background or the phone locked.
-        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-        player.preventsDisplaySleepDuringVideoPlayback = true
-        videoView.playerLayer.player = player
         observe()
+        adopt(player)
     }
 
     // MARK: - What's playing
@@ -416,6 +416,14 @@ final class PlaybackController {
         fileURL = nil
         hasFirstFrame = false
         clearItem()
+        if !fresh, let info = repository.streams.cached(id), let ready = loadAhead.take(id, info: info),
+           // Another player can't take over a picture that's floating or on a TV.
+           !isPictureInPictureActive, !player.isExternalPlaybackActive {
+            play(ready, info: info, from: start ?? resumePosition(item), video: item.video)
+            return
+        }
+        // The connection is this video's now.
+        loadAhead.clear()
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -435,16 +443,9 @@ final class PlaybackController {
                 }
                 let playerItem = try await makeItem(info)
                 guard !Task.isCancelled, currentId == id else { return }
-                isResolving = false
-                isAdaptive = StreamItem.isAdaptive(info)
-                fixedHeight = isAdaptive ? nil : info.height
+                found(info)
                 load(playerItem, from: start ?? resumePosition(item))
-                if let found = info.details, !found.isEmpty {
-                    detailsStore.remember(found, for: id)
-                    setDetails(found)
-                } else {
-                    lookUpDetails(item.video)
-                }
+                useDetails(of: info, for: item.video)
             } catch {
                 guard !Task.isCancelled, currentId == id, !(error is CancellationError) else { return }
                 isResolving = false
@@ -453,6 +454,42 @@ final class PlaybackController {
                 log.warning("Stream \(id, privacy: .public) failed: \(message, privacy: .public)")
             }
         }
+    }
+
+    private func found(_ info: StreamInfo) {
+        isResolving = false
+        isAdaptive = StreamItem.isAdaptive(info)
+        fixedHeight = isAdaptive ? nil : info.height
+    }
+
+    private func useDetails(of info: StreamInfo, for video: Video) {
+        if let found = info.details, !found.isEmpty {
+            detailsStore.remember(found, for: video.id)
+            setDetails(found)
+        } else {
+            lookUpDetails(video)
+        }
+    }
+
+    /// Plays a video whose start is loaded already. AVFoundation ties an item to its player for
+    /// good, so the player that loaded it takes over from the one there was.
+    private func play(_ ready: LoadAhead.Ready, info: StreamInfo, from start: Double, video: Video) {
+        guard let item = ready.player.currentItem else { return }
+        log.info("The start of \(video.id, privacy: .public) is loaded already")
+        streamInfo = info
+        canListen = info.listenURL != nil
+        found(info)
+        position = start > 1 ? start : 0
+        pendingSeek = start > 1 && abs(start - ready.start) > 1 ? start : nil
+        item.preferredMaximumResolution = quality.maximumResolution
+        item.preferredForwardBufferDuration = 0
+        observe(item)
+        _ = pictureInPicture
+        adopt(ready.player)
+        if item.status == .readyToPlay { becameReady(item) }
+        activateAudio()
+        player.play()
+        useDetails(of: info, for: video)
     }
 
     /// The sound alone while listening, else picture and sound.
@@ -550,14 +587,6 @@ final class PlaybackController {
             let ready = layer.isReadyForDisplay
             Task { @MainActor in self?.readyForDisplayChanged(ready) }
         })
-        observations.append(player.observe(\.timeControlStatus, options: [.initial, .new]) { @Sendable [weak self] player, _ in
-            let status = player.timeControlStatus
-            let waiting = player.reasonForWaitingToPlay
-            Task { @MainActor in self?.timeControlChanged(status, waiting: waiting) }
-        })
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.timeChanged(time) }
-        }
         let center = NotificationCenter.default
         center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = note.object as? AVPlayerItem
@@ -579,6 +608,33 @@ final class PlaybackController {
                 try? await Task.sleep(for: .seconds(2))
                 self?.tick()
             }
+        }
+    }
+
+    /// Makes `new` the app's player: its settings, the picture, and what's watched of it.
+    private func adopt(_ new: AVPlayer) {
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        if player !== new {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
+        player = new
+        new.defaultRate = Float(repository.prefs.playbackSpeed)
+        new.isMuted = false
+        // A video keeps playing (as sound) with the app in the background or the phone locked.
+        new.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        new.preventsDisplaySleepDuringVideoPlayback = true
+        videoView.playerLayer.player = new
+        playerObservation = new.observe(\.timeControlStatus, options: [.initial, .new]) { @Sendable [weak self] player, _ in
+            let status = player.timeControlStatus
+            let waiting = player.reasonForWaitingToPlay
+            Task { @MainActor in
+                guard let self, player === self.player else { return }
+                self.timeControlChanged(status, waiting: waiting)
+            }
+        }
+        timeObserver = new.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated { self?.timeChanged(time) }
         }
     }
 

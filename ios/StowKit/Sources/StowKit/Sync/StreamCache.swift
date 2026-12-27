@@ -30,6 +30,8 @@ public final class StreamCache {
     var lookup: Lookup
     /// When YouTube last refused one (`YouTubeTool.streamsRefusedAt`).
     var refusedAt: @MainActor () -> Date? = { nil }
+    /// Told each time a lookup comes in (what loads ahead may be waiting for it).
+    public var onFound: (@MainActor (String) -> Void)?
     private let now: @MainActor () -> Date
     private var entries: [String: Entry] = [:]
     private var running: [String: Running] = [:]
@@ -102,7 +104,7 @@ public final class StreamCache {
     }
 
     /// YouTube refused a stream lately: only taps ask.
-    private var isPaused: Bool {
+    public var isPaused: Bool {
         refusedAt().map { now().timeIntervalSince($0) < Self.pauseAfterRefusal } ?? false
     }
 
@@ -172,6 +174,7 @@ public final class StreamCache {
         let now = now()
         entries[id] = Entry(info: info, validUntil: Self.validUntil(info, lookedUpAt: now), storedAt: now)
         prune(now)
+        onFound?(id)
     }
 
     private func prune(_ now: Date) {

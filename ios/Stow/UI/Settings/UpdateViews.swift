@@ -65,6 +65,8 @@ struct UpdateSheet: View {
     @Environment(\.stowColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    /// The steps are open: by a tap, or from the start when this version was tried and isn't installed.
+    @State private var showsSteps: Bool?
 
     var body: some View {
         let link = Updates.link(for: update) { UIApplication.shared.canOpenURL($0) }
@@ -82,16 +84,22 @@ struct UpdateSheet: View {
             }
             .padding(.bottom, 18)
 
-            Text(tr("What's new"))
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(colors.secondaryText)
-                .padding(.bottom, 6)
             ScrollView {
-                Text(notes)
-                    .font(.body)
-                    .foregroundStyle(colors.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 16) {
+                    // Tried and still here: how to get it installed comes before what's in it.
+                    if triedBefore { steps(for: link.installer) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("What's new"))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(colors.secondaryText)
+                        Text(notes)
+                            .font(.body)
+                            .foregroundStyle(colors.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    if !triedBefore { steps(for: link.installer) }
+                }
             }
             .scrollBounceBehavior(.basedOnSize)
 
@@ -110,6 +118,7 @@ struct UpdateSheet: View {
                 }
                 .buttonStyle(.bordered)
                 Button {
+                    if link.installer != .browser { updates.tried(update) }
                     dismiss()
                     openURL(link.url)
                 } label: {
@@ -127,6 +136,51 @@ struct UpdateSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(colors.raised)
+    }
+
+    private var triedBefore: Bool { updates.triedVersion == update.version }
+
+    /// What SideStore or AltStore needs to install it, under a line to tap.
+    @ViewBuilder private func steps(for installer: Updates.Installer) -> some View {
+        let steps = Updates.steps(for: installer)
+        if !steps.isEmpty {
+            let open = showsSteps ?? triedBefore
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withAnimation(Motion.standard) { showsSteps = !open }
+                } label: {
+                    HStack {
+                        Text(triedBefore ? tr("Didn't it install?") : tr("Before you update"))
+                            .fontWeight(.semibold)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down")
+                            .font(.footnote.weight(.semibold))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(colors.accent)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(open ? tr("Hide") : tr("Show"))
+                if open {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(verbatim: "\(index + 1)")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(colors.accent)
+                            Text(step)
+                                .foregroundStyle(colors.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .font(.subheadline)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(colors.chip, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
     }
 
     /// "You have 0.1.0 · released 2 days ago".

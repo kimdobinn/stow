@@ -14,6 +14,7 @@ public final class Prefs {
         groupByChannel = defaults.bool(forKey: Keys.group)
         quality = (defaults.string(forKey: Keys.quality).flatMap(DownloadQuality.init(rawValue:)) ?? .p1080).supported
         autoplay = defaults.bool(forKey: Keys.autoplay)
+        loadAheadOnMobile = defaults.bool(forKey: Keys.loadAheadOnMobile)
         calm = defaults.bool(forKey: Keys.calm)
         grayscale = defaults.bool(forKey: Keys.grayscale)
         theme = defaults.string(forKey: Keys.theme).flatMap(AppTheme.init(rawValue:)) ?? .system
@@ -50,6 +51,8 @@ public final class Prefs {
 
     /// Play the next video when one ends (off: stop with a "done" screen).
     public var autoplay: Bool { didSet { defaults.set(autoplay, forKey: Keys.autoplay) } }
+    /// The start of videos on screen loads ahead of a tap on mobile data too, not just on Wi-Fi.
+    public var loadAheadOnMobile: Bool { didSet { defaults.set(loadAheadOnMobile, forKey: Keys.loadAheadOnMobile) } }
     /// Titles only: no thumbnails anywhere.
     public var calm: Bool { didSet { defaults.set(calm, forKey: Keys.calm) } }
     /// The app in black and white (not the video itself).
@@ -160,6 +163,7 @@ public final class Prefs {
         static let ytDlpUpdate = "lastYtDlpUpdate"
         static let sort = "downloadSort"
         static let autoplay = "autoplay"
+        static let loadAheadOnMobile = "loadAheadOnMobile"
         static let calm = "calm"
         static let grayscale = "grayscale"
         static let watchedHere = "watchedHere"

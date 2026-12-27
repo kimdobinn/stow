@@ -33,6 +33,9 @@ class StreamLookups(private val context: Context, private val repository: Reposi
     /** Told each time a lookup comes in (the player adds a queued video it was waiting for). */
     var onFound: ((String) -> Unit)? = null
 
+    /** Told of a video on screen (or up next) whose stream is known, to load its start (see [LoadAhead]). */
+    var onAhead: ((String, StreamInfo) -> Unit)? = null
+
     /** The lookup for `id` if one is here or under way (never starts one); null otherwise or when it fails. */
     suspend fun peek(id: String): StreamInfo? =
         cached(id) ?: running[id]?.let {
@@ -67,7 +70,8 @@ class StreamLookups(private val context: Context, private val repository: Reposi
     fun prefetch(item: VideoItem) {
         val video = item.video
         if (item.isPlayable || video.isMembersOnly || video.liveStatus in NOT_PREFETCHED) return
-        if (cached(item.id) != null || item.id in running || pending.any { it.id == item.id }) return
+        cached(item.id)?.let { onAhead?.invoke(item.id, it); return }
+        if (item.id in running || pending.any { it.id == item.id }) return
         if (dataSaverOn() || YtDlp.holdsOff) return
         pending.addLast(item)
         while (pending.size > MAX_PENDING) pending.removeFirst()
@@ -84,7 +88,7 @@ class StreamLookups(private val context: Context, private val repository: Reposi
             val item = pending.removeLast()
             if (cached(item.id) != null || item.id in running) continue
             recentPrefetches.addLast(now)
-            runCatching { start(item).await() }
+            runCatching { start(item).await() }.onSuccess { onAhead?.invoke(item.id, it) }
         }
     }
 

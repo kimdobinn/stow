@@ -17,6 +17,7 @@ import dev.stow.android.data.StreamQuality
 import dev.stow.android.data.VideoSize
 import dev.stow.android.i18n.AppLanguage
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GridView
 import dev.stow.android.data.WatchedCleanup
 import androidx.compose.material.icons.rounded.AutoDelete
@@ -110,6 +111,7 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     var pickLanguage by remember { mutableStateOf(false) }
     val groups by repository.groups.collectAsStateWithLifecycle()
     val autoplay by repository.prefs.autoplay.collectAsStateWithLifecycle()
+    val aheadOnMobile by repository.prefs.loadAheadOnMobile.collectAsStateWithLifecycle()
     val calm by repository.prefs.calm.collectAsStateWithLifecycle()
     val grayscale by repository.prefs.grayscale.collectAsStateWithLifecycle()
     val theme by repository.prefs.theme.collectAsStateWithLifecycle()
@@ -174,14 +176,21 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                     }
                 }
                 SettingsTab.PLAYBACK -> {
-                    Section(tr("Playback"), first = true) {
+                    Section(tr("Playback"), first = true, footer = tr("On Wi-Fi, the start of videos on screen always loads ahead.")) {
                         SettingRow(Icons.Rounded.PlayArrow, Blue, tr("Autoplay next video"), if (autoplay) tr("Plays the next video in the list") else tr("Stops at the end of each video"),
                                    onClick = { repository.prefs.setAutoplay(!autoplay) }) {
                             StowSwitch(autoplay, repository.prefs::setAutoplay)
                         }
                         SettingRow(Icons.Rounded.HighQuality, Purple, tr("Streaming quality"),
                                    if (streamQuality == StreamQuality.AUTO) tr("Auto: by your connection") else streamQuality.label,
-                                   onClick = { pickStreamQuality = true }, chevron = true, last = true)
+                                   onClick = { pickStreamQuality = true }, chevron = true)
+                        // What it costs stands there whether it's on or off.
+                        SettingRow(Icons.Rounded.Bolt, Orange, tr("Load ahead on mobile data"),
+                                   tr("Videos start faster, but this uses more data: about %s MB for each video on screen.",
+                                      dev.stow.android.player.LoadAheadRules.megabytes(streamQuality.height)),
+                                   onClick = { repository.prefs.setLoadAheadOnMobile(!aheadOnMobile) }, last = true) {
+                            StowSwitch(aheadOnMobile, repository.prefs::setLoadAheadOnMobile)
+                        }
                     }
                     Section(tr("Watching")) {
                         SettingRow(Icons.Rounded.BarChart, Purple, tr("Your week"), tr("Time watched per day and channel"), onClick = onReport, chevron = true, last = true)
@@ -631,6 +640,7 @@ private fun SettingRow(icon: ImageVector, tint: Color, title: String, subtitle: 
                 Text(title, style = StowType.body, color = if (destructive) Red else Stow.colors.text)
                 Text(subtitle, style = StowType.footnote, color = Stow.colors.secondaryText)
             }
+            if (trailing != null) Spacer(Modifier.width(10.dp))
             trailing?.invoke()
             if (chevron) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Stow.colors.secondaryText,

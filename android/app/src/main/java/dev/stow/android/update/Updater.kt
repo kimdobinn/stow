@@ -59,7 +59,8 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         data class Installing(val release: Release) : Install
         /** Android's confirm screen, for MainActivity to show. */
         data class Confirm(val release: Release, val intent: Intent) : Install
-        data class Failed(val release: Release, val message: String) : Install
+        /** [refused]: Android itself didn't install it (not the download), so how to let it goes with it. */
+        data class Failed(val release: Release, val message: String, val refused: Boolean = false) : Install
     }
 
     /** The installed version (from the package, so it's right right after an update). */
@@ -227,9 +228,10 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         if (_install.value !is Install.Downloading) _install.value = Install.Idle
     }
 
-    /** MainActivity started Android's confirm screen. */
-    fun confirmShown(state: Install.Confirm) {
-        _install.compareAndSet(state, Install.Installing(state.release))
+    /** MainActivity started Android's confirm screen, or ([shown] false) couldn't. */
+    fun confirmShown(state: Install.Confirm, shown: Boolean = true) {
+        _install.compareAndSet(state, if (shown) Install.Installing(state.release)
+                                      else Install.Failed(state.release, tr("Android didn't show its install screen."), refused = true))
     }
 
     private suspend fun download(release: Release): File {
@@ -283,7 +285,7 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         val theirs = signers(archive)
         val ours = signers(installed)
-        if (theirs.isNotEmpty() && ours.isNotEmpty() && theirs.intersect(ours).isEmpty()) throw IOException(SIGNATURE_MISMATCH)
+        if (theirs.isNotEmpty() && ours.isNotEmpty() && theirs.intersect(ours).isEmpty()) throw IOException(InstallFailure.SIGNATURE_MISMATCH)
     }
 
     private fun signers(info: PackageInfo): Set<Signature> {
@@ -342,23 +344,9 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         _install.value = when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { Install.Confirm(release, it) }
-                    ?: Install.Failed(release, tr("Android didn't show its install screen."))
+                    ?: Install.Failed(release, tr("Android didn't show its install screen."), refused = true)
             PackageInstaller.STATUS_SUCCESS -> Install.Idle
-            // You tapped Cancel on Android's screen.
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Install.Idle
-            else -> Install.Failed(release, installFailure(status, message))
-        }
-    }
-
-    private fun installFailure(status: Int, message: String?): String {
-        val detail = message.orEmpty()
-        return when {
-            status == PackageInstaller.STATUS_FAILURE_CONFLICT && (detail.contains("signature", ignoreCase = true) || detail.contains("UPDATE_INCOMPATIBLE")) ->
-                SIGNATURE_MISMATCH
-            detail.contains("DOWNGRADE") -> tr("The download is an older version than the one installed.")
-            status == PackageInstaller.STATUS_FAILURE_STORAGE -> tr("Not enough free space to install the update.")
-            status == PackageInstaller.STATUS_FAILURE_BLOCKED -> tr("Android blocked the update.")
-            else -> tr("Android couldn't install the update") + (if (detail.isNotBlank()) ": $detail" else ".")
+            else -> InstallFailure.of(status, message).let { Install.Failed(release, it.message, it.refused) }
         }
     }
 
@@ -385,6 +373,5 @@ class Updater(private val context: Context, private val prefs: Prefs) {
         const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
         private const val DIR = "updates"
         private const val EXTRA_VERSION = "version"
-        const val SIGNATURE_MISMATCH = "This update isn't signed with the same key as the installed app, so Android won't install it over it."
     }
 }
