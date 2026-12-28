@@ -89,7 +89,9 @@ import dev.stow.music.ui.LocalLibrary
 import dev.stow.music.ui.LocalMusic
 import dev.stow.music.ui.LocalShell
 import dev.stow.music.ui.MiniPlayer
+import dev.stow.music.ui.PlayerPage
 import dev.stow.music.ui.PlayerSheet
+import dev.stow.music.ui.karaokeNews
 import dev.stow.music.ui.PlayerSheetState
 import dev.stow.music.ui.RemoteScreen
 import dev.stow.music.ui.Routes
@@ -195,6 +197,7 @@ class MainActivity : ComponentActivity() {
         val notify: (String) -> Unit = { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
         val shell = remember(nav) {
             Shell(menu = { song, list -> menu = song to list }, addToList = { adding = it }, notify = notify,
+                  karaoke = { song -> app.player.bring(song); sheet.page = PlayerPage.KARAOKE; sheet.settle(true) },
                   open = { route ->
                       // From the open player: it makes way for the screen.
                       if (sheet.open) sheet.settle(false)
@@ -208,6 +211,7 @@ class MainActivity : ComponentActivity() {
                   back = { nav.popBackStack() })
         }
         LaunchedEffect(Unit) { app.player.messages.collect { notify(it) } }
+        LaunchedEffect(Unit) { app.karaoke.news.collect { karaokeNews(it, app, sheet, snackbar, shell.karaoke) } }
         if (BuildConfig.DEBUG) LaunchedEffect(Unit) { intent?.getStringExtra("route")?.let(shell.open) }
         LaunchedEffect(going) { if (going != null) { shell.open(going); onGone() } }
         LaunchedEffect(shared) {
@@ -243,8 +247,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 4.dp))
                 song?.let { PlayerSheet(it, sheet) }
+                // Over the open player too: it asks for things as well.
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 4.dp))
                 menu?.let { (song, list) -> SongMenu(song, list, onAdd = { menu = null; adding = listOf(song) }, onDismiss = { menu = null }) }
                 adding?.let { songs -> AddToListSheet(songs) { adding = null } }
             }

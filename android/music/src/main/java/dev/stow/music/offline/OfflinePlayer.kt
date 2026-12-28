@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -77,6 +78,8 @@ import dev.stow.music.ui.Dim
 import dev.stow.music.ui.LocalLibrary
 import dev.stow.music.ui.LocalMusic
 import dev.stow.music.ui.LocalShell
+import dev.stow.music.ui.KaraokePage
+import dev.stow.music.ui.KaraokeWithPage
 import dev.stow.music.ui.LyricsPage
 import dev.stow.music.ui.PlayerPage
 import dev.stow.music.ui.PlayerSheetState
@@ -129,8 +132,11 @@ private fun Modifier.swipeSongs(id: String, before: () -> Unit, after: () -> Uni
 
 /** The whole-screen player, in the colour of the song's picture. A tap on the picture shows the lyrics. */
 @Composable
-internal fun OfflinePlayer(song: Song, sheet: PlayerSheetState, page: PlayerPage, onPage: (PlayerPage) -> Unit) {
+internal fun OfflinePlayer(song: Song, sheet: PlayerSheetState) {
+    val page = sheet.page
+    val onPage: (PlayerPage) -> Unit = { sheet.page = it }
     fun toggle(to: PlayerPage) = onPage(if (page == to) PlayerPage.SONG else to)
+    KaraokeWithPage(sheet)
     BackHandler(sheet.open) { if (page != PlayerPage.SONG) onPage(PlayerPage.SONG) else sheet.settle(false) }
     LaunchedEffect(sheet.open) { if (!sheet.open) onPage(PlayerPage.SONG) }
     val color = songColor(song)
@@ -148,7 +154,7 @@ internal fun OfflinePlayer(song: Song, sheet: PlayerSheetState, page: PlayerPage
                 Column(Modifier.weight(1f)) { Below(song, page, ::toggle, small = true) }
             } else {
                 Middle(song, page, onPage, Modifier.weight(1f).fillMaxWidth())
-                Below(song, page, ::toggle, small = short)
+                Below(song, page, ::toggle, small = short || page == PlayerPage.KARAOKE)
             }
         }
     }
@@ -184,6 +190,7 @@ private fun Middle(song: Song, page: PlayerPage, onPage: (PlayerPage) -> Unit, m
     when (page) {
         PlayerPage.QUEUE -> Queue(modifier)
         PlayerPage.LYRICS -> LyricsPage(song, modifier, ask = false)
+        PlayerPage.KARAOKE -> KaraokePage(song, modifier, ask = false)
         PlayerPage.SONG -> BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
             val side: Dp = minOf(maxWidth - 56.dp, maxHeight - 24.dp, 520.dp).coerceAtLeast(80.dp)
             val inset by animateDpAsState(if (playing) 0.dp else 12.dp, Motion.enter(), label = "art")
@@ -213,6 +220,7 @@ private fun Below(song: Song, page: PlayerPage, onToggle: (PlayerPage) -> Unit, 
             val liked = song.id in library.liked
             IconButton(onClick = { app.library.toggleLike(song) }) { Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (liked) tr("%s, on", tr("Favorites")) else tr("Favorites"), tint = if (liked) HeartRed else Color.White, modifier = Modifier.size(26.dp)) }
             Lit(Icons.Rounded.Lyrics, tr("Lyrics"), page == PlayerPage.LYRICS) { onToggle(PlayerPage.LYRICS) }
+            Lit(Icons.Rounded.Mic, tr("Karaoke"), page == PlayerPage.KARAOKE) { onToggle(PlayerPage.KARAOKE) }
             Lit(Icons.AutoMirrored.Rounded.QueueMusic, tr("Queue"), page == PlayerPage.QUEUE) { onToggle(PlayerPage.QUEUE) }
             IconButton(onClick = { shell.addToList(listOf(song)) }) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = tr("Add to playlist"), tint = Color.White, modifier = Modifier.size(28.dp)) }
         }

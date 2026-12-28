@@ -49,12 +49,15 @@ class SongFiles(context: Context) {
     private val pictures = File(context.filesDir, "art").apply { mkdirs() }
     fun song(id: String) = File(songs, "$id.m4a")
     fun art(id: String) = File(pictures, "$id.jpg")
+    /** The song without its voice (see Karaoke). */
+    fun karaoke(id: String) = File(songs, "$id.karaoke.m4a")
     fun delete(id: String) { song(id).delete(); art(id).delete(); File(songs, "$id.part").delete() }
     fun part(id: String) = File(songs, "$id.part")
 }
 
 /** Asks for downloads and takes them away; [DownloadWorker] does them, one song at a time. */
-class SongDownloads(private val context: Context, private val library: Library, private val prefs: MusicPrefs, private val files: SongFiles) {
+class SongDownloads(private val context: Context, private val library: Library, private val prefs: MusicPrefs, private val files: SongFiles,
+                    /** Told which songs went. */ private val onRemoved: (List<String>) -> Unit) {
     private val _progress = MutableStateFlow<Pair<String, Float>?>(null)
     /** The song downloading and how far it is (0 to 1). */
     val progress: StateFlow<Pair<String, Float>?> = _progress.asStateFlow()
@@ -73,6 +76,7 @@ class SongDownloads(private val context: Context, private val library: Library, 
     fun remove(ids: List<String>) {
         library.edit { it.copy(downloads = it.downloads - ids.toSet()) }
         ids.forEach(files::delete)
+        onRemoved(ids)
     }
 
     /** On a new phone Android's backup brings the library without the songs: those are downloaded again. */

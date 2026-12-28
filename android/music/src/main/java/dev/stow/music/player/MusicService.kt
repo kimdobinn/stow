@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -17,9 +18,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -35,6 +39,7 @@ import dev.stow.android.i18n.tr
 import dev.stow.music.MainActivity
 import dev.stow.music.MusicApp
 import dev.stow.music.downloads.SongFiles
+import dev.stow.music.karaoke.KaraokeRenderer
 import dev.stow.music.library.Song
 import dev.stow.music.loudness.LoudnessTap
 import kotlinx.coroutines.CoroutineScope
@@ -55,11 +60,16 @@ class MusicService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val app = application as MusicApp
-        val tap = LoudnessTap(app.loudness)
+        val tap = LoudnessTap(app.loudness) { app.karaoke.on.value }
         val player = ExoPlayer.Builder(this, object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(tap)))
                     .setEnableFloatOutput(enableFloatOutput).setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams).build()
+
+            override fun buildAudioRenderers(context: Context, extensionRendererMode: Int, selector: MediaCodecSelector, enableDecoderFallback: Boolean, sink: AudioSink,
+                                             handler: Handler, listener: AudioRendererEventListener, out: ArrayList<Renderer>) {
+                out += KaraokeRenderer(context, selector, enableDecoderFallback, handler, listener, sink, app.karaoke)
+            }
         })
             .setMediaSourceFactory(DefaultMediaSourceFactory(SongSource.Factory(this, app.files, app.lookups))
                 .setLoadErrorHandlingPolicy(NoRetryOffline()))

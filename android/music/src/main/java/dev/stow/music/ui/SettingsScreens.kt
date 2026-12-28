@@ -79,6 +79,7 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
     val autoplay by app.prefs.autoplay.state.collectAsState()
     val even by app.prefs.evenLoudness.state.collectAsState()
     var removing by remember { mutableStateOf(false) }
+    var removingKaraoke by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Stow.colors.groupedBackground)) {
         BackBar(tr("Settings"))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = bottom)) {
@@ -99,6 +100,14 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
                     if (done.isNotEmpty()) TextButton(onClick = { removing = true }) { Text(tr("Remove all"), color = Stow.colors.accent) }
                 }
             }
+            val karaoke by app.karaoke.songs.collectAsState()
+            val versions = karaoke.values.count { it.lag != null }
+            if (versions > 0) Group(tr("Karaoke")) {
+                val bytes = remember(karaoke) { app.karaoke.bytes() }
+                Row(tr("Karaoke versions"), "${Format.count(versions, "song")} · ${Format.bytes(bytes)}", last = true) {
+                    TextButton(onClick = { removingKaraoke = true }) { Text(tr("Remove all"), color = Stow.colors.accent) }
+                }
+            }
             Group("Language · 언어") {
                 AppLanguage.entries.forEach { option ->
                     Row(option.label, null, onClick = { app.prefs.language.value = option; Strings.use(option) }, last = option == AppLanguage.entries.last()) { Tick(option == language) }
@@ -112,6 +121,7 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
             Group(tr("About")) { UpdateRow(app.updater, onUpdate) }
         }
     }
+    if (removingKaraoke) Confirm(tr("Remove all karaoke versions?"), tr("The songs themselves stay, and so do the parts you chose. The versions can be made again."), tr("Remove"), { removingKaraoke = false }) { app.karaoke.removeAll() }
     if (removing) Confirm(tr("Remove all downloads?"), tr("The songs stay in your library and play from YouTube."), tr("Remove"), { removing = false }) {
         app.downloads.remove(library.downloads.keys.toList())
     }

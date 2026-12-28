@@ -36,6 +36,8 @@ class MusicPrefs(context: Context) : UpdateMemory, YtDlpMemory {
     val autoplay = flag("autoplay", true)
     /** Songs play about equally loud. */
     val evenLoudness = flag("evenLoudness", true)
+    /** How much of the voice is left in karaoke, 0 to 1. */
+    val karaokeVoice = Setting("karaokeVoice", { it?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f }, Float::toString)
     /** The offline mode, as it was last picked. */
     val offline = flag("offline", false)
     /** The offline mode's tab (the songs, to begin with), and how its songs are sorted. */

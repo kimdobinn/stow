@@ -22,6 +22,7 @@ import dev.stow.android.update.Updater
 import dev.stow.android.update.UpdatingApp
 import dev.stow.music.downloads.SongDownloads
 import dev.stow.music.downloads.SongFiles
+import dev.stow.music.karaoke.Karaoke
 import dev.stow.music.library.HomeFeed
 import dev.stow.music.library.Importer
 import dev.stow.music.library.Library
@@ -54,9 +55,10 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
     val loudness by lazy { Loudness(this, prefs) }
     val lyrics by lazy { LyricsFinder(File(filesDir, "lyrics")) }
     val lookups by lazy { SongLookups(this, prefs, loudness, scope) }
-    val downloads by lazy { SongDownloads(this, library, prefs, files) }
+    val downloads by lazy { SongDownloads(this, library, prefs, files) { karaoke.remove(it) } }
     val home by lazy { HomeFeed(File(filesDir, "home.json"), library, youTube) }
     val importer by lazy { Importer(library, youTube, scope) }
+    val karaoke by lazy { Karaoke(this, scope, MainScope()) }
     /** Main thread only. */
     val player by lazy { MusicPlayer(this, library, prefs, files, lookups, youTube, MainScope()) }
     private val _offline = MutableStateFlow(false)
@@ -94,6 +96,8 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
 
     override fun onCreate() {
         super.onCreate()
+        // The process karaoke versions are made in (RemoverProcess) needs nothing of this.
+        if (getProcessName() != packageName) return
         prefs = MusicPrefs(this)
         // Before anything writes text (the notification channel's name is the first).
         Strings.use(prefs.language.value)

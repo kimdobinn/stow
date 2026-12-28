@@ -39,6 +39,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -100,6 +102,8 @@ class Shell(
     val menu: (Song, SongList?) -> Unit,
     val addToList: (List<Song>) -> Unit,
     val notify: (String) -> Unit,
+    /** Plays the song and opens its karaoke page. */
+    val karaoke: (Song) -> Unit,
     val open: (String) -> Unit,
     val back: () -> Unit,
 )
@@ -235,6 +239,8 @@ fun SongMenu(song: Song, list: SongList?, onAdd: () -> Unit, onDismiss: () -> Un
             if (places.size > 1) choosing = true else { close(); shell.open(places.single().route) }
         }
         SheetRow(Icons.Rounded.AutoAwesome, tr("Similar songs")) { close(); shell.open(Routes.similar(song)) }
+        SheetRow(Icons.Rounded.Mic, tr("Karaoke")) { close(); shell.karaoke(song) }
+        if (app.karaoke.has(song.id)) SheetRow(Icons.Rounded.MicOff, tr("Delete the karaoke version")) { app.karaoke.remove(listOf(song.id)); close() }
         val download = library.downloads[song.id]?.state
         if (download == DownloadState.DONE || download == DownloadState.QUEUED) {
             SheetRow(Icons.Rounded.DownloadDone, if (download == DownloadState.DONE) tr("Remove download") else tr("Cancel download")) { app.downloads.remove(listOf(song.id)); close() }

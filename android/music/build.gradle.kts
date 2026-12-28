@@ -22,8 +22,8 @@ android {
         applicationId = "dev.stow.music"
         minSdk = 31
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
         // The Galaxy S24+ (and the Apple-silicon emulator) are 64-bit ARM; skipping the other
         // ABIs keeps yt-dlp's bundled Python and ffmpeg out of the APK four times over.
         ndk { abiFilters += "arm64-v8a" }
@@ -82,6 +82,8 @@ dependencies {
     debugImplementation(libs.compose.tooling)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+    implementation(libs.media3.inspector)
+    implementation(libs.onnxruntime.android)
     implementation(libs.coroutines.guava)
     implementation(libs.work.runtime)
     implementation(libs.coil.compose)

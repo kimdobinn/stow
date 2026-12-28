@@ -70,7 +70,14 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- Downloads run as WorkManager foreground work of type dataSync. -->
+        <!-- Takes the voice out of songs, in a process of its own (see RemoverProcess). -->
+        <provider
+            android:name=".karaoke.RemoverProcess"
+            android:authorities="${applicationId}.remover"
+            android:exported="false"
+            android:process=":remover" />
+
+        <!-- Downloads and karaoke run as WorkManager foreground work of type dataSync. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"

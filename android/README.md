@@ -140,6 +140,19 @@ screen at launch: `adb shell am start -n dev.stow.android/.MainActivity --es sto
 - **Backup** (`library/Backup`): the library as a JSON file, from Settings. Restoring adds what's missing
   and takes nothing away. Android's own backup takes `library.json` alone (`backup_rules.xml`: over
   25 MB it would take nothing). Songs marked as downloaded without their file are downloaded again.
+- **Karaoke** (`karaoke/`): a song without its voice, made on the phone once and kept next to the song as
+  `<id>.karaoke.m4a`. The model is "Inst HQ 3" of the Ultimate Vocal Remover project (MDX-Net, ONNX
+  Runtime), downloaded from UVR's own releases the first time and checked by its checksum. Use UVR's own
+  numbers for it (`Remover`): converted copies elsewhere carry a wrong transform size.
+  - It runs in a process of its own (`RemoverProcess`, ":remover"): it takes 1.4 GB while it works, and the
+    music goes on if the phone ends it. Without memory planning ONNX Runtime needs half the memory. The
+    fastest way (4 or 6 threads, or the AI chip through NNAPI) is found once per phone.
+  - `KaraokeRenderer` mixes it in between the decoder and the speaker, where each sample's place in the song
+    is known; `SongSound` decodes with the player's own extractor so the two agree to the sample. An AAC
+    encoder puts silence in front, how much depends on the phone: it's measured and kept with the song.
+  - The listener picks lines (or, without timed lyrics, marks parts): the voice is out there (`Cuts`) and
+    the rest is the song itself, untouched. Choices are kept in `files/karaoke.json`, also when the version
+    is deleted. Singing can start before it's all made, once the rest will be ready in time.
 - **Playing** (`player/`): the whole queue goes to Media3 as `stowmusic://song/<id>`; `SongSource` turns
   one into the downloaded file, the cached stream (512 MB), or a stream looked up when its bytes are
   needed. `MusicQueue` holds the order; shuffling reorders the queue itself. Near the queue's end, songs

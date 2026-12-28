@@ -156,6 +156,13 @@ class MusicPlayer(
         val at = _queue.value.ids.indexOf(id)
         if (at >= 0) { player.seekTo(at, 0); go(player) }
     }
+    /** Plays `song` now if it isn't on already; the queue goes on after it. */
+    fun bring(song: Song) {
+        if (_current.value == song.id) return
+        if (_current.value == null) return play(listOf(song))
+        playNext(listOf(song))
+        jumpTo(song.id)
+    }
     private fun go(player: Player) { if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() }
 
     fun cycleRepeat() = with { player ->

@@ -104,6 +104,7 @@ import dev.stow.music.ui.LocalMusic
 import dev.stow.music.ui.LocalShell
 import dev.stow.music.ui.NameDialog
 import dev.stow.music.ui.PlayerPage
+import dev.stow.music.ui.karaokeNews
 import dev.stow.music.ui.PlayerSheetState
 import dev.stow.music.ui.Routes
 import dev.stow.music.ui.SettingsScreen
@@ -137,11 +138,10 @@ fun OfflineApp(dark: Boolean, sheet: PlayerSheetState, first: String?, goOnline:
     val snackbar = remember { SnackbarHostState() }
     val picking = remember { Picking() }
     var adding by remember { mutableStateOf<List<Song>?>(null) }
-    var page by remember { mutableStateOf(PlayerPage.SONG) }
     val notify: (String) -> Unit = { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
     val online by rememberUpdatedState(goOnline)
     val shell = remember(nav) {
-        Shell(menu = { _, _ -> }, addToList = { adding = it }, notify = notify, open = { route ->
+        Shell(menu = { _, _ -> }, addToList = { adding = it }, notify = notify, karaoke = { song -> app.player.bring(song); sheet.page = PlayerPage.KARAOKE; sheet.settle(true) }, open = { route ->
             if (sheet.open) sheet.settle(false)
             picking.stop()
             when {
@@ -152,6 +152,7 @@ fun OfflineApp(dark: Boolean, sheet: PlayerSheetState, first: String?, goOnline:
     }
     LaunchedEffect(Unit) { first?.let(notify) }
     LaunchedEffect(Unit) { app.player.messages.collect { notify(it) } }
+    LaunchedEffect(Unit) { app.karaoke.news.collect { karaokeNews(it, app, sheet, snackbar, shell.karaoke) } }
     CompositionLocalProvider(LocalShell provides shell, LocalPicking provides picking) {
         val current by app.player.current.collectAsState()
         val song = current?.let(LocalLibrary.current.songs::get)
@@ -169,7 +170,7 @@ fun OfflineApp(dark: Boolean, sheet: PlayerSheetState, first: String?, goOnline:
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
                 if (picking.on) PickingActions(picking)
                 else AnimatedVisibility(song != null, enter = expandVertically(Motion.enter()) + fadeIn(), exit = shrinkVertically(Motion.exit()) + fadeOut()) {
-                    song?.let { FloatingPlayer(it, sheet, { page = PlayerPage.QUEUE; sheet.settle(true) }, Modifier.navigationBarsPadding()) }
+                    song?.let { FloatingPlayer(it, sheet, { sheet.page = PlayerPage.QUEUE; sheet.settle(true) }, Modifier.navigationBarsPadding()) }
                 }
                 if (song == null && !picking.on) Spacer(Modifier.navigationBarsPadding())
             }
@@ -177,7 +178,7 @@ fun OfflineApp(dark: Boolean, sheet: PlayerSheetState, first: String?, goOnline:
             BackHandler(picking.on && !sheet.open) { picking.stop() }
             val route = nav.currentBackStackEntryAsState().value?.destination?.route
             LaunchedEffect(route) { picking.stop() }
-            song?.let { OfflinePlayer(it, sheet, page) { to -> page = to } }
+            song?.let { OfflinePlayer(it, sheet) }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 4.dp))
             adding?.let { songs -> AddToListSheet(songs) { adding = null } }
         }

@@ -50,7 +50,7 @@ class Loudness(context: Context, private val prefs: MusicPrefs) {
 
 /** Listens in on the player's sound (on its thread) and measures songs whose loudness isn't known. */
 @OptIn(UnstableApi::class)
-class LoudnessTap(private val loudness: Loudness) : TeeAudioProcessor.AudioBufferSink {
+class LoudnessTap(private val loudness: Loudness, /** What's heard isn't the song itself (karaoke). */ private val altered: () -> Boolean) : TeeAudioProcessor.AudioBufferSink {
     /** The song playing. The sound here is up to a second ahead of it, which changes nothing that matters. */
     @Volatile var song: String? = null
     private var measuring: String? = null
@@ -71,6 +71,7 @@ class LoudnessTap(private val loudness: Loudness) : TeeAudioProcessor.AudioBuffe
     override fun handleBuffer(buffer: ByteBuffer) {
         val id = song
         if (!readable || id == null) return
+        if (altered()) { measuring = null; return }
         if (id != measuring) {
             measuring = id
             saved = 0

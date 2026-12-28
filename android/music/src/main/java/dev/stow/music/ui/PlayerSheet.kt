@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -121,6 +122,8 @@ class PlayerSheetState(private val scope: kotlinx.coroutines.CoroutineScope) {
     /** Opening or open. */
     var open by mutableStateOf(false)
         private set
+    /** What the open player shows. */
+    internal var page by mutableStateOf(PlayerPage.SONG)
 
     fun settle(open: Boolean, velocity: Float = 0f) {
         this.open = open
@@ -183,10 +186,11 @@ fun MiniPlayer(song: Song, sheet: PlayerSheetState, modifier: Modifier = Modifie
 /** The whole-screen player over its own picture, blurred. White on dark in every theme, like the picture it's about. */
 @Composable
 fun PlayerSheet(song: Song, sheet: PlayerSheetState) {
-    var page by remember { mutableStateOf(PlayerPage.SONG) }
-    fun toggle(to: PlayerPage) { page = if (page == to) PlayerPage.SONG else to }
-    BackHandler(sheet.open) { if (page != PlayerPage.SONG) page = PlayerPage.SONG else sheet.settle(false) }
-    LaunchedEffect(sheet.open) { if (!sheet.open) page = PlayerPage.SONG }
+    val page = sheet.page
+    fun toggle(to: PlayerPage) { sheet.page = if (page == to) PlayerPage.SONG else to }
+    KaraokeWithPage(sheet)
+    BackHandler(sheet.open) { if (page != PlayerPage.SONG) sheet.page = PlayerPage.SONG else sheet.settle(false) }
+    LaunchedEffect(sheet.open) { if (!sheet.open) sheet.page = PlayerPage.SONG }
     Box(Modifier.fillMaxSize().onSizeChanged { sheet.height = it.height.toFloat().coerceAtLeast(1f) }
             .graphicsLayer { translationY = (1f - sheet.progress.value) * size.height; alpha = if (sheet.progress.value == 0f) 0f else 1f }
             .background(Color(0xFF121212))
@@ -197,16 +201,17 @@ fun PlayerSheet(song: Song, sheet: PlayerSheetState) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Header(song, sheet, page, ::toggle)
             when (page) {
-                PlayerPage.SONG -> SongPage(song, Modifier.weight(1f)) { page = PlayerPage.LYRICS }
+                PlayerPage.SONG -> SongPage(song, Modifier.weight(1f)) { sheet.page = it }
                 PlayerPage.QUEUE -> Queue(Modifier.weight(1f))
                 PlayerPage.LYRICS -> LyricsPage(song, Modifier.weight(1f))
+                PlayerPage.KARAOKE -> KaraokePage(song, Modifier.weight(1f))
             }
             if (page != PlayerPage.SONG) Controls(song, compact = true)
         }
     }
 }
 
-internal enum class PlayerPage { SONG, QUEUE, LYRICS }
+internal enum class PlayerPage { SONG, QUEUE, LYRICS, KARAOKE }
 
 val Dim = Color.White.copy(alpha = 0.65f)
 
@@ -221,19 +226,21 @@ private fun Header(song: Song, sheet: PlayerSheetState, page: PlayerPage, onTogg
     val route = from?.takeIf { !it.startsWith(Routes.LIST) || lists.any { list -> it == Routes.LIST + list.id } }
         // A queue left by a version that didn't keep the screen: by the playlist's name.
         ?: lists.firstOrNull { it.name == source }?.let { Routes.LIST + it.id }
+    val words = page == PlayerPage.LYRICS || page == PlayerPage.KARAOKE
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { sheet.settle(false) }) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = tr("Close player"), tint = Color.White, modifier = Modifier.size(30.dp)) }
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).then(if (route != null && page != PlayerPage.LYRICS) Modifier.clickable(onClickLabel = tr("Open")) { shell.open(route) } else Modifier).padding(vertical = 4.dp),
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).then(if (route != null && !words) Modifier.clickable(onClickLabel = tr("Open")) { shell.open(route) } else Modifier).padding(vertical = 4.dp),
                horizontalAlignment = Alignment.CenterHorizontally) {
             // Over the lyrics, what song they are.
-            Text(if (page == PlayerPage.LYRICS) plain(song.artist) else plain(if (page == PlayerPage.QUEUE) tr("Next songs") else tr("Playing from")), style = StowType.caption, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (page == PlayerPage.LYRICS) Linked(song.title, StowType.subheadline, Color.White, false, FontWeight.SemiBold)
+            Text(if (words) plain(song.artist) else plain(if (page == PlayerPage.QUEUE) tr("Next songs") else tr("Playing from")), style = StowType.caption, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (words) Linked(song.title, StowType.subheadline, Color.White, false, FontWeight.SemiBold)
             else Linked(source.ifEmpty { "Stow Music" }, StowType.subheadline, Color.White, route != null, FontWeight.SemiBold)
         }
         // Short screens have no room for the song page's button.
         if (page == PlayerPage.LYRICS || with(LocalDensity.current) { sheet.height.toDp() } < 600.dp) IconButton(onClick = { onToggle(PlayerPage.LYRICS) }) {
             Icon(Icons.Rounded.Lyrics, contentDescription = tr("Lyrics"), tint = if (page == PlayerPage.LYRICS) Stow.colors.accent else Color.White)
         }
+        if (page == PlayerPage.KARAOKE) IconButton(onClick = { onToggle(PlayerPage.KARAOKE) }) { Icon(Icons.Rounded.Mic, contentDescription = tr("Karaoke"), tint = Stow.colors.accent) }
         IconButton(onClick = { onToggle(PlayerPage.QUEUE) }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = tr("Queue"), tint = if (page == PlayerPage.QUEUE) Stow.colors.accent else Color.White) }
         IconButton(onClick = { shell.menu(song, null) }) { Icon(Icons.Rounded.MoreVert, contentDescription = tr("More"), tint = Color.White) }
     }
@@ -248,14 +255,18 @@ private fun Linked(name: String, style: TextStyle, color: Color, link: Boolean, 
     }
 }
 
-/** Where to go from the song: its lyrics, songs like it, and your playlists it's in. */
+/** Where to go from the song: its lyrics, karaoke, songs like it, and your playlists it's in. */
 @Composable
-private fun Ways(song: Song, onLyrics: () -> Unit) {
+private fun Ways(song: Song, onPage: (PlayerPage) -> Unit) {
+    val karaoke = LocalMusic.current.karaoke
+    val on by karaoke.on.collectAsState()
+    val songs by karaoke.songs.collectAsState()
     val shell = LocalShell.current
     val places = places(song.id)
     var choosing by remember(song.id) { mutableStateOf(false) }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Way(Icons.Rounded.Lyrics, tr("Lyrics"), onClick = onLyrics)
+        Way(Icons.Rounded.Lyrics, tr("Lyrics")) { onPage(PlayerPage.LYRICS) }
+        Way(Icons.Rounded.Mic, tr("Karaoke"), lit = on && songs[song.id]?.lag != null) { onPage(PlayerPage.KARAOKE) }
         Way(Icons.Rounded.AutoAwesome, tr("Similar songs")) { shell.open(Routes.similar(song)) }
         if (places.isNotEmpty()) Way(Icons.Rounded.LibraryMusic, places.singleOrNull()?.name ?: Format.count(places.size, "playlist"), Modifier.widthIn(max = 200.dp)) {
             if (places.size > 1) choosing = true else shell.open(places.single().route)
@@ -265,16 +276,17 @@ private fun Ways(song: Song, onLyrics: () -> Unit) {
 }
 
 @Composable
-private fun Way(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(modifier.height(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+private fun Way(icon: ImageVector, label: String, modifier: Modifier = Modifier, lit: Boolean = false, onClick: () -> Unit) {
+    val ink = if (lit) Color.Black else Color.White
+    Row(modifier.height(40.dp).clip(CircleShape).background(if (lit) Color.White else Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = if (lit) tr("On") else null, tint = ink, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text(plain(label), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(plain(label), style = StowType.subheadline, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun SongPage(song: Song, modifier: Modifier, onLyrics: () -> Unit) {
+private fun SongPage(song: Song, modifier: Modifier, onPage: (PlayerPage) -> Unit) {
     val app = LocalMusic.current
     val shell = LocalShell.current
     val library = LocalLibrary.current
@@ -322,7 +334,7 @@ private fun SongPage(song: Song, modifier: Modifier, onLyrics: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Controls(song, compact = false)
             }
-            if (ways) Ways(song, onLyrics)
+            if (ways) Ways(song, onPage)
         }
     }
 }

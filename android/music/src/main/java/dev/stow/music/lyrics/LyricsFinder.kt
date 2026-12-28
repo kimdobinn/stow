@@ -19,7 +19,7 @@ import kotlin.math.abs
 
 /**
  * Lyrics from LRCLIB, a free collection anyone can add to. It's asked only when someone opens a
- * song's lyrics, with the title and artist and nothing else; what it has is kept on the phone.
+ * song's lyrics or karaoke, with the title and artist and nothing else; what it has is kept on the phone.
  */
 class LyricsFinder(private val folder: File, private val clock: () -> Long = System::currentTimeMillis, private val get: suspend (String) -> WebResponse = ::ask) {
     /** Null when there are none. `ask`: look them up when they aren't kept, else that's [NotKept]. */
