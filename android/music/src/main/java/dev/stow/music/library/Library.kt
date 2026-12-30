@@ -49,6 +49,9 @@ class Library(private val file: File, scope: CoroutineScope, private val clock: 
 
     fun toggleLike(song: Song) = edit { LibraryEdits.like(it, song, song.id !in it.liked) }
 
+    fun addArtist(artist: FavoriteArtist) = edit { s -> s.copy(artists = listOf(artist) + s.artists.filterNot(artist::same)) }
+    fun removeArtist(artist: FavoriteArtist) = edit { s -> s.copy(artists = s.artists.filterNot(artist::same)) }
+
     fun newList(name: String, songs: List<Song> = emptyList(), sourceId: String? = null): SongList {
         val list = SongList(UUID.randomUUID().toString(), name.trim(), songs.map { it.id }.distinct(), clock(), sourceId)
         edit { LibraryEdits.know(it, songs).copy(lists = listOf(list) + it.lists) }
@@ -98,7 +101,8 @@ object LibraryEdits {
     const val RECENT = 300
 
     fun know(state: LibraryState, songs: List<Song>): LibraryState {
-        val new = songs.filter { state.songs[it.id] != it }
+        // A mix doesn't say whether a song is official; what a search said of it stays.
+        val new = songs.map { song -> if (song.official == null) song.copy(official = state.songs[song.id]?.official) else song }.filter { state.songs[it.id] != it }
         return if (new.isEmpty()) state else state.copy(songs = state.songs + new.associateBy { it.id })
     }
 

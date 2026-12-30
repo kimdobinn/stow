@@ -51,12 +51,12 @@ class MusicApp : Application(), SingletonImageLoader.Factory, UpdatingApp {
     lateinit var library: Library private set
     val files by lazy { SongFiles(this) }
     val youTube by lazy { YouTubeMusic(YouTubeWeb(timeoutMs = 15_000)) }
-    val artists by lazy { Artists(youTube) }
+    val artists by lazy { Artists(youTube, prefs.officialOnly::value) }
     val loudness by lazy { Loudness(this, prefs) }
     val lyrics by lazy { LyricsFinder(File(filesDir, "lyrics")) }
     val lookups by lazy { SongLookups(this, prefs, loudness, scope) }
     val downloads by lazy { SongDownloads(this, library, prefs, files) { karaoke.remove(it) } }
-    val home by lazy { HomeFeed(File(filesDir, "home.json"), library, youTube) }
+    val home by lazy { HomeFeed(File(filesDir, "home.json"), library, youTube, artists, prefs.officialOnly::value, scope) }
     val importer by lazy { Importer(library, youTube, scope) }
     val karaoke by lazy { Karaoke(this, scope, MainScope()) }
     /** Main thread only. */

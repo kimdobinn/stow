@@ -20,7 +20,7 @@ object SongTitle {
     fun parse(title: String, channel: String): Parts {
         val by = artistOf(channel)
         // YouTube's own song pages ("IU - Topic"): the title is the song's already.
-        if (channel.endsWith(" - Topic")) return Parts(title.trim(), by)
+        if (isTopic(channel)) return Parts(title.trim(), by)
         val clean = clean(title)
         // Not one inside brackets: "Song (Artist - Remix)".
         val dash = separator.findAll(clean).firstOrNull { match -> clean.take(match.range.first).let { it.count { c -> c in "([" } <= it.count { c -> c in ")]" } } }
@@ -41,9 +41,15 @@ object SongTitle {
         return Parts(unquote(clean).ifEmpty { title.trim() }, by)
     }
 
-    /** "IU - Topic", "IUVEVO", "이지금 [IU Official]" → "IU", "IU", "이지금". */
+    /** One of YouTube's own song pages. It writes the name in the language it's asked in. */
+    fun isTopic(channel: String) = TOPIC.containsMatchIn(channel)
+    private val TOPIC = Regex("""\s+-\s+(?:Topic|주제)$""")
+    /** What a channel's named after in brackets: "[IU Official]". */
+    private val NAMED = Regex("""[\[(]([^\])]*?)\s*\bofficial\b[^\])]*[\])]""", RegexOption.IGNORE_CASE)
+
+    /** "IU - Topic", "IUVEVO", "이지금 [IU Official]" → "IU". */
     fun artistOf(channel: String): String =
-        channel.removeSuffix(" - Topic").removeSuffix("VEVO").replace(Regex("""\s*[\[(][^\])]*official[^\])]*[\])]""", RegexOption.IGNORE_CASE), "")
+        NAMED.find(channel)?.groupValues?.get(1)?.trim()?.ifEmpty { null } ?: channel.replace(TOPIC, "").removeSuffix("VEVO").replace(Regex("""\s*[\[(][^\])]*official[^\])]*[\])]""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s+official(\s+channel)?$""", RegexOption.IGNORE_CASE), "").trim().ifEmpty { channel.trim() }
 
     private fun clean(title: String): String {

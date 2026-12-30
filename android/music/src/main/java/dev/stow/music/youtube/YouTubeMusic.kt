@@ -37,7 +37,7 @@ class YouTubeMusic(private val web: WebClient, private val clock: () -> Long = S
 
     /** An artist's albums and singles, newest first: their channel's Releases (a "- Topic" channel has them on its front page). */
     suspend fun releases(channel: String): List<RemoteList> =
-        parse(post("browse", JSONObject().put("browseId", channel).put("params", RELEASES))).lists.filter { it.id.startsWith("OLAK5uy_") }
+        parse(post("browse", JSONObject().put("browseId", channel).put("params", RELEASES))).lists.filter { it.id.startsWith(ALBUM) }
 
     /** What people type after `text`. */
     suspend fun suggestions(text: String): List<String> {
@@ -51,7 +51,8 @@ class YouTubeMusic(private val web: WebClient, private val clock: () -> Long = S
     suspend fun list(id: String, cookies: String? = null): MusicPage {
         val page = parse(post("browse", JSONObject().put("browseId", "VL$id"), cookies))
         if (page.songs.isEmpty() && page.title == null) throw IOException(tr("YouTube didn't show that playlist. It may be private."))
-        return page
+        // An album is put together by its label.
+        return if (id.startsWith(ALBUM)) page.copy(songs = page.songs.map { it.copy(official = true) }) else page
     }
 
     /** All of a playlist's songs, up to [MAX_SONGS]. */
@@ -122,6 +123,7 @@ class YouTubeMusic(private val web: WebClient, private val clock: () -> Long = S
     companion object {
         private const val CLIENT_VERSION = "2.20261213.01.00"
         private const val SUGGEST_URL = "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8"
+        private const val ALBUM = "OLAK5uy_"
         /** A channel's Releases tab. */
         private const val RELEASES = "EghyZWxlYXNlc_IGBQoDsgEA"
         /** Between pages, so a long playlist doesn't come as a burst. */

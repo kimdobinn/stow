@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -44,9 +45,11 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -99,7 +102,11 @@ import dev.stow.music.library.RemoteList
 import dev.stow.music.library.Song
 import dev.stow.music.library.SongList
 import dev.stow.music.offline.ModeSwitch
+import dev.stow.music.library.FavoriteArtist
 import dev.stow.music.youtube.Artists
+import dev.stow.music.youtube.Channel
+import dev.stow.music.youtube.Official
+import dev.stow.music.youtube.SongTitle
 import dev.stow.music.youtube.MusicPage
 import dev.stow.music.youtube.YouTubeMusic
 import kotlinx.coroutines.CancellationException
@@ -119,9 +126,14 @@ object Routes {
     const val SHELF = "shelf/"
     const val ARTIST = "artist/"
     const val SIMILAR = "similar/"
+    const val FAVORITES = "favorites"
     /** After the two above: the song, whole, since the library may not know it. */
     const val SONG_ARGS = "{id}?title={title}&artist={artist}"
     fun remote(list: RemoteList) = REMOTE + list.id
+    /** An artist's page has these too, for one that's known without a song. */
+    const val ARTIST_ARGS = "$SONG_ARGS&channel={channel}&art={art}"
+    fun artist(channel: Channel) = "$ARTIST-?artist=${encode(SongTitle.artistOf(channel.name))}&channel=${encode(channel.id)}&art=${encode(channel.artUrl.orEmpty())}"
+    fun artist(favorite: FavoriteArtist) = favorite.channel?.let { artist(Channel(it, favorite.name, favorite.artUrl)) } ?: artist(Song(favorite.songId, "", favorite.name))
     /** The page of a song's artist. */
     fun artist(song: Song) = ARTIST + args(song)
     /** Songs like a song. */
@@ -189,10 +201,28 @@ fun HomeScreen(bottom: Dp, onUpdate: () -> Unit) {
                     PillButton(tr("Try again"), null, refresh)
                 } else Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Stow.colors.accent) }
             } else item(key = "picks") {
-                Header(tr("Quick picks"), if (content.personal) tr("From what you listen to") else tr("Popular now, until you've played a few songs")) {
+                Header(tr("Quick picks"), if (content.personal && library.artists.isNotEmpty()) tr("From what you listen to and your favorite artists") else if (content.personal) tr("From what you listen to") else tr("Popular now, until you've played a few songs")) {
                     PillButton(tr("Play all"), Icons.Rounded.PlayArrow, { app.player.play(content.picks, source = tr("Quick picks"), from = Routes.SHELF + Shelf.PICKS.name) })
                 }
                 PickGrid(content.picks) { app.player.play(content.picks, it, tr("Quick picks"), from = Routes.SHELF + Shelf.PICKS.name) }
+            }
+            if (content.picks.isNotEmpty()) item(key = "artists") {
+                Header(tr("Favorite artists"), if (library.artists.isEmpty()) tr("Pick a few to hear more of them") else null, onMore = { shell.open(Routes.FAVORITES) })
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(library.artists, key = { it.channel ?: it.name }) { ArtistTile(it) }
+                    item(key = "add") {
+                        Column(Modifier.width(88.dp).clickable { shell.open(Routes.FAVORITES) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(88.dp).clip(CircleShape).background(Stow.colors.chip), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = null, tint = Stow.colors.accent) }
+                            Text(tr("Add"), style = StowType.footnote, color = Stow.colors.text, modifier = Modifier.padding(top = 7.dp))
+                        }
+                    }
+                }
+            }
+            items(content.favorites.filter { it.songs.size > 2 }.take(5), key = { "favorite-${it.artist.channel ?: it.artist.name}" }) { theirs ->
+                val songs = theirs.songs.take(20)
+                val title = tr("Songs by %s", theirs.artist.name)
+                Header(title, onMore = { shell.open(Routes.artist(theirs.artist)) })
+                Tiles(songs) { app.player.play(songs, it, title, from = Routes.artist(theirs.artist)) }
             }
             val recent = library.songs(library.recent.take(20))
             if (recent.isNotEmpty()) item(key = "again") {
@@ -277,7 +307,101 @@ private fun ListTile(list: SongList) {
     }
 }
 
+@Composable
+private fun ArtistTile(artist: FavoriteArtist) {
+    val shell = LocalShell.current
+    Column(Modifier.width(88.dp).clickable { shell.open(Routes.artist(artist)) }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Picture(artist.artUrl, Modifier.size(88.dp), corner = 44.dp)
+        Text(plain(artist.name), style = StowType.footnote, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
+    }
+}
+
+/** An artist in a list. */
+@Composable
+private fun ArtistRow(name: String, artUrl: String?, detail: String? = null, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Picture(artUrl, Modifier.size(52.dp), corner = 26.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(plain(name), style = StowType.callout, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(plain(detail), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing?.invoke()
+    }
+}
+
+/** The artists you picked, and ones to pick: found by name, or whose songs you have. */
+@Composable
+fun FavoritesScreen(bottom: Dp) {
+    val app = LocalMusic.current
+    val shell = LocalShell.current
+    val library = LocalLibrary.current
+    val keyboard = LocalFocusManager.current
+    var text by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Whom you have most of, once under each name.
+    val yours = remember(library.songs, library.artists) {
+        library.songs(library.stats.entries.sortedByDescending { it.value.plays }.map { it.key } + library.liked).filter { it.artist.isNotEmpty() && !Official.isVersion(it) }
+            .distinctBy { it.artist.lowercase() }.filter { song -> library.artists.none { Artists.credits(it.name, song.artist) } }
+            .fold(emptyList<Song>()) { all, song -> if (all.size == 12 || all.any { Artists.credits(it.artist, song.artist) }) all else all + song }
+    }
+    Column(Modifier.fillMaxSize()) {
+        BackBar(tr("Favorite artists"))
+        SearchField(text, { text = it; if (it.isEmpty()) query = "" }, tr("Find an artist"), Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { query = text.trim(); keyboard.clearFocus() }
+        if (query.isNotEmpty()) FoundArtists(query, rememberLazyListState(), bottom)
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+            items(library.artists, key = { it.channel ?: it.name }) { artist ->
+                ArtistRow(artist.name, artist.artUrl, trailing = {
+                    IconButton(onClick = { app.home.unfollow(artist) }) { Icon(Icons.Rounded.Favorite, contentDescription = tr("Remove from favorites"), tint = Stow.colors.accent) }
+                }) { shell.open(Routes.artist(artist)) }
+            }
+            if (library.artists.isEmpty()) item(key = "none") { EmptyState(tr("Open an artist and tap Favorite. Home then plays you more of their songs.")) }
+            if (yours.isNotEmpty()) {
+                item(key = "yours") { SectionHeader(tr("Artists you listen to")) }
+                items(yours, key = { "song-${it.id}" }) { song -> ArtistRow(song.artist, song.art) { shell.open(Routes.artist(song)) } }
+            }
+        }
+    }
+}
+
+/** The artists with a name. */
+@Composable
+private fun FoundArtists(name: String, list: androidx.compose.foundation.lazy.LazyListState, bottom: Dp) {
+    val app = LocalMusic.current
+    val shell = LocalShell.current
+    val library = LocalLibrary.current
+    // Only the first page: past it come fans' channels.
+    val (artists, failure, retry) = once(name, null) { app.youTube.search(name, YouTubeMusic.Kind.CHANNELS).artists }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottom)) {
+        items(artists.orEmpty(), key = { it.id }) { channel ->
+            val artist = SongTitle.artistOf(channel.name)
+            ArtistRow(artist, channel.artUrl, trailing = if (library.artists.any { it.same(channel.id, artist) }) ({ Icon(Icons.Rounded.Favorite, contentDescription = tr("Favorite"), tint = Stow.colors.accent, modifier = Modifier.padding(12.dp)) }) else null) {
+                shell.open(Routes.artist(channel))
+            }
+        }
+        if (artists != null && artists.isEmpty()) item { EmptyState(tr("Nothing found")) }
+        if (artists == null) end(loading = failure == null, failure, retry, null) {}
+    }
+}
+
 // Search
+
+/** Official songs and the rest are one answer, told apart here. */
+private enum class Found(val label: String) { OFFICIAL("Official"), VERSIONS("Other versions"), ARTISTS("Artists"), LISTS("Playlists") }
+
+@Composable
+private fun SearchField(text: String, onText: (String) -> Unit, hint: String, modifier: Modifier = Modifier, field: Modifier = Modifier, onSearch: () -> Unit) {
+    Row(modifier.fillMaxWidth().clip(CircleShape).background(Stow.colors.chip).padding(start = 14.dp, end = 4.dp).height(46.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = Stow.colors.secondaryText)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (text.isEmpty()) Text(hint, style = StowType.callout, color = Stow.colors.secondaryText)
+            BasicTextField(text, onText, singleLine = true, textStyle = StowType.callout.copy(color = Stow.colors.text), cursorBrush = SolidColor(Stow.colors.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }), modifier = field.fillMaxWidth())
+        }
+        if (text.isNotEmpty()) IconButton(onClick = { onText("") }) { Icon(Icons.Rounded.Close, contentDescription = tr("Clear"), tint = Stow.colors.secondaryText) }
+    }
+}
 
 @Composable
 fun SearchScreen(bottom: Dp) {
@@ -288,7 +412,7 @@ fun SearchScreen(bottom: Dp) {
     var text by rememberSaveable { mutableStateOf("") }
     /** What's searched for (null: still typing). */
     var query by rememberSaveable { mutableStateOf<String?>(null) }
-    var kind by rememberSaveable { mutableStateOf(YouTubeMusic.Kind.SONGS) }
+    var tab by rememberSaveable { mutableStateOf(Found.OFFICIAL) }
     var typing by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     val list = rememberLazyListState()
@@ -306,18 +430,8 @@ fun SearchScreen(bottom: Dp) {
     }
     OnTabTap(Routes.SEARCH, list, onRefresh = { runCatching { focus.requestFocus() } })
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).clip(CircleShape).background(Stow.colors.chip).padding(start = 14.dp, end = 4.dp).height(46.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, contentDescription = null, tint = Stow.colors.secondaryText)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) Text(tr("Songs, artists, playlists"), style = StowType.callout, color = Stow.colors.secondaryText)
-                BasicTextField(text, { text = it }, singleLine = true, textStyle = StowType.callout.copy(color = Stow.colors.text), cursorBrush = SolidColor(Stow.colors.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search(text) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { typing = it.isFocused })
-            }
-            if (text.isNotEmpty()) IconButton(onClick = { text = ""; query = null; runCatching { focus.requestFocus() } }) { Icon(Icons.Rounded.Close, contentDescription = tr("Clear"), tint = Stow.colors.secondaryText) }
-        }
+        SearchField(text, { text = it; if (it.isEmpty()) { query = null; runCatching { focus.requestFocus() } } }, tr("Songs, artists, playlists"), Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.focusRequester(focus).onFocusChanged { typing = it.isFocused }) { search(text) }
         val shown = query
         if (typing || shown == null) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
             items(suggestions) { word ->
@@ -329,18 +443,26 @@ fun SearchScreen(bottom: Dp) {
             }
         } else {
             ChipRow {
-                Chip(tr("Songs"), kind == YouTubeMusic.Kind.SONGS, { kind = YouTubeMusic.Kind.SONGS })
-                Chip(tr("Playlists"), kind == YouTubeMusic.Kind.LISTS, { kind = YouTubeMusic.Kind.LISTS })
+                Found.entries.forEach { one -> Chip(tr(one.label), tab == one, { if (tab != one) { tab = one; list.requestScrollToItem(0) } }) }
             }
-            Paged(shown to kind, { app.youTube.search(shown, kind) }, { app.youTube.more(it, search = true) }) { page, loading, failure, retry, more ->
+            val kind = if (tab == Found.LISTS) YouTubeMusic.Kind.LISTS else YouTubeMusic.Kind.SONGS
+            if (tab == Found.ARTISTS) FoundArtists(shown, list, bottom)
+            else Paged(shown to kind, { app.youTube.search(shown, kind) }, { app.youTube.more(it, search = true) }) { page, loading, failure, retry, more ->
+                val songs = remember(page, tab) { page?.songs.orEmpty().filter { (it.official == true) == (tab == Found.OFFICIAL) } }
                 LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = bottom)) {
-                    if (page != null && kind == YouTubeMusic.Kind.SONGS) items(page.songs, key = { it.id }) { song ->
+                    if (kind == YouTubeMusic.Kind.SONGS) items(songs, key = { it.id }) { song ->
                         // One song picked from a search goes on with songs like it, not with the search's other versions of it.
                         SongRow(song, { app.player.radio(song) })
                     }
                     if (page != null && kind == YouTubeMusic.Kind.LISTS) items(page.lists, key = { it.id }) { RemoteRow(it) { shell.open(Routes.remote(it)) } }
-                    if (page != null && !loading && (if (kind == YouTubeMusic.Kind.SONGS) page.songs.isEmpty() else page.lists.isEmpty())) item { EmptyState(tr("Nothing found")) }
-                    end(loading, failure, retry, page?.next, more)
+                    if (page != null && !loading && (if (kind == YouTubeMusic.Kind.SONGS) songs.isEmpty() else page.lists.isEmpty())) item {
+                        if (tab == Found.OFFICIAL && page.songs.isNotEmpty()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            EmptyState(tr("No official version among these."))
+                            PillButton(tr("Show other versions"), null, { tab = Found.VERSIONS })
+                        } else EmptyState(tr("Nothing found"))
+                    }
+                    // With few of the kind asked for on a page, the next ones wait to be asked for.
+                    end(loading, failure, retry, page?.next, byItself = kind == YouTubeMusic.Kind.LISTS || page == null || page.songs.size < 30 || songs.size * 4 >= page.songs.size, more)
                 }
             }
         }
@@ -396,13 +518,15 @@ private fun Paged(
 fun why(e: Exception): String = if (e is java.net.UnknownHostException) tr("No connection.") else e.message ?: tr("Something went wrong.")
 
 /** A list's end: the next page on its way, why it isn't, or nothing. */
-private fun LazyListScope.end(loading: Boolean, failure: String?, retry: () -> Unit, next: String?, more: () -> Unit) {
+private fun LazyListScope.end(loading: Boolean, failure: String?, retry: () -> Unit, next: String?, byItself: Boolean = true, more: () -> Unit) {
     if (failure != null) item(key = "failure") {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(failure, style = StowType.subheadline, color = Stow.colors.secondaryText)
             Spacer(Modifier.height(10.dp))
             PillButton(tr("Try again"), null, retry)
         }
+    } else if (!loading && next != null && !byItself) item(key = "more") {
+        Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { PillButton(tr("Show more"), null, more) }
     } else if (loading || next != null) item(key = "end-$next") {
         LaunchedEffect(next) { more() }
         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), color = Stow.colors.accent, strokeWidth = 2.5.dp) }
@@ -423,16 +547,16 @@ fun LibraryScreen(bottom: Dp) {
         item(key = "title") {
             TabTitle(tr("Library")) { ModeSwitch(false); IconButton(onClick = { shell.open(Routes.SETTINGS) }) { Icon(Icons.Rounded.Settings, contentDescription = tr("Settings"), tint = Stow.colors.text) } }
         }
-        items(listOf(Shelf.LIKED, Shelf.DOWNLOADS, Shelf.RECENT), key = { it.name }) { shelf ->
-            val count = when (shelf) { Shelf.LIKED -> library.liked.size; Shelf.DOWNLOADS -> library.downloaded.size; else -> library.recent.size }
-            Row(Modifier.fillMaxWidth().clickable { shell.open(Routes.SHELF + shelf.name) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        items(listOf(Shelf.LIKED, Shelf.DOWNLOADS, Shelf.RECENT, null), key = { it?.name ?: "artists" }) { shelf ->
+            val count = when (shelf) { Shelf.LIKED -> library.liked.size; Shelf.DOWNLOADS -> library.downloaded.size; null -> library.artists.size; else -> library.recent.size }
+            Row(Modifier.fillMaxWidth().clickable { shell.open(if (shelf == null) Routes.FAVORITES else Routes.SHELF + shelf.name) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).background(Stow.colors.chip), contentAlignment = Alignment.Center) {
-                    Icon(shelf.icon, contentDescription = null, tint = Stow.colors.accent)
+                    Icon(shelf?.icon ?: Icons.Rounded.Person, contentDescription = null, tint = Stow.colors.accent)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(shelf.title, style = StowType.callout, fontWeight = FontWeight.Medium, color = Stow.colors.text)
-                    Text(Format.count(count, "song"), style = StowType.footnote, color = Stow.colors.secondaryText)
+                    Text(tr(shelf?.title ?: "Favorite artists"), style = StowType.callout, fontWeight = FontWeight.Medium, color = Stow.colors.text)
+                    Text(Format.count(count, if (shelf == null) "artist" else "song"), style = StowType.footnote, color = Stow.colors.secondaryText)
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Stow.colors.secondaryText)
             }
@@ -645,7 +769,7 @@ fun RemoteScreen(id: String, bottom: Dp) {
                     SongRow(song, { app.player.play(songs, song, title, from = Routes.REMOTE + id) }, number = if (id == HomeFeed.CHART_KOREA || id == HomeFeed.CHART_GLOBAL) i + 1 else null)
                 }
                 if (page != null && songs.isEmpty() && !loading) item { EmptyState(tr("There are no songs in it.")) }
-                end(loading, failure, retry, page?.next, more)
+                end(loading, failure, retry, page?.next, more = more)
             }
         }
     }
@@ -665,28 +789,38 @@ private fun <T> once(key: Any, known: T?, read: suspend () -> T): Triple<T?, Str
     return Triple(value, failure) { attempt++ }
 }
 
-/** The artist of `song`: their songs, albums and singles, and what of theirs is kept here (that part without a connection too). */
+/** The artist of `song`, or whose `channel` it is: their songs, albums and singles, and what of theirs is kept here (that part without a connection too). */
 @Composable
-fun ArtistScreen(song: Song, bottom: Dp) {
+fun ArtistScreen(song: Song, bottom: Dp, channel: Channel? = null) {
     val app = LocalMusic.current
     val shell = LocalShell.current
     val library = LocalLibrary.current
-    val (page, failure, retry) = once(song.id, app.artists.known(song)) { app.artists.page(song) }
+    val (page, failure, retry) = once(channel?.id ?: song.id, app.artists.known(song, channel)) { app.artists.page(song, channel) }
     val name = page?.name ?: song.artist
-    val from = Routes.artist(song)
+    val from = channel?.let(Routes::artist) ?: Routes.artist(song)
+    val favorite = library.artists.firstOrNull { it.same(page?.channel ?: channel?.id, name) }
     val kept = remember(library, name) { library.kept { Artists.credits(it, name) || Artists.credits(it, song.artist) } }
     Column(Modifier.fillMaxSize()) {
         BackBar("")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
             item(key = "head") {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Picture(page?.artUrl, Modifier.padding(top = 8.dp).size(170.dp), corner = 85.dp)
+                    Picture(page?.artUrl ?: channel?.artUrl, Modifier.padding(top = 8.dp).size(170.dp), corner = 85.dp)
                     Spacer(Modifier.height(14.dp))
                     Text(plain(name), style = StowType.title2, color = Stow.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
                     val songs = page?.songs ?: kept
                     if (songs.isNotEmpty()) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton(tr("Play"), Icons.Rounded.PlayArrow, { app.player.play(songs, source = name, from = from) }, filled = true)
                         PillButton(tr("Shuffle"), Icons.Rounded.Shuffle, { app.player.play(songs, source = name, shuffle = true, from = from) })
+                    }
+                    if (page != null || favorite != null) Box(Modifier.padding(top = 10.dp)) {
+                        PillButton(if (favorite != null) tr("In your favorites") else tr("Favorite"), if (favorite != null) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, {
+                            if (favorite != null) app.home.unfollow(favorite)
+                            else if (page != null) {
+                                app.home.follow(FavoriteArtist(name, page.channel, page.artUrl ?: channel?.artUrl, if (channel == null) song.id else page.songs.firstOrNull()?.id.orEmpty()), page.songs)
+                                shell.notify(tr("You'll hear more of %s on Home", name))
+                            }
+                        }, iconTint = if (favorite != null) Stow.colors.accent else null)
                     }
                 }
             }
@@ -713,6 +847,10 @@ fun ArtistScreen(song: Song, bottom: Dp) {
                         }
                     }
                 }
+            }
+            if (page != null && page.versions.isNotEmpty()) item(key = "versions") {
+                Header(tr("Other versions"), tr("Covers, remixes, stages and lyric videos"))
+                PickGrid(page.versions) { app.player.play(page.versions, it, name, from = from) }
             }
             if (page == null) end(loading = failure == null, failure, retry, null) {}
             if (kept.isNotEmpty()) {

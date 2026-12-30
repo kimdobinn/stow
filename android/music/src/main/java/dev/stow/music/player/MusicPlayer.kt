@@ -254,7 +254,7 @@ class MusicPlayer(
             }
             // Another queue was started meanwhile.
             if (offline || _queue.value.ids.lastOrNull() != last) return@launch
-            val new = songs.filter { it.durationMs in dev.stow.music.library.QuickPicks.LENGTH_MS && it.id !in _queue.value.ids }
+            val new = (if (prefs.officialOnly.value) dev.stow.music.youtube.Official.only(songs, library.now.songs[last]) else songs).filter { it.durationMs in dev.stow.music.library.QuickPicks.LENGTH_MS && it.id !in _queue.value.ids }
             if (new.isEmpty()) return@launch
             library.edit { LibraryEdits.know(it, new) }
             change { it.append(new.map(Song::id)) }

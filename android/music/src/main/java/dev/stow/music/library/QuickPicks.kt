@@ -1,5 +1,6 @@
 package dev.stow.music.library
 
+import dev.stow.music.youtube.Artists
 import kotlin.math.exp
 import kotlin.random.Random
 
@@ -46,7 +47,7 @@ object QuickPicks {
             val stat = state.stats[song.id]
             if (stat != null && stat.skips > stat.plays + 1) return false
             // The same song from another channel.
-            if (picked.values.any { key(it.title) == key(song.title) && same(it.artist, song.artist) }) return false
+            if (picked.values.any { oneSong(it, song) }) return false
             picked[song.id] = song
             perArtist[artist] = (perArtist[artist] ?: 0) + 1
             return true
@@ -65,6 +66,41 @@ object QuickPicks {
         return picked.values.toList()
     }
 
+    /**
+     * `picks` with songs of your favorite artists among them: two of every five, the artists in turns. `theirs`: songs of each.
+     */
+    fun favor(state: LibraryState, picks: List<Song>, theirs: List<List<Song>>, random: Random, count: Int = COUNT): List<Song> {
+        val mixed = LinkedHashMap<String, Song>()
+        fun take(song: Song): Boolean {
+            val stat = state.stats[song.id]
+            if (song.id in mixed || song.durationMs !in LENGTH_MS || (stat != null && stat.skips > stat.plays + 1)) return false
+            if (mixed.values.any { oneSong(it, song) }) return false
+            mixed[song.id] = song
+            return true
+        }
+        val turns = ArrayDeque(theirs.shuffled(random).map { it.shuffled(random).iterator() to intArrayOf(0) })
+        fun takeTheirs(): Boolean {
+            while (turns.isNotEmpty()) {
+                val (songs, taken) = turns.removeFirst()
+                while (songs.hasNext()) if (take(songs.next())) {
+                    if (++taken[0] < MOST_OF_ONE) turns.addLast(songs to taken)
+                    return true
+                }
+            }
+            return false
+        }
+        val rest = picks.iterator()
+        while (mixed.size < count) {
+            if (mixed.size % 5 % 2 == 1 && takeTheirs()) continue
+            if (rest.hasNext()) take(rest.next()) else if (!takeTheirs()) break
+        }
+        return mixed.values.toList()
+    }
+    /** Of one favorite artist: with a single one, picks are still not all theirs. */
+    private const val MOST_OF_ONE = 6
+
+    /** "Supernatural" by "NewJeans" and by "NewJeans (뉴진스)" are one: its video and its sound. */
+    private fun oneSong(a: Song, b: Song) = key(a.title) == key(b.title) && (same(a.artist, b.artist) || Artists.credits(a.artist, b.artist))
     private fun key(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
     private fun same(a: String, b: String): Boolean = key(a).let { x -> val y = key(b); x.isNotEmpty() && x == y }
 }

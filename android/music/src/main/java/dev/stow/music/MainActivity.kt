@@ -81,6 +81,7 @@ import dev.stow.music.library.SongList
 import dev.stow.music.offline.OfflineApp
 import dev.stow.music.ui.AddToListSheet
 import dev.stow.music.ui.ArtistScreen
+import dev.stow.music.ui.FavoritesScreen
 import dev.stow.music.ui.HomeScreen
 import dev.stow.music.ui.ImportScreen
 import dev.stow.music.ui.LibraryScreen
@@ -102,6 +103,7 @@ import dev.stow.music.ui.ShelfScreen
 import dev.stow.music.ui.Shell
 import dev.stow.music.ui.SimilarScreen
 import dev.stow.music.ui.SongMenu
+import dev.stow.music.youtube.Channel
 import dev.stow.music.youtube.YouTubeMusic
 import kotlinx.coroutines.launch
 
@@ -242,7 +244,10 @@ class MainActivity : ComponentActivity() {
                     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 4.dp, bottom = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TABS.forEach { tab ->
                             TabButton(tab, nav.currentBackStackEntryAsState().value != null && nav.owner() == tab.route) {
-                                if (route == tab.route) taps.tap(tab.route) else nav.tab(tab.route)
+                                if (route == tab.route) taps.tap(tab.route)
+                                // From further in, its own tab leads back to its start.
+                                else if (nav.owner() == tab.route) nav.popBackStack(tab.route, inclusive = false)
+                                else nav.tab(tab.route)
                             }
                         }
                     }
@@ -280,7 +285,11 @@ class MainActivity : ComponentActivity() {
             composable(Routes.LIST + "{id}") { ListScreen(it.arguments?.getString("id").orEmpty(), bottom) }
             composable(Routes.REMOTE + "{id}") { RemoteScreen(it.arguments?.getString("id").orEmpty(), bottom) }
             composable(Routes.SHELF + "{id}") { ShelfScreen(Shelf.valueOf(it.arguments?.getString("id").orEmpty()), bottom) }
-            composable(Routes.ARTIST + Routes.SONG_ARGS, SONG_ARGS) { ArtistScreen(it.song(), bottom) }
+            composable(Routes.ARTIST + Routes.ARTIST_ARGS, SONG_ARGS + navArgument("channel") { defaultValue = "" } + navArgument("art") { defaultValue = "" }) { entry ->
+                val channel = entry.arguments?.getString("channel")?.ifEmpty { null }?.let { Channel(it, entry.song().artist, entry.arguments?.getString("art")?.ifEmpty { null }) }
+                ArtistScreen(entry.song(), bottom, channel)
+            }
+            composable(Routes.FAVORITES) { FavoritesScreen(bottom) }
             composable(Routes.SIMILAR + Routes.SONG_ARGS, SONG_ARGS) { SimilarScreen(it.song(), bottom) }
             composable(Routes.SETTINGS) { SettingsScreen(bottom, onUpdate) }
             composable(Routes.IMPORT) {

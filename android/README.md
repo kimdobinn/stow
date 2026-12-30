@@ -123,6 +123,13 @@ screen at launch: `adb shell am start -n dev.stow.android/.MainActivity --es sto
 - **Quick picks** (`QuickPicks`, `HomeFeed`): YouTube's mixes for five songs weighted by plays, likes
   and skips, taken in turns, at most two songs an artist, redone every four hours. Until a few songs
   have been played it's the Korean chart (a public playlist of YouTube Music's).
+- **Favorite artists** (`library.json`'s `artists`): two of every five quick picks are theirs, and Home has a
+  row for each. Their songs come from two of their albums at a time, for at most two artists a refresh, once
+  a day, since a search for a name mostly finds teasers and shows.
+- **Official or not** (`youtube/Official`): told by the channel's mark (artist, or verified for labels), its
+  name and words in the title; an album's songs are official. Null when it can't be told, as in mixes, which
+  carry no marks. Search and artist pages split on it, and what the app picks by itself leaves the others'
+  versions out (a setting).
 - **From a song** (the player and the ⋮ menu): its artist (`youtube/Artists`: the channel the song is on
   when that's the artist's, else the verified one a search finds; songs, albums and singles), songs like
   it, and your playlists it's in. The queue keeps the route of the screen it was started from.

@@ -16,6 +16,8 @@ class LibraryTest {
         state = LibraryEdits.import(state, "Imported", "PL1", listOf(song("c"), song("a")), 7) { "list" }
         state = state.copy(downloads = mapOf("c" to Download(DownloadState.DONE, 100, 8), "a" to Download(DownloadState.FAILED, error = "no")),
                            queue = SavedQueue(listOf("a", "b"), listOf("b", "a"), 1, 900, true, "Imported", "list/list"))
+        state = state.copy(artists = listOf(FavoriteArtist("Ann", "UCann", "https://x/a.jpg", "a"), FavoriteArtist("Ben", null, null, "b")),
+                           songs = state.songs + ("a" to song("a").copy(official = true)) + ("b" to song("b").copy(official = false)))
         assertEquals(state, LibraryJson.decode(LibraryJson.encode(state)))
     }
 
@@ -74,6 +76,38 @@ class LibraryTest {
         assertFalse(picks.any { it.id == "long" || it.id == "y1" })
         assertTrue(picks.groupBy { it.artist }.values.all { it.size <= 2 })
         assertTrue(picks.take(8).count { it.id.startsWith("x") } in 3..5)
+    }
+
+    @Test fun aMixDoesntForgetThatASongIsOfficial() {
+        val state = LibraryEdits.know(LibraryState(), listOf(song("a").copy(official = true)))
+        assertEquals(true, LibraryEdits.know(state, listOf(song("a"))).songs["a"]?.official)
+        assertEquals(false, LibraryEdits.know(state, listOf(song("a").copy(official = false))).songs["a"]?.official)
+    }
+
+    @Test fun favoritesTakeTwoOfFivePicksInTurns() {
+        val picks = (1..24).map { song("p$it") }
+        val ann = (1..20).map { song("ann$it", "Ann") }
+        val ben = (1..20).map { song("ben$it", "Ben") }
+        val state = LibraryState(stats = mapOf("ann1" to PlayStat(skips = 4)))
+        val both = QuickPicks.favor(state, picks, listOf(ann, ben), Random(2))
+        assertEquals(QuickPicks.COUNT, both.size)
+        assertEquals(both.size, both.map { it.id }.toSet().size)
+        assertEquals(both.count { it.artist == "Ann" }, both.count { it.artist == "Ben" })
+        assertEquals(10, both.count { it.artist == "Ann" || it.artist == "Ben" })
+        assertFalse(both.any { it.id == "ann1" })
+        // The same song under a longer name of theirs.
+        assertEquals(1, QuickPicks.favor(state, listOf(song("x", "Ann (앤)").copy(title = "One")), listOf(listOf(song("y", "Ann").copy(title = "One"))), Random(2)).size)
+        // One alone isn't everywhere, and without any the picks stay as they were.
+        assertEquals(6, QuickPicks.favor(state, picks, listOf(ann), Random(2)).count { it.artist == "Ann" })
+        assertEquals(picks, QuickPicks.favor(state, picks, emptyList(), Random(2)))
+    }
+
+    @Test fun anArtistIsOneUnderTheirChannelOrName() {
+        val ann = FavoriteArtist("Ann", "UCann", null, "a")
+        assertTrue(ann.same("UCann", "Someone"))
+        assertTrue(ann.same(null, "ANN"))
+        assertFalse(ann.same("UCben", "Ben"))
+        assertFalse(FavoriteArtist("", null, null, "a").same(null, ""))
     }
 
     @Test fun mixesThatRunOutEndThePicks() = assertEquals(2, QuickPicks.mix(LibraryState(), listOf(listOf(song("a"), song("b"))), 0, Random(1)).size)

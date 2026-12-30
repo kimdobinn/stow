@@ -2,6 +2,7 @@ package dev.stow.music.youtube
 
 import dev.stow.android.standalone.WebClient
 import dev.stow.android.standalone.WebResponse
+import dev.stow.music.library.FavoriteArtist
 import dev.stow.music.library.Song
 import dev.stow.music.ui.Routes
 import kotlinx.coroutines.runBlocking
@@ -52,10 +53,11 @@ class ArtistsTest {
         assertEquals("https://i.ytimg.com/a.jpg", page.releases[0].artUrl)
         assertEquals("OLAK5uy_2", page.album?.id)
         assertEquals("Big Ann", web.of("search").single().getString("query"))
-        assertEquals("UCann", web.of("browse").single().getString("browseId"))
+        assertEquals("UCann", web.of("browse").first().getString("browseId"))
         // Kept: back on the page, nothing is asked again.
+        val asked = web.asked.size
         artists.page(song)
-        assertEquals(3, web.asked.size)
+        assertEquals(asked, web.asked.size)
     }
 
     @Test fun onALabelsChannelTheArtistIsSearchedFor() = runBlocking {
@@ -64,7 +66,7 @@ class ArtistsTest {
         val page = Artists(YouTubeMusic(web)).page(song)
         assertEquals("Ann", page.name)
         assertEquals("https://yt3.ggpht.com/x=s512-c", page.artUrl)
-        assertEquals("UCreal", web.of("browse").single().getString("browseId"))
+        assertEquals("UCreal", web.of("browse").first().getString("browseId"))
         assertNull(page.album)
     }
 
@@ -84,6 +86,29 @@ class ArtistsTest {
         assertEquals(1, artists.page(song).songs.size)
         assertTrue(artists.page(song).releases.isEmpty())
         assertEquals(6, web.asked.size)
+    }
+
+    @Test fun officialSongsAndOthersVersionsAreApart() = runBlocking {
+        val mark = """"ownerBadges":[{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_VERIFIED_ARTIST"}}]"""
+        val web = Web(watch("Ann"), """{"c":[${video("aaaaaaaaaa2", "Ann - Two", "Ann").replace(""""videoId"""", "$mark,\"videoId\"")},${video("aaaaaaaaaa3", "Ann - Two (Remix)", "Home DJ")}]}""",
+            """{"c":[${release("OLAK5uy_1", "A")},${video("aaaaaaaaaa4", "Two (둘)", "Ann")},${video("aaaaaaaaaa5", "Three", "Ann")}]}""")
+        val page = Artists(YouTubeMusic(web)).page(song, Channel("UCann", "Ann - Topic", null))
+        // With few official ones found its album is read; a song that's there twice is shown once.
+        assertEquals(listOf("aaaaaaaaaa2", "aaaaaaaaaa5"), page.songs.map { it.id })
+        assertEquals(listOf("aaaaaaaaaa3"), page.versions.map { it.id })
+        assertEquals("UCann", page.channel)
+        // The channel is known: the song's own page isn't asked for.
+        assertTrue(web.of("next").isEmpty())
+        assertEquals(listOf("UCann", "VLOLAK5uy_1"), web.of("browse").map { it.getString("browseId") })
+    }
+
+    @Test fun aFavoritesSongsAreFromTheirOwnAlbums() = runBlocking {
+        val web = Web("{}", "{}", """{"c":[${release("OLAK5uy_1", "A")},${release("OLAK5uy_2", "Hits").replace("Ann", "Many")},${video("aaaaaaaaaa4", "Two", "Ann")}]}""")
+        val songs = Artists(YouTubeMusic(web)).songsOf(FavoriteArtist("Ann", "UCann", null, "aaaaaaaaaa1"))
+        assertEquals(listOf(true), songs.map { it.official })
+        assertEquals(listOf("UCann", "VLOLAK5uy_1"), web.of("browse").map { it.getString("browseId") })
+        // Not to be read now isn't "they have none".
+        assertTrue(runCatching { Artists(YouTubeMusic(Web("{}", "{}", null))).songsOf(FavoriteArtist("Ann", "UCann", null, "a")) }.isFailure)
     }
 
     @Test fun onlyALabelsUploadNamesItsAlbum() {

@@ -34,6 +34,7 @@ object Backup {
             lists = lists + new,
             recent = (now.recent + saved.recent).distinct().sortedByDescending { stats[it]?.lastPlayed ?: 0 }.take(LibraryEdits.RECENT),
             stats = stats,
+            artists = now.artists + saved.artists.filter { old -> now.artists.none(old::same) },
             downloads = saved.downloads.filterValues { it.state != DownloadState.FAILED }.mapValues { Download(DownloadState.QUEUED, at = it.value.at) } + now.downloads,
         )
     }

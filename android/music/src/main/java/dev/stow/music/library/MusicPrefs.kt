@@ -34,6 +34,8 @@ class MusicPrefs(context: Context) : UpdateMemory, YtDlpMemory {
     val wifiOnly = flag("wifiOnly", true)
     /** When the queue runs out, songs like its last one go on. */
     val autoplay = flag("autoplay", true)
+    /** What the app picks by itself leaves out covers, remixes and the like. */
+    val officialOnly = flag("officialOnly", true)
     /** Songs play about equally loud. */
     val evenLoudness = flag("evenLoudness", true)
     /** How much of the voice is left in karaoke, 0 to 1. */

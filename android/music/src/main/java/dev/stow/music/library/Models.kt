@@ -7,6 +7,8 @@ data class Song(
     val title: String,
     val artist: String,
     val durationMs: Long = 0,
+    /** As its artist put it out (true) or someone's version of it (false); null when that can't be told. See [dev.stow.music.youtube.Official]. */
+    val official: Boolean? = null,
 ) {
     val shareUrl: String get() = "https://music.youtube.com/watch?v=$id"
     /** 16:9; shown cropped to a square. */
@@ -24,6 +26,21 @@ data class SongList(
     val createdAt: Long,
     val sourceId: String? = null,
 )
+
+/** An artist you picked, to hear more of. */
+data class FavoriteArtist(
+    val name: String,
+    /** Their channel on YouTube; null when they have none of their own. */
+    val channel: String?,
+    val artUrl: String?,
+    /** A song of theirs, which leads to them when there's no channel. */
+    val songId: String,
+) {
+    /** One artist, under this channel or this name. */
+    fun same(other: FavoriteArtist) = same(other.channel, other.name)
+    fun same(channel: String?, name: String) = (channel != null && channel == this.channel) || key(name).let { it.isNotEmpty() && it == key(this.name) }
+    private fun key(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+}
 
 /** A playlist on YouTube, as search and the account list it. */
 data class RemoteList(val id: String, val title: String, val byline: String, val countText: String, val artUrl: String?)
@@ -52,6 +69,8 @@ data class LibraryState(
     val stats: Map<String, PlayStat> = emptyMap(),
     val downloads: Map<String, Download> = emptyMap(),
     val queue: SavedQueue? = null,
+    /** Newest first. */
+    val artists: List<FavoriteArtist> = emptyList(),
 ) {
     fun songs(ids: List<String>): List<Song> = ids.mapNotNull(songs::get)
     fun isDownloaded(id: String) = downloads[id]?.state == DownloadState.DONE

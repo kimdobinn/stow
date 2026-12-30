@@ -77,6 +77,7 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
     val language by app.prefs.language.state.collectAsState()
     val wifiOnly by app.prefs.wifiOnly.state.collectAsState()
     val autoplay by app.prefs.autoplay.state.collectAsState()
+    val officialOnly by app.prefs.officialOnly.state.collectAsState()
     val even by app.prefs.evenLoudness.state.collectAsState()
     var removing by remember { mutableStateOf(false) }
     var removingKaraoke by remember { mutableStateOf(false) }
@@ -89,6 +90,7 @@ fun SettingsScreen(bottom: Dp, onUpdate: () -> Unit) {
             }
             Group(tr("Playback")) {
                 Row(tr("Keep playing"), tr("When the queue ends, songs like the last one play")) { StowSwitch(autoplay) { app.prefs.autoplay.value = it } }
+                Row(tr("Leave out covers and remixes"), tr("In quick picks, radio and what plays next. Search still has them.")) { StowSwitch(officialOnly) { app.prefs.officialOnly.value = it } }
                 Row(tr("Even loudness"), tr("Loud songs are turned down to the level of the others"), last = true) { StowSwitch(even) { app.prefs.evenLoudness.value = it } }
             }
             Group(tr("Downloads")) {

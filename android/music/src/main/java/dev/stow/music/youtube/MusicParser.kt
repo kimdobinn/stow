@@ -5,7 +5,7 @@ import dev.stow.music.library.Song
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The songs and playlists in an answer of YouTube's, in its order. `next`: the token of the page after it. `artists`: channels YouTube marks as an artist's own. */
+/** The songs and playlists in an answer of YouTube's, in its order. `next`: the token of the page after it. `artists`: channels YouTube marks as an artist's own, and its own pages of artists. */
 data class MusicPage(val title: String?, val songs: List<Song>, val lists: List<RemoteList>, val next: String?, val artists: List<Channel> = emptyList())
 
 data class Channel(val id: String, val name: String, val artUrl: String?)
@@ -36,7 +36,8 @@ object MusicParser {
                 "continuationItemRenderer" -> token(o)?.let { next = it }
             }
         }
-        return MusicPage(title(root), songs.values.toList(), lists.values.toList(), next, artists)
+        // Their own channels before YouTube's pages of them.
+        return MusicPage(title(root), songs.values.toList(), lists.values.toList(), next, artists.distinctBy { it.id }.sortedBy { SongTitle.isTopic(it.name) })
     }
 
     /** The answer to `next` for a video. */
@@ -93,7 +94,7 @@ object MusicParser {
         val title = o.optJSONObject("title")?.let(::text)?.ifEmpty { null } ?: return null
         val channel = (o.optJSONObject("ownerText") ?: o.optJSONObject("longBylineText") ?: o.optJSONObject("shortBylineText"))
             ?.optJSONArray("runs").objects().firstOrNull()?.optString("text").orEmpty()
-        return song(id, title, channel, duration)
+        return song(id, title, channel, duration, mark(o))
     }
 
     private fun videoLockup(o: JSONObject): Song? {
@@ -102,7 +103,7 @@ object MusicParser {
         val duration = o.path("contentImage", "thumbnailViewModel")?.optJSONArray("overlays").objects()
             .flatMap { it.optJSONObject("thumbnailBottomOverlayViewModel")?.optJSONArray("badges").objects() + it.optJSONObject("thumbnailOverlayBadgeViewModel")?.optJSONArray("thumbnailBadges").objects() }
             .firstNotNullOfOrNull { durationMs(it.optJSONObject("thumbnailBadgeViewModel")?.optString("text").orEmpty()) } ?: return null
-        return song(id, meta.optJSONObject("title")?.optString("content")?.ifEmpty { null } ?: return null, parts(meta).firstOrNull().orEmpty(), duration)
+        return song(id, meta.optJSONObject("title")?.optString("content")?.ifEmpty { null } ?: return null, parts(meta).firstOrNull().orEmpty(), duration, lockupMark(meta))
     }
 
     private fun listLockup(o: JSONObject): RemoteList? {
@@ -125,16 +126,28 @@ object MusicParser {
     }
 
     private fun artist(o: JSONObject): Channel? {
-        if (o.optJSONArray("ownerBadges").objects().none { it.optJSONObject("metadataBadgeRenderer")?.optString("style") == "BADGE_STYLE_TYPE_VERIFIED_ARTIST" }) return null
-        return Channel(o.optString("channelId").ifEmpty { null } ?: return null, o.optJSONObject("title")?.let(::text).orEmpty(), picture(o))
+        val name = o.optJSONObject("title")?.let(::text).orEmpty()
+        if (mark(o) != Mark.ARTIST && !SongTitle.isTopic(name)) return null
+        return Channel(o.optString("channelId").ifEmpty { null } ?: return null, name, picture(o))
+    }
+
+    private fun mark(o: JSONObject): Mark? {
+        val styles = o.optJSONArray("ownerBadges").objects().map { it.optJSONObject("metadataBadgeRenderer")?.optString("style") }
+        return if ("BADGE_STYLE_TYPE_VERIFIED_ARTIST" in styles) Mark.ARTIST else if ("BADGE_STYLE_TYPE_VERIFIED" in styles) Mark.VERIFIED else null
+    }
+
+    /** In this shape the mark is a picture inside the channel's name. */
+    private fun lockupMark(meta: JSONObject): Mark? {
+        val text = meta.optJSONObject("metadata")?.toString().orEmpty()
+        return if ("\"AUDIO_BADGE\"" in text) Mark.ARTIST else if ("\"CHECK_CIRCLE_FILLED\"" in text) Mark.VERIFIED else null
     }
 
     /** A channel's picture, asked for larger than the page lists it. */
     private fun picture(o: JSONObject): String? = o.optJSONObject("thumbnail")?.optJSONArray("thumbnails").objects().maxByOrNull { it.optInt("width") }?.optString("url")?.ifEmpty { null }
         ?.let { if (it.startsWith("//")) "https:$it" else it }?.replace(Regex("""=s\d+-"""), "=s512-")
 
-    private fun song(id: String, title: String, channel: String, durationMs: Long): Song =
-        SongTitle.parse(title, channel).let { Song(id, it.title, it.artist, durationMs) }
+    private fun song(id: String, title: String, channel: String, durationMs: Long, mark: Mark?): Song =
+        SongTitle.parse(title, channel).let { Song(id, it.title, it.artist, durationMs, Official.of(title, channel, mark, durationMs)) }
 
     private fun parts(meta: JSONObject): List<String> =
         meta.path("metadata", "contentMetadataViewModel")?.optJSONArray("metadataRows").objects()

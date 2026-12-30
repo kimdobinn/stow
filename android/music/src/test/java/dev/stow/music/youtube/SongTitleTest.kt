@@ -28,7 +28,8 @@ class SongTitleTest {
         check("Inside Out", "RESCENE", "Inside Out", "RESCENE")
         check("꿈꾸던 어른이 되었나요?", "머무르 MEOMURU", "꿈꾸던 어른이 되었나요?", "머무르 MEOMURU")
         check("Supernatural", "NewJeans - Topic", "Supernatural", "NewJeans")
-        check("My sea (아이와 나의 바다)", "이지금 [IU Official]", "My sea (아이와 나의 바다)", "이지금")
+        check("My sea (아이와 나의 바다)", "이지금 [IU Official]", "My sea (아이와 나의 바다)", "IU")
+        check("Shoes", "아이유 - 주제", "Shoes", "아이유")
     }
 
     @Test fun whatsInBracketsBeforeTheTitleGoes() {

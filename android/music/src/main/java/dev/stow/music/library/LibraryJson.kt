@@ -19,6 +19,7 @@ object LibraryJson {
         .put("downloads", array(state.downloads.entries) { (id, d) ->
             JSONObject().put("id", id).put("state", d.state.name).put("bytes", d.bytes).put("at", d.at).put("error", d.error)
         })
+        .put("artists", array(state.artists, ::artist))
         .put("queue", state.queue?.let {
             JSONObject().put("ids", JSONArray(it.ids)).put("original", JSONArray(it.original)).put("index", it.index)
                 .put("position", it.positionMs).put("shuffled", it.shuffled).put("source", it.source).put("from", it.from)
@@ -46,11 +47,14 @@ object LibraryJson {
                 if (ids.isEmpty()) null
                 else SavedQueue(ids, known(it.optJSONArray("original").strings()), it.optInt("index").coerceIn(ids.indices), it.optLong("position"), it.optBoolean("shuffled"), it.optString("source"), it.text("from"))
             },
+            artists = o.optJSONArray("artists").objects().mapNotNull(::artist),
         )
     }
 
-    fun song(s: Song): JSONObject = JSONObject().put("id", s.id).put("title", s.title).put("artist", s.artist).put("ms", s.durationMs)
-    fun song(o: JSONObject): Song? = o.optString("id").ifEmpty { null }?.let { Song(it, o.optString("title"), o.optString("artist"), o.optLong("ms")) }
+    fun artist(a: FavoriteArtist): JSONObject = JSONObject().put("name", a.name).put("channel", a.channel).put("art", a.artUrl).put("song", a.songId)
+    fun artist(o: JSONObject): FavoriteArtist? = o.text("name")?.let { FavoriteArtist(it, o.text("channel"), o.text("art"), o.optString("song")) }
+    fun song(s: Song): JSONObject = JSONObject().put("id", s.id).put("title", s.title).put("artist", s.artist).put("ms", s.durationMs).put("official", s.official)
+    fun song(o: JSONObject): Song? = o.optString("id").ifEmpty { null }?.let { Song(it, o.optString("title"), o.optString("artist"), o.optLong("ms"), if (o.has("official")) o.optBoolean("official") else null) }
     fun songs(list: List<Song>): JSONArray = array(list, ::song)
     fun songs(a: JSONArray?): List<Song> = a.objects().mapNotNull(::song)
 
