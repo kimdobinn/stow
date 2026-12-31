@@ -37,6 +37,15 @@ class UpdateHelpTest {
         assertFalse(signature.refused)
     }
 
+    @Test fun galaxysGetThePhonesOwnInstallScreen() {
+        assertTrue(SystemInstall.isNeeded("samsung"))
+        assertFalse(SystemInstall.isNeeded("Google"))
+        assertTrue(SystemInstall.selfUpdateRefused("INSTALL_FAILED_ABORTED: Self update is blocked by unknown source package"))
+        // Your own Cancel doesn't bring up another install screen.
+        assertFalse(SystemInstall.selfUpdateRefused("INSTALL_FAILED_ABORTED: User rejected permissions"))
+        assertFalse(SystemInstall.selfUpdateRefused(null))
+    }
+
     @Test fun theStepsAreInKorean() {
         Strings.use(AppLanguage.KOREAN)
         assertTrue(UpdateHelp.GALAXY.steps.first().contains("보안 위험 자동 차단"))

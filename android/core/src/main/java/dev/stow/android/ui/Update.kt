@@ -1,6 +1,8 @@
 package dev.stow.android.ui
 
 import dev.stow.android.i18n.tr
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -154,6 +156,14 @@ fun UpdateDialog(updater: Updater, release: Release, onDismiss: () -> Unit, onHi
                     if (state.refused) {
                         Spacer(Modifier.height(16.dp))
                         UpdateHelpSteps(help, updater)
+                        // What always works where the app was first installed that way.
+                        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(state.release.apkUrl))) } }) {
+                            Text(tr("Download it in the browser"), fontWeight = FontWeight.SemiBold)
+                        }
+                        // For whoever has to find out why.
+                        state.detail?.takeIf { it.isNotBlank() && it !in state.message }?.let {
+                            Text(it, style = StowType.footnote, color = Stow.colors.secondaryText)
+                        }
                     }
                 }
             },

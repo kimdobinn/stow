@@ -6,10 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignInRulesTest {
-    @Test fun theUserAgentReadsAsChrome() {
-        val webView = "Mozilla/5.0 (Linux; Android 16; sdk_gphone64_arm64 Build/BP22.250221.010; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0.7390.122 Mobile Safari/537.36"
-        assertEquals("Mozilla/5.0 (Linux; Android 16; sdk_gphone64_arm64 Build/BP22.250221.010) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.7390.122 Mobile Safari/537.36",
-                     SignInRules.userAgent(webView))
+    @Test fun googlesFirstPageIsKnownWhenItComesBack() {
+        assertTrue(SignInRules.isFirstPage("https://accounts.google.com/v3/signin/identifier?continue=x&service=youtube"))
+        assertFalse(SignInRules.isFirstPage(SignInRules.LOGIN_URL))
+        assertFalse(SignInRules.isFirstPage("https://accounts.google.com/v3/signin/challenge/pwd?TL=x"))
+        assertFalse(SignInRules.isFirstPage("https://m.youtube.com/signin?next=/signin/identifier"))
+        assertFalse(SignInRules.isFirstPage(null))
     }
 
     @Test fun googleRefusingIsNoticed() {

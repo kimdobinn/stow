@@ -21,8 +21,11 @@ object SignInRules {
     val EXPORT_URLS = listOf("https://www.youtube.com", "https://m.youtube.com", "https://accounts.google.com", "https://www.google.com")
     const val HELP = "Export cookies.txt for youtube.com from a desktop browser, ideally from a private window you then close, so YouTube doesn't rotate them. Stow keeps only the youtube.com and google.com cookies."
 
-    /** WebView's own user agent without the tokens Google flags embedded browsers by ("; wv", "Version/4.0"): it reads as Chrome for Android. */
-    fun userAgent(webViewDefault: String): String = webViewDefault.replace("; wv", "").replace(" Version/4.0", "")
+    /** Google's first page, where you type your address. */
+    fun isFirstPage(url: String?): Boolean = url.orEmpty().substringBefore('?').let { it.contains("accounts.google.") && it.endsWith("/signin/identifier") }
+
+    /** Google sent you back to its first page this many times: it won't let this web view in, though it doesn't say so. */
+    const val RETURNS_TO_FIRST_PAGE = 2
 
     /** Google refuses to sign in inside this web view. */
     fun isBlocked(url: String?, title: String?): Boolean =

@@ -23,6 +23,9 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
   When Android doesn't install it (cancelled, blocked), the dialog says so with the steps past it
   (`UpdateHelp`): on a Galaxy with Android 14 or later, turning off Samsung's Auto Blocker, which
   stops updates from outside an app store. A Galaxy also gets those steps, folded, before updating.
+  Galaxys refuse an app that installs itself with an install session (`INSTALL_FAILED_ABORTED: Self
+  update is blocked by unknown source package`), so there, and wherever a session was refused, the
+  phone's own install screen opens the APK (`SystemInstall`).
 
 ## Channels and feeds
 
@@ -78,8 +81,8 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
 - Full screen (`ui/ScreenLevels.kt`): a drag up or down the left half sets the brightness; down
   the right half leaves full screen.
 - HTTP 429/5xx stops every automatic read for 30 min, doubling up to 4 h (pull ignores it).
-- Sign-in: `ui/SignInScreen.kt` (WebView with Chrome's user agent, no `X-Requested-With`; the
-  cookies go to the vault and the web view is wiped) or a cookies.txt file from a desktop browser.
+- Sign-in: `ui/SignInScreen.kt` (a WebView that says it's one: with Chrome's user agent, up to
+  0.9.20, Google's page kept going back to its first step on some phones; the cookies go to the vault and the web view is wiped) or a cookies.txt file from a desktop browser.
 - `standalone/MacHandover.kt`: up to 0.9.15 a phone could be paired with the Mac through Firebase. A
   phone that still is reads its channels, groups and watched videos from there once, keeps them, and
   forgets the pairing. It's the only use of Firebase and goes in a later release.

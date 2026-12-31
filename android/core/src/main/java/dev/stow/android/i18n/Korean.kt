@@ -567,6 +567,7 @@ object Korean {
         "Come back to Stow and update again." to "Stow로 돌아와 다시 업데이트하세요.",
         "On Android's screen, tap Update." to "Android 화면이 뜨면 업데이트를 누르세요.",
         "When it's done, turn Auto Blocker back on." to "끝나면 보안 위험 자동 차단을 다시 켜세요.",
+        "Download it in the browser" to "브라우저에서 내려받기",
         "Android blocked the update." to "Android가 업데이트를 차단했습니다.",
         "Android couldn't install the update" to "Android가 업데이트를 설치할 수 없습니다",
         "No connection." to "인터넷에 연결되어 있지 않습니다.",

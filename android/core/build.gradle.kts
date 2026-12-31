@@ -31,7 +31,7 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
-    // The sign-in web view: no X-Requested-With header, and cookies with their real attributes.
+    // The sign-in web view: cookies with their real attributes.
     implementation(libs.androidx.webkit)
     testImplementation(libs.junit)
     // The real org.json (Android's is a stub in unit tests).

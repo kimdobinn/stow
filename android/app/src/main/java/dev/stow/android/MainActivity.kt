@@ -180,6 +180,11 @@ class MainActivity : ComponentActivity() {
         app.updater.onResume()
     }
 
+    override fun onPause() {
+        super.onPause()
+        app.updater.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

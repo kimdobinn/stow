@@ -158,6 +158,11 @@ class MainActivity : ComponentActivity() {
         app.updater.onResume()
     }
 
+    override fun onPause() {
+        app.updater.onPause()
+        super.onPause()
+    }
+
     override fun onStop() {
         app.updater.setInFront(false)
         super.onStop()

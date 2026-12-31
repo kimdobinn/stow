@@ -9,6 +9,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import dev.stow.core.BuildConfig
@@ -35,7 +36,8 @@ import kotlin.coroutines.coroutineContext
 /**
  * Updates the app from its GitHub releases (the same ones Obtainium reads): asks GitHub for the
  * latest release at most once a day, and on Update downloads the APK and hands it to Android's
- * package installer, which asks you to confirm.
+ * package installer, which asks you to confirm. On a Galaxy, and wherever that is refused, the phone's
+ * own install screen opens the APK instead (see [SystemInstall]).
  */
 class Updater(private val context: Context, private val prefs: UpdateMemory, val source: UpdateSource) {
     /** What the last check found. */
@@ -55,11 +57,11 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
         data class NeedsPermission(val release: Release) : Install
         data class Downloading(val release: Release, val bytes: Long) : Install
         /** Handed to Android; it shows its own confirm screen (and stops this app to update it). */
-        data class Installing(val release: Release) : Install
-        /** Android's confirm screen, for MainActivity to show. */
-        data class Confirm(val release: Release, val intent: Intent) : Install
-        /** [refused]: Android itself didn't install it (not the download), so how to let it goes with it. */
-        data class Failed(val release: Release, val message: String, val refused: Boolean = false) : Install
+        data class Installing(val release: Release, val bySystem: Boolean = false) : Install
+        /** Android's confirm screen, for MainActivity to show; [bySystem]: it's [SystemInstall]'s, which gives no answer. */
+        data class Confirm(val release: Release, val intent: Intent, val bySystem: Boolean = false) : Install
+        /** [refused]: Android itself didn't install it (not the download), so how to let it goes with it; [detail]: its own words. */
+        data class Failed(val release: Release, val message: String, val refused: Boolean = false, val detail: String? = null) : Install
     }
 
     /** The installed version (from the package, so it's right right after an update). */
@@ -71,6 +73,10 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
     private var job: Job? = null
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile private var sessionId: Int? = null
+    /** The next install goes through [SystemInstall]. */
+    @Volatile private var bySystem = SystemInstall.isNeeded(Build.MANUFACTURER)
+    /** The phone's install screen is over Stow. */
+    @Volatile private var installScreenUp = false
 
     private val _check = MutableStateFlow(initialCheck())
     val check: StateFlow<Check> = _check.asStateFlow()
@@ -197,7 +203,7 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
                 val apk = download(release)
                 // Not to be reused on Try again.
                 runCatching { verify(apk, release) }.onFailure { apk.delete(); throw it }
-                install(apk, release)
+                if (bySystem) openInstallScreen(apk, release) else install(apk, release)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -208,11 +214,24 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
         }
     }
 
-    /** Back from Android's settings: carry on if installs are now allowed. */
+    /**
+     * Back from Android's settings: carry on if installs are now allowed. Back from the phone's
+     * install screen: installing would have ended this process, so it didn't.
+     */
     fun onResume() {
         val state = _install.value
         if (state is Install.NeedsPermission && canInstall) update(state.release)
+        if (state is Install.Installing && state.bySystem && installScreenUp) _install.value = notInstalled(state.release, null)
+        installScreenUp = false
     }
+
+    /** Something came over Stow. */
+    fun onPause() {
+        installScreenUp = (_install.value as? Install.Installing)?.bySystem == true
+    }
+
+    private fun notInstalled(release: Release, detail: String?) =
+        InstallFailure.of(PackageInstaller.STATUS_FAILURE_ABORTED, detail).let { Install.Failed(release, it.message, it.refused, detail) }
 
     /** Stops a download (or the install before it's handed to Android). */
     fun cancel() {
@@ -229,13 +248,15 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
 
     /** MainActivity started Android's confirm screen, or ([shown] false) couldn't. */
     fun confirmShown(state: Install.Confirm, shown: Boolean = true) {
-        _install.compareAndSet(state, if (shown) Install.Installing(state.release)
+        _install.compareAndSet(state, if (shown) Install.Installing(state.release, state.bySystem)
                                       else Install.Failed(state.release, tr("Android didn't show its install screen."), refused = true))
     }
 
+    private fun file(release: Release) = File(File(context.cacheDir, DIR), "${source.fileName}-${release.version}.apk")
+
     private suspend fun download(release: Release): File {
-        val dir = File(context.cacheDir, DIR)
-        val file = File(dir, "${source.fileName}-${release.version}.apk")
+        val file = file(release)
+        val dir = file.parentFile!!
         // Already here (you said Cancel on Android's screen, or it failed after the download).
         if (file.length() == release.apkSize) return file
         dir.deleteRecursively()
@@ -293,6 +314,10 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
         return list.orEmpty().toSet()
     }
 
+    private fun openInstallScreen(apk: File, release: Release) {
+        _install.value = Install.Confirm(release, SystemInstall.intent(context, apk), bySystem = true)
+    }
+
     private suspend fun install(apk: File, release: Release) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -340,12 +365,21 @@ class Updater(private val context: Context, private val prefs: UpdateMemory, val
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         Log.i(TAG, "Install of ${release.version}: status $status ${message.orEmpty()}")
+        if (SystemInstall.selfUpdateRefused(message)) {
+            bySystem = true
+            val apk = file(release)
+            if (apk.length() == release.apkSize) return openInstallScreen(apk, release)
+        }
         _install.value = when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { Install.Confirm(release, it) }
                     ?: Install.Failed(release, tr("Android didn't show its install screen."), refused = true)
             PackageInstaller.STATUS_SUCCESS -> Install.Idle
-            else -> InstallFailure.of(status, message).let { Install.Failed(release, it.message, it.refused) }
+            else -> InstallFailure.of(status, message).let {
+                // Whatever the reason, Try again goes the other way.
+                if (it.refused) bySystem = true
+                Install.Failed(release, it.message, it.refused, message)
+            }
         }
     }
 

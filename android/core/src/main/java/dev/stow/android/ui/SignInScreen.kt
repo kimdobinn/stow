@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.webkit.CookieManager
-import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -55,9 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.CookieManagerCompat
-import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import dev.stow.core.BuildConfig
 import dev.stow.android.account.Cookie
 import dev.stow.android.account.NetscapeCookies
 import dev.stow.android.account.SignInRules
@@ -131,6 +128,9 @@ fun SignInScreen(signIn: CookieSignIn, onImportFile: () -> Unit, onDone: (String
     val sessions = remember { SignInRules.Sessions() }
     /** Times this screen sent a signed-out youtube.com page through YouTube's sign-in step. */
     var passiveTries by remember { mutableStateOf(0) }
+    /** Times Google's first page (the address) was loaded in this sign-in. */
+    var firstPages by remember { mutableStateOf(0) }
+    fun refused(url: String?, title: String?) = SignInRules.isBlocked(url, title) || firstPages > SignInRules.RETURNS_TO_FIRST_PAGE
 
     fun wipe(then: (() -> Unit)? = null) {
         webView?.clearCache(true)
@@ -143,6 +143,7 @@ fun SignInScreen(signIn: CookieSignIn, onImportFile: () -> Unit, onDone: (String
         view.stopLoading()
         blocked = false
         passiveTries = 0
+        firstPages = 0
         wipe { if (!finished) view.loadUrl(SignInRules.LOGIN_URL) }
         Log.i("Stow", "Sign-in refused: starting again")
     }
@@ -212,17 +213,18 @@ fun SignInScreen(signIn: CookieSignIn, onImportFile: () -> Unit, onDone: (String
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.userAgentString = SignInRules.userAgent(WebSettings.getDefaultUserAgent(context))
-                        if (BuildConfig.DEBUG) Log.d("Stow", "Sign-in user agent: ${settings.userAgentString}")
-                        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-                            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
-                        }
+                        // The web view says what it is. Up to 0.9.20 its user agent was Chrome's, while
+                        // the rest of what it sends still said web view.
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                                 loading = true
-                                blocked = SignInRules.isBlocked(url, view.title)
+                                if (SignInRules.isFirstPage(url)) {
+                                    firstPages++
+                                    Log.i("Stow", "Google's first sign-in page, time $firstPages")
+                                }
+                                blocked = refused(url, view.title)
                                 // Signed in: YouTube's own page would rotate the cookies Stow is about to keep.
                                 val now = System.currentTimeMillis()
                                 val hasSession = url?.contains("youtube.com") == true &&
@@ -235,7 +237,7 @@ fun SignInScreen(signIn: CookieSignIn, onImportFile: () -> Unit, onDone: (String
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
-                                blocked = SignInRules.isBlocked(url, view.title)
+                                blocked = refused(url, view.title)
                                 check()
                             }
                         }
