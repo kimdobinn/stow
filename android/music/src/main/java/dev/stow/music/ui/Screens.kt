@@ -4,6 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -208,11 +212,11 @@ fun HomeScreen(bottom: Dp, onUpdate: () -> Unit) {
             }
             if (content.picks.isNotEmpty()) item(key = "artists") {
                 Header(tr("Favorite artists"), if (library.artists.isEmpty()) tr("Pick a few to hear more of them") else null, onMore = { shell.open(Routes.FAVORITES) })
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(library.artists, key = { it.channel ?: it.name }) { ArtistTile(it) }
+                SideRow(88.dp, library.artists.firstOrNull()?.name) { width ->
+                    items(library.artists, key = { it.channel ?: it.name }) { ArtistTile(it, width) }
                     item(key = "add") {
-                        Column(Modifier.width(88.dp).clickable { shell.open(Routes.FAVORITES) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(88.dp).clip(CircleShape).background(Stow.colors.chip), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = null, tint = Stow.colors.accent) }
+                        Column(Modifier.width(width).clickable { shell.open(Routes.FAVORITES) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(width).clip(CircleShape).background(Stow.colors.chip), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, contentDescription = null, tint = Stow.colors.accent) }
                             Text(tr("Add"), style = StowType.footnote, color = Stow.colors.text, modifier = Modifier.padding(top = 7.dp))
                         }
                     }
@@ -231,8 +235,8 @@ fun HomeScreen(bottom: Dp, onUpdate: () -> Unit) {
             }
             if (library.lists.isNotEmpty()) item(key = "lists") {
                 Header(tr("Your playlists"), onMore = { shell.open(Routes.LIBRARY) })
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(library.lists, key = { it.id }) { ListTile(it) }
+                SideRow(136.dp, library.lists.first().id) { width ->
+                    items(library.lists, key = { it.id }) { ListTile(it, width) }
                 }
             }
             items(content.rows, key = { "row-${it.seed.id}" }) { row ->
@@ -266,14 +270,42 @@ private fun Header(title: String, detail: String? = null, onMore: (() -> Unit)? 
     }
 }
 
-/** Songs four to a column, the columns side by side: as many as fit, and a bit of the next to say there's more. */
+/** How much of the next tile or column shows at the edge, to say there's more. */
+private val PEEK = 20.dp
+
+/**
+ * Tiles side by side, coming to rest with a tile at the start: as many whole ones as fit at [least] wide, and a bit of the next.
+ * [first] is the first tile's key: a row nobody has moved stays at its start when a new one comes in before it.
+ */
+@Composable
+private fun SideRow(least: Dp, first: Any?, content: LazyListScope.(width: Dp) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val state = rememberLazyListState()
+        val room = maxWidth - 16.dp - PEEK
+        val width = room / (room / (least + 16.dp)).toInt().coerceAtLeast(1) - 16.dp
+        LaunchedEffect(first) { if (!state.lastScrolledForward && !state.lastScrolledBackward) state.requestScrollToItem(0) }
+        // The room after the last tile lets it come to rest like the others. The gap is as wide as the margin, so nothing of the one before shows.
+        LazyRow(state = state, contentPadding = PaddingValues(start = 16.dp, end = 16.dp + PEEK), horizontalArrangement = Arrangement.spacedBy(16.dp),
+            flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start)) { content(width) }
+    }
+}
+
+/** Songs four to a column, the columns side by side and coming to rest at the start: as many as fit, and a bit of the next to say there's more. */
 @Composable
 private fun PickGrid(songs: List<Song>, numbered: Boolean = false, onPlay: (Song) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = (maxWidth / 340.dp).toInt().coerceAtLeast(1)
-        val width = (maxWidth - 36.dp) / columns
+        val width = (maxWidth - 16.dp - PEEK) / columns
+        val state = rememberLazyGridState()
+        LaunchedEffect(songs.firstOrNull()?.id) { if (!state.lastScrolledForward && !state.lastScrolledBackward) state.requestScrollToItem(0) }
+        // A swipe goes one column on, however fast, so that none is skipped.
+        val snap = remember(state) {
+            val each = SnapLayoutInfoProvider(state, SnapPosition.Start)
+            object : SnapLayoutInfoProvider by each { override fun calculateApproachOffset(velocity: Float, decayOffset: Float) = 0f }
+        }
         val rows = minOf(4, songs.size)
-        LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height(64.dp * rows)) {
+        LazyHorizontalGrid(GridCells.Fixed(rows), Modifier.fillMaxWidth().height(64.dp * rows), state, contentPadding = PaddingValues(end = 16.dp + PEEK),
+            flingBehavior = rememberSnapFlingBehavior(snap)) {
             gridItems(songs, key = { it.id }) { song -> SongRow(song, { onPlay(song) }, Modifier.width(width), number = if (numbered) songs.indexOf(song) + 1 else null) }
         }
     }
@@ -283,10 +315,10 @@ private fun PickGrid(songs: List<Song>, numbered: Boolean = false, onPlay: (Song
 @Composable
 private fun Tiles(songs: List<Song>, onPlay: (Song) -> Unit) {
     val shell = LocalShell.current
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    SideRow(136.dp, songs.firstOrNull()?.id) { width ->
         items(songs, key = { it.id }) { song ->
-            Column(Modifier.width(136.dp).combinedClickable(onClick = { onPlay(song) }, onLongClick = { shell.menu(song, null) })) {
-                Art(song, Modifier.size(136.dp), corner = 10.dp, large = true)
+            Column(Modifier.width(width).combinedClickable(onClick = { onPlay(song) }, onLongClick = { shell.menu(song, null) })) {
+                Art(song, Modifier.size(width), corner = 10.dp, large = true)
                 Spacer(Modifier.height(7.dp))
                 Text(plain(song.title), style = StowType.subheadline, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(plain(song.artist), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -296,11 +328,11 @@ private fun Tiles(songs: List<Song>, onPlay: (Song) -> Unit) {
 }
 
 @Composable
-private fun ListTile(list: SongList) {
+private fun ListTile(list: SongList, width: Dp) {
     val shell = LocalShell.current
     val library = LocalLibrary.current
-    Column(Modifier.width(136.dp).clickable { shell.open(Routes.LIST + list.id) }) {
-        ListArt(library.songs(list.songIds.take(4)), Modifier.size(136.dp))
+    Column(Modifier.width(width).clickable { shell.open(Routes.LIST + list.id) }) {
+        ListArt(library.songs(list.songIds.take(4)), Modifier.size(width))
         Spacer(Modifier.height(7.dp))
         Text(plain(list.name), style = StowType.subheadline, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(Format.count(list.songIds.size, "song"), style = StowType.footnote, color = Stow.colors.secondaryText)
@@ -308,10 +340,10 @@ private fun ListTile(list: SongList) {
 }
 
 @Composable
-private fun ArtistTile(artist: FavoriteArtist) {
+private fun ArtistTile(artist: FavoriteArtist, width: Dp) {
     val shell = LocalShell.current
-    Column(Modifier.width(88.dp).clickable { shell.open(Routes.artist(artist)) }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Picture(artist.artUrl, Modifier.size(88.dp), corner = 44.dp)
+    Column(Modifier.width(width).clickable { shell.open(Routes.artist(artist)) }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Picture(artist.artUrl, Modifier.size(width), corner = width / 2)
         Text(plain(artist.name), style = StowType.footnote, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
     }
 }
@@ -836,10 +868,10 @@ fun ArtistScreen(song: Song, bottom: Dp, channel: Channel? = null) {
             }
             if (page != null && page.releases.isNotEmpty()) item(key = "releases") {
                 Header(tr("Albums and singles"))
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SideRow(136.dp, page.releases.first().id) { width ->
                     items(page.releases, key = { it.id }) { release ->
-                        Column(Modifier.width(136.dp).clickable { shell.open(Routes.remote(release)) }) {
-                            Picture(release.artUrl, Modifier.size(136.dp), corner = 10.dp)
+                        Column(Modifier.width(width).clickable { shell.open(Routes.remote(release)) }) {
+                            Picture(release.artUrl, Modifier.size(width), corner = 10.dp)
                             Spacer(Modifier.height(7.dp))
                             Text(plain(release.title), style = StowType.subheadline, fontWeight = FontWeight.Medium, color = Stow.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             // "Artist · Album": whose it is is said above.
