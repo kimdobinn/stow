@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.17",
+          "buildVersion": "20",
+          "date": "2026-12-31",
+          "localizedDescription": "Full screen: drag down on the right half to leave full screen again, like before. The left half still sets the brightness. The volume drag is gone; use the phone's volume buttons.\n\n전체 화면에서 오른쪽 절반을 아래로 드래그하면 예전처럼 전체 화면에서 나가요. 왼쪽 절반은 그대로 밝기 조절이에요. 볼륨 드래그는 없앴으니 볼륨 버튼을 써 주세요.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.17/Stow-0.2.17.ipa",
+          "size": 16778296,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.16",
           "buildVersion": "19",
           "date": "2026-12-27",
