@@ -11,7 +11,7 @@ struct VideoGestures: UIViewRepresentable {
     /// Vertical drag: the distance so far (down is positive), and when it ends, its speed.
     var onDrag: (CGFloat) -> Void
     var onDragEnd: (CGFloat, CGFloat) -> Void
-    /// In full screen, a drag up or down a side changes a level instead (`PlayerSwipe`); nil elsewhere.
+    /// In full screen, a drag up or down the left half changes the brightness instead (`PlayerSwipe`); nil elsewhere.
     var levels: PlayerLevels?
     var onLevelDrag: () -> Void = {}
 
@@ -64,8 +64,8 @@ struct VideoGestures: UIViewRepresentable {
                 switch gesture.state {
                 case .began:
                     parent?.onLevelDrag()
-                    levels.begin(swipe, distance: distance, height: view.bounds.height)
-                case .changed: levels.move(swipe, distance: distance)
+                    levels.begin(distance: distance, height: view.bounds.height)
+                case .changed: levels.move(distance: distance)
                 case .ended, .cancelled: levels.end()
                 default: break
                 }

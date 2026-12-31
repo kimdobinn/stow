@@ -11,23 +11,20 @@ import Testing
         PlayerSwipe.starting(at: CGPoint(x: x, y: y), motion: motion ?? up, in: size)
     }
 
-    @Test func aThirdEach() {
+    @Test func halfEach() {
         #expect(swipe(10) == .brightness)
-        #expect(swipe(299) == .brightness)
-        #expect(swipe(301) == .leave)
-        #expect(swipe(599) == .leave)
-        #expect(swipe(601) == .volume)
-        #expect(swipe(890) == .volume)
+        #expect(swipe(449) == .brightness)
+        #expect(swipe(451) == .leave)
+        #expect(swipe(890) == .leave)
         #expect(swipe(10, 200, CGVector(dx: 0, dy: 100)) == .brightness)
     }
 
-    @Test func theSidesNeedAClearlyUprightDrag() {
+    @Test func theBrightnessNeedsAClearlyUprightDrag() {
         let slanted = CGVector(dx: 60, dy: -100)
         #expect(swipe(10, 200, slanted) == nil)
-        #expect(swipe(890, 200, slanted) == nil)
-        // The middle takes any drag more up or down than sideways, as before.
-        #expect(swipe(450, 200, slanted) == .leave)
-        #expect(swipe(450, 200, CGVector(dx: 100, dy: 60)) == nil)
+        // The right half takes any drag more up or down than sideways.
+        #expect(swipe(890, 200, slanted) == .leave)
+        #expect(swipe(890, 200, CGVector(dx: 100, dy: 60)) == nil)
         #expect(swipe(10, 200, CGVector(dx: 40, dy: -100)) == .brightness)
         #expect(swipe(10, 200, .zero) == nil)
     }
@@ -35,10 +32,11 @@ import Testing
     @Test func theEdgesBelongToIOSAndTheSeekBar() {
         #expect(swipe(10, 39) == nil)
         #expect(swipe(10, 41) == .brightness)
-        #expect(swipe(890, 337) == nil)
-        #expect(swipe(890, 335) == .volume)
-        // Not so for the middle.
-        #expect(swipe(450, 5) == .leave)
+        #expect(swipe(10, 337) == nil)
+        #expect(swipe(10, 335) == .brightness)
+        // Not so for the right half.
+        #expect(swipe(890, 5) == .leave)
+        #expect(swipe(890, 395) == .leave)
         #expect(PlayerSwipe.starting(at: .zero, motion: up, in: .zero) == nil)
     }
 

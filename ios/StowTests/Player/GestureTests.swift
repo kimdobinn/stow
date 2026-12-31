@@ -51,17 +51,16 @@ private final class FakePan: UIPanGestureRecognizer {
         return true
     }
 
-    @Test func theSidesChangeLevelsAndTheMiddlePulls() throws {
+    @Test func theLeftHalfChangesTheBrightnessAndTheRightPulls() throws {
         let levels = PlayerLevels()
         use(levels)
-        #expect(drag(from: CGPoint(x: 850, y: 200), [10, -90], end: false))
-        #expect(levels.shown?.kind == .volume)
-        #expect(calls.pulls.isEmpty)
-        #expect(calls.levelDrags == 1)
         #expect(drag(from: CGPoint(x: 50, y: 200), [-10, -90]))
-        #expect(levels.shown?.kind == .brightness)
+        #expect(levels.shown != nil)
+        #expect(calls.levelDrags == 1)
+        #expect(calls.pulls.isEmpty)
         #expect(calls.ends == 0)
-        #expect(drag(from: CGPoint(x: 450, y: 200), [10, 90]))
+        #expect(drag(from: CGPoint(x: 850, y: 200), [10, 90]))
+        #expect(calls.levelDrags == 1)
         #expect(calls.pulls == [90])
         #expect(calls.ends == 1)
         levels.stop()
@@ -79,7 +78,7 @@ private final class FakePan: UIPanGestureRecognizer {
     @Test func theEdgesAreLeftAlone() {
         use(PlayerLevels())
         #expect(!drag(from: CGPoint(x: 50, y: 10), [10, 60]))
-        #expect(!drag(from: CGPoint(x: 850, y: 390), [-10, -60]))
+        #expect(!drag(from: CGPoint(x: 50, y: 390), [-10, -60]))
     }
 
     /// The phone turned upright under the finger: that drag doesn't become a pull of the page.

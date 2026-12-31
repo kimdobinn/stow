@@ -192,7 +192,7 @@ private val SidePanelWidth = 360.dp
 private const val SIDE_PANEL_SHARE = 0.36f
 /** ...with the video this far inside it. */
 private val MiniVideoInset = 6.dp
-/** Drags that set the brightness or volume don't start this close to the top or bottom of the screen. */
+/** Drags that set the brightness don't start this close to the top or bottom of the screen. */
 private val LEVEL_EDGE = 40.dp
 private val MiniPlayerCorner = 14.dp
 
@@ -314,7 +314,7 @@ fun PlayerScreen(
         }
         onDispose { window?.let { WindowCompat.getInsetsController(it, it.decorView).show(WindowInsetsCompat.Type.systemBars()) } }
     }
-    // Full screen: a drag up or down sets the brightness (left) or the volume (right).
+    // Full screen: a drag up or down the left half sets the brightness.
     val levels = rememberScreenLevels(activity, context, fullscreen, expanded)
     // Shrinking the player (or closing it) gives rotation back to the phone.
     LaunchedEffect(expanded) { if (!expanded) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
@@ -411,8 +411,8 @@ fun PlayerScreen(
         val miniLeft = cardLeft + videoInset
 
         // Drag up and down: follows the finger, then settles at the nearer end (or where it was flicked).
-        // In full screen, a drag down the middle pulls the video with the finger; far enough (or
-        // flicked) leaves full screen. The sides set the brightness and the volume (see DragZone).
+        // In full screen, a drag down the right half pulls the video with the finger; far enough (or
+        // flicked) leaves full screen. The left half sets the brightness (see DragZone).
         val verticalDrag = Modifier.pointerInput(sheet, range, fullscreen) {
             val tracker = VelocityTracker()
             var total = 0f
@@ -425,7 +425,7 @@ fun PlayerScreen(
                     onDragStart = { at ->
                         zone = if (fullscreen) DragZone.at(at.x, at.y, size.width.toFloat(), size.height.toFloat(), LEVEL_EDGE.toPx()) else DragZone.PULL
                         if (zone != DragZone.PULL) {
-                            levels.start(zone)
+                            if (zone == DragZone.BRIGHTNESS) levels.start()
                             return@detectVerticalDragGestures
                         }
                         dragging = true

@@ -263,7 +263,6 @@ object Korean {
         "Full screen" to "전체 화면",
         "You're done" to "모두 봤습니다",
         "Brightness" to "밝기",
-        "Volume" to "볼륨",
         "Comments" to "댓글",
         "Loading comments…" to "댓글을 불러오는 중…",
         "Couldn't load the comments. Tap to try again." to "댓글을 불러오지 못했습니다. 탭하여 다시 시도하세요.",

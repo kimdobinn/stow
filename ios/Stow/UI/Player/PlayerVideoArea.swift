@@ -4,8 +4,8 @@ import SwiftUI
 /// The video with YouTube-style controls: tap to show or hide them, double-tap a side to skip
 /// 5 s (taps in a row add up), hold for 2×, drag the bar to seek (with the frame there: from the
 /// file for a downloaded video, from YouTube's storyboard for a stream), drag the video down to
-/// shrink it, up for full screen. In full screen, dragging up or down the left side changes the
-/// brightness, the right side the volume (`PlayerLevels`). Chapters break the bar into parts and name the one playing.
+/// shrink it, up for full screen. In full screen, dragging up or down the left half changes the
+/// brightness (`PlayerLevels`), and down the right half leaves full screen. Chapters break the bar into parts and name the one playing.
 /// While a stream loads, its thumbnail shows (dimmed) instead of black; "Listen only" shows it
 /// the whole time.
 struct PlayerVideoArea: View {
@@ -33,7 +33,7 @@ struct PlayerVideoArea: View {
     /// The chapters sheet (from the chapter's name by the time).
     @State private var chaptersOpen = false
 
-    /// The brightness and volume, in full screen.
+    /// The brightness, in full screen.
     @State private var levels = PlayerLevels()
 
     /// The break between chapters on the bar, in points.
@@ -57,9 +57,6 @@ struct PlayerVideoArea: View {
                 if controller.isListening, !visible, !controller.isHolding, scrubbing == nil { listenBadge }
                 VideoGestures(onTap: { tapped($0, $1) }, onHold: held, onDrag: dragged, onDragEnd: dragEnded,
                               levels: fullScreen ? levels : nil, onLevelDrag: levelDragged)
-                if fullScreen {
-                    HiddenVolumeView(levels: levels).frame(width: 0, height: 0)
-                }
                 if let skip { skipBadge(skip, width: proxy.size.width) }
                 if controller.isHolding { holdBadge }
                 if controller.isBuffering, !controller.isResolving, scrubbing == nil {
@@ -112,7 +109,7 @@ struct PlayerVideoArea: View {
             // Paused from elsewhere (Picture in Picture, the lock screen, a call): the controls fade in.
             if !playing { withAnimation(Motion.controlsIn) { visible = true } }
         }
-        .onChange(of: fullScreen, initial: true) { _, on in if on { levels.start() } else { levels.stop() } }
+        .onChange(of: fullScreen) { _, on in if !on { levels.stop() } }
         .onDisappear { levels.stop() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in levels.leaveApp() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in levels.returnToApp() }

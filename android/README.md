@@ -75,8 +75,8 @@ in to YouTube on the phone is optional (Home, Subscriptions, members-only videos
   (about 0.2 s). yt-dlp (2-3 s) takes over when that isn't answered: members-only, live, refusals.
   Chapters and seek previews don't come with it and are looked up once the video plays. "Sign in to
   confirm you're not a bot" stops looking ahead for 10 min.
-- Full screen (`ui/ScreenLevels.kt`): a drag up or down sets the brightness on the left third and
-  the volume on the right; down the middle leaves full screen.
+- Full screen (`ui/ScreenLevels.kt`): a drag up or down the left half sets the brightness; down
+  the right half leaves full screen.
 - HTTP 429/5xx stops every automatic read for 30 min, doubling up to 4 h (pull ignores it).
 - Sign-in: `ui/SignInScreen.kt` (WebView with Chrome's user agent, no `X-Requested-With`; the
   cookies go to the vault and the web view is wiped) or a cookies.txt file from a desktop browser.

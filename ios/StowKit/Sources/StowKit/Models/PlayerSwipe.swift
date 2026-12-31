@@ -2,10 +2,9 @@ import CoreGraphics
 import Foundation
 
 /// What a finger moving up or down on the full-screen video does, by where it started: the left
-/// third is the screen's brightness, the right third the volume, and the middle drags the video
-/// out of full screen.
+/// half is the screen's brightness, and the right half drags the video out of full screen.
 public enum PlayerSwipe: Hashable, Sendable {
-    case brightness, volume, leave
+    case brightness, leave
 
     /// The share of the height that takes a level from nothing to full.
     public static let travel: CGFloat = 0.75
@@ -13,19 +12,18 @@ public enum PlayerSwipe: Hashable, Sendable {
     public static let topEdge: CGFloat = 40
     /// …and to the bottom, to the seek bar and iOS's home swipe.
     public static let bottomEdge: CGFloat = 64
-    /// How many times further up or down than sideways the finger must go to change a level.
+    /// How many times further up or down than sideways the finger must go to change the brightness.
     public static let steepness: CGFloat = 2
 
     /// nil: nothing (too near an edge, or too much sideways). `motion` is the finger's speed or
-    /// distance as it starts; `size` the video area's. The middle asks only for more up or down than
-    /// sideways, as outside full screen.
+    /// distance as it starts; `size` the video area's. The right half asks only for more up or down
+    /// than sideways, as outside full screen.
     public static func starting(at start: CGPoint, motion: CGVector, in size: CGSize) -> PlayerSwipe? {
         guard size.width > 0, size.height > 0 else { return nil }
         let up = abs(motion.dy), across = abs(motion.dx)
-        let side: PlayerSwipe = start.x < size.width / 3 ? .brightness : start.x > size.width * 2 / 3 ? .volume : .leave
-        if side == .leave { return up > across ? .leave : nil }
+        if start.x >= size.width / 2 { return up > across ? .leave : nil }
         guard start.y >= topEdge, start.y <= size.height - bottomEdge, up > across * steepness else { return nil }
-        return side
+        return .brightness
     }
 }
 
