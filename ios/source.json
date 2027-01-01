@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.18",
+          "buildVersion": "21",
+          "date": "2027-01-02",
+          "localizedDescription": "View counts under every video, next to the channel and date: Home, Subscriptions, search, channel pages and the watch page.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.18/Stow-0.2.18.ipa",
+          "size": 16781827,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.17",
           "buildVersion": "20",
           "date": "2026-12-31",
