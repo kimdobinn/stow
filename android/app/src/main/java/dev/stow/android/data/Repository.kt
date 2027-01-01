@@ -119,11 +119,13 @@ class Repository(private val context: Context) {
             if (video.id in result) continue
             result[video.id] = VideoItem(video, local[video.id], video.id in watchedHere, onlyInYouTubeFeeds = true, fromSearch = true)
         }
-        // YouTube's feeds know the length of videos the channels' own (RSS) don't.
-        fun Video.withFeedDuration() = if (durationSeconds == null) copy(durationSeconds = result[id]?.video?.durationSeconds) else this
+        // YouTube's feeds know the length of videos the channels' own (RSS) don't, and are read more often.
+        fun Video.withFeed(): Video = result[id]?.video?.let {
+            copy(durationSeconds = durationSeconds ?: it.durationSeconds, viewCount = Video.newerViews(viewCount, it.viewCount))
+        } ?: this
         for (channel in channels) {
             for (recent in channel.recent) {
-                result[recent.video.id] = VideoItem(recent.video.withFeedDuration(), local[recent.video.id], recent.watched || recent.video.id in watchedHere)
+                result[recent.video.id] = VideoItem(recent.video.withFeed(), local[recent.video.id], recent.watched || recent.video.id in watchedHere)
             }
         }
         // Downloads nothing else mentions stay listed; so do older ones that don't know what they

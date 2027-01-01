@@ -46,7 +46,8 @@ public enum YouTubeListing {
                 thumbnailURL: widest?.string("url") ?? "https://i.ytimg.com/vi/\(id)/hqdefault.jpg",
                 isMembersOnly: o.string("availability") == "subscriber_only",
                 liveStatus: live,
-                durationSeconds: o.int("duration")
+                durationSeconds: o.int("duration"),
+                viewCount: o.int("view_count")
             )
             return video.isShort ? nil : video
         }

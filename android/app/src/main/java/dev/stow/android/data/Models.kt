@@ -174,6 +174,7 @@ object YouTubeListing {
             isMembersOnly = o.optString("availability") == "subscriber_only",
             liveStatus = live,
             durationSeconds = if (o.has("duration") && !o.isNull("duration")) o.optDouble("duration").toLong() else null,
+            viewCount = if (o.has("view_count") && !o.isNull("view_count")) o.optDouble("view_count").takeIf { !it.isNaN() }?.toLong() else null,
         )
     }
 }
@@ -193,6 +194,7 @@ object VideoJson {
         put("isMembersOnly", video.isMembersOnly)
         put("liveStatus", if (video.isPastStream) "wasLive" else video.liveStatus ?: "none")
         put("duration", video.durationSeconds ?: JSONObject.NULL)
+        put("viewCount", video.viewCount ?: JSONObject.NULL)
     }
 
     fun decode(o: JSONObject): Video? {
@@ -212,6 +214,7 @@ object VideoJson {
                 else -> live
             },
             durationSeconds = if (o.has("duration") && !o.isNull("duration")) o.optDouble("duration").toLong() else null,
+            viewCount = if (o.has("viewCount") && !o.isNull("viewCount")) o.optLong("viewCount") else null,
         )
     }
 }

@@ -110,6 +110,8 @@ private final class FeedDelegate: NSObject, XMLParserDelegate {
             thumbnail = nil
         case "media:thumbnail":
             thumbnail = attributes["url"]
+        case "media:statistics":
+            if let views = attributes["views"] { entry?["views"] = views }
         default:
             break
         }
@@ -153,7 +155,9 @@ private final class FeedDelegate: NSObject, XMLParserDelegate {
             publishedAt: entry["published"].flatMap(dateFormatter.date(from:)),
             thumbnailURL: thumbnail,
             isMembersOnly: false,
-            liveStatus: "unknown"
+            liveStatus: "unknown",
+            // A new video's feed says 0 for a while, whatever it has.
+            viewCount: entry["views"].flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
         )
     }
 }

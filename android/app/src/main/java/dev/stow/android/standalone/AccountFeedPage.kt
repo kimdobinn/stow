@@ -163,6 +163,10 @@ object AccountFeedParser {
             isMembersOnly = membersOnly,
             liveStatus = if (age.contains("streamed", true)) "was_live" else null,
             durationSeconds = durationText?.let(::durationSeconds),
+            // After the channel: "11K", read aloud as "11 thousand views".
+            viewCount = parts.drop(1).firstNotNullOfOrNull { part ->
+                viewCount(part.optString("accessibilityLabel")) ?: viewCount(part.optJSONObject("text")?.optString("content").orEmpty())
+            },
         )
         return video to avatar
     }
@@ -185,6 +189,7 @@ object AccountFeedParser {
             isMembersOnly = "BADGE_STYLE_TYPE_MEMBERS_ONLY" in badges,
             liveStatus = if (age.contains("streamed", true)) "was_live" else null,
             durationSeconds = o.optJSONObject("lengthText")?.let(::text)?.let(::durationSeconds),
+            viewCount = listOf("viewCountText", "shortViewCountText").firstNotNullOfOrNull { key -> o.optJSONObject(key)?.let(::text)?.let(::viewCount) },
         )
         val avatar = o.path("channelThumbnailSupportedRenderers", "channelThumbnailWithLinkRenderer", "thumbnail")?.let(::largest)
         return video to avatar
@@ -215,6 +220,22 @@ object AccountFeedParser {
         return count * unit
     }
 
+    /** "11 thousand views", "1.2M views", "1,234 views", "1 view", "No views"; null for anything else ("669 watching"). */
+    fun viewCount(text: String): Long? {
+        val lowered = text.trim().lowercase()
+        if (lowered == "no views") return 0
+        val match = VIEWS.matchEntire(lowered) ?: return null
+        val number = match.groupValues[1].replace(",", "").toBigDecimalOrNull() ?: return null
+        val unit = when (match.groupValues[2]) {
+            "k", "thousand" -> 1_000L
+            "m", "million" -> 1_000_000L
+            "b", "billion" -> 1_000_000_000L
+            else -> 1L
+        }
+        return number.multiply(unit.toBigDecimal()).toLong()
+    }
+
+    private val VIEWS = Regex("""(\d[\d,]*(?:\.\d+)?)\s*(k|m|b|thousand|million|billion)?\s+views?""")
     private val LONG_AGE = Regex("""(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago""")
     private val SHORT_AGE = Regex("""(\d+)\s*(mo|min|s|m|h|d|w|y)\s+ago""")
 

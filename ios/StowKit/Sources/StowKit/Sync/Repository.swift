@@ -320,15 +320,16 @@ public final class Repository {
         }
         for video in feeds.recommended + feeds.subscriptions where result[video.id] == nil { put(video) }
         for video in searched where result[video.id] == nil { put(video, fromSearch: true) }
-        // YouTube's feeds know the length of videos the channels' RSS feeds don't.
-        func withFeedDuration(_ video: Video) -> Video {
-            guard video.durationSeconds == nil else { return video }
+        // YouTube's feeds know the length of videos the channels' RSS feeds don't, and are read more often.
+        func withFeed(_ video: Video) -> Video {
+            guard let inFeed = result[video.id]?.video else { return video }
             var video = video
-            video.durationSeconds = result[video.id]?.video.durationSeconds
+            video.durationSeconds = video.durationSeconds ?? inFeed.durationSeconds
+            video.viewCount = Video.newerViews(video.viewCount, inFeed.viewCount)
             return video
         }
         for channel in channels {
-            for video in channel.recent { put(withFeedDuration(video), onlyInYouTubeFeeds: false) }
+            for video in channel.recent { put(withFeed(video), onlyInYouTubeFeeds: false) }
         }
         // Downloads nothing else mentions any more (the search they came from is gone, say) stay
         // listed, so they can still be played and deleted; ones from before downloads knew their

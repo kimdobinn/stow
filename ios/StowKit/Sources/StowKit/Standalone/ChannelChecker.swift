@@ -221,7 +221,8 @@ public struct ChannelChecker: Sendable {
                          title: original?.title ?? entry.string("title") ?? id,
                          publishedAt: original?.publishedAt ?? entry.number("timestamp").map(Date.init(epochSeconds:)),
                          thumbnailURL: original?.thumbnailURL ?? "https://i.ytimg.com/vi/\(id)/hqdefault.jpg",
-                         isMembersOnly: false, liveStatus: "wasLive", durationSeconds: entry.int("duration"))
+                         isMembersOnly: false, liveStatus: "wasLive", durationSeconds: entry.int("duration"),
+                         viewCount: Video.newerViews(original?.viewCount, entry.int("view_count")))
         }
     }
 
@@ -298,7 +299,8 @@ public struct ChannelChecker: Sendable {
                          thumbnailURL: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg",
                          isMembersOnly: true,
                          liveStatus: liveStatus(entry.string("live_status")),
-                         durationSeconds: entry.int("duration"))
+                         durationSeconds: entry.int("duration"),
+                         viewCount: entry.int("view_count"))
         }
     }
 
@@ -321,6 +323,7 @@ public struct ChannelChecker: Sendable {
             corrected.title = original.title
             corrected.publishedAt = original.publishedAt ?? video.publishedAt
             corrected.channelTitle = original.channelTitle
+            corrected.viewCount = Video.newerViews(original.viewCount, video.viewCount)
             return corrected
         }
     }
@@ -363,6 +366,7 @@ public enum RecentMerge {
                 ? old?.publishedAt ?? video.publishedAt ?? foundAt
                 : video.publishedAt ?? old?.publishedAt ?? foundAt
             fresh.duration = video.durationSeconds ?? old?.duration
+            fresh.viewCount = Video.newerViews(video.viewCount, old?.viewCount)
             fresh.thumbnailURL = video.thumbnailURL ?? old?.thumbnailURL
             byId[video.id] = fresh
         }

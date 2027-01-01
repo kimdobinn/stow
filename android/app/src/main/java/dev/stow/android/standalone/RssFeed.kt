@@ -92,6 +92,7 @@ object RssFeed {
             when (name) {
                 "entry" -> { entry = HashMap(); thumbnail = null }
                 "thumbnail" -> if (entry != null) thumbnail = attributes.getValue("url")
+                "statistics" -> attributes.getValue("views")?.let { entry?.put("views", it) }
             }
         }
 
@@ -129,6 +130,8 @@ object RssFeed {
                 title = e["title"] ?: id,
                 publishedAt = e["published"]?.let { runCatching { Date.from(OffsetDateTime.parse(it).toInstant()) }.getOrNull() },
                 thumbnailUrl = thumbnail, isMembersOnly = false, liveStatus = null,
+                // A new video's feed says 0 for a while, whatever it has.
+                viewCount = e["views"]?.toLongOrNull()?.takeIf { it > 0 },
             )
         }
     }

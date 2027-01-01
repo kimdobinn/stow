@@ -51,6 +51,10 @@ import Testing
         #expect(Format.meta(members, now: now) == "Channel · Members only")
         #expect(Format.meta(members, withDuration: true, now: now) == "Channel · 4:12 · Members only")
         #expect(Format.metaWithoutChannel(members, now: now) == "Members only")
+        var watched = video(published: now.addingTimeInterval(-3 * 86_400))
+        watched.viewCount = 1_234_567
+        #expect(Format.meta(item(watched), now: now) == "Channel · 1.2M views · 3 days ago")
+        #expect(Format.metaWithoutChannel(item(watched), now: now) == "1.2M views · 3 days ago")
     }
 }
 

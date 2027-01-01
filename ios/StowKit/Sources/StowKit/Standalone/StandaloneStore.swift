@@ -13,6 +13,7 @@ public struct StoredVideo: Codable, Hashable, Sendable {
     public var liveStatus: String
     /// Seconds.
     public var duration: Int?
+    public var viewCount: Int?
     /// When Stow first saw it; undated videos take it as their date.
     public var foundAt: Date?
 
@@ -26,13 +27,14 @@ public struct StoredVideo: Codable, Hashable, Sendable {
         isMembersOnly = video.isMembersOnly
         liveStatus = video.isPastStream ? "wasLive" : video.liveStatus == "unknown" ? "unknown" : "none"
         duration = video.durationSeconds
+        viewCount = video.viewCount
         self.foundAt = foundAt
     }
 
     public var video: Video {
         Video(id: id, channelId: channelId, channelTitle: channelTitle, title: title, publishedAt: publishedAt,
               thumbnailURL: thumbnailURL, isMembersOnly: isMembersOnly,
-              liveStatus: liveStatus == "none" ? nil : liveStatus, durationSeconds: duration)
+              liveStatus: liveStatus == "none" ? nil : liveStatus, durationSeconds: duration, viewCount: viewCount)
     }
 
     public init(from decoder: Decoder) throws {
@@ -46,6 +48,7 @@ public struct StoredVideo: Codable, Hashable, Sendable {
         isMembersOnly = (try? c.decodeIfPresent(Bool.self, forKey: .isMembersOnly)) ?? false
         liveStatus = (try? c.decodeIfPresent(String.self, forKey: .liveStatus)) ?? "none"
         duration = (try? c.decodeIfPresent(Double.self, forKey: .duration)).map { Int($0) }
+        viewCount = try? c.decodeIfPresent(Int.self, forKey: .viewCount)
         foundAt = try? c.decodeIfPresent(Date.self, forKey: .foundAt)
     }
 }

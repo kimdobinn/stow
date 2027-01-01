@@ -27,9 +27,12 @@ public struct Video: Hashable, Codable, Sendable, Identifiable {
     public var liveStatus: String?
     /// Known up front only for videos from YouTube's own feeds and lists.
     public var durationSeconds: Int?
+    /// As its list last gave it (YouTube's pages round it: "11K views"); nil when none did.
+    public var viewCount: Int?
 
     public init(id: String, channelId: String, channelTitle: String, title: String, publishedAt: Date?,
-                thumbnailURL: String?, isMembersOnly: Bool, liveStatus: String? = nil, durationSeconds: Int? = nil) {
+                thumbnailURL: String?, isMembersOnly: Bool, liveStatus: String? = nil, durationSeconds: Int? = nil,
+                viewCount: Int? = nil) {
         self.id = id
         self.channelId = channelId
         self.channelTitle = channelTitle
@@ -39,6 +42,13 @@ public struct Video: Hashable, Codable, Sendable, Identifiable {
         self.isMembersOnly = isMembersOnly
         self.liveStatus = liveStatus
         self.durationSeconds = durationSeconds
+        self.viewCount = viewCount
+    }
+
+    /// Two lists' counts for one video: views only go up, so the higher is the newer (or the less rounded).
+    static func newerViews(_ a: Int?, _ b: Int?) -> Int? {
+        guard let a, let b else { return a ?? b }
+        return max(a, b)
     }
 
     public var watchURL: URL { URL(string: "https://www.youtube.com/watch?v=\(id)")! }

@@ -21,6 +21,8 @@ class RssFeedTest {
         assertEquals("https://i1.ytimg.com/vi/vid00000001/hqdefault.jpg", first.thumbnailUrl)
         assertEquals(false, first.isMembersOnly)
         assertNull("RSS can't tell", first.liveStatus)
+        assertEquals(4_321L, first.viewCount)
+        assertNull("0 is a feed that doesn't know yet", videos[1].viewCount)
         assertEquals("Test Channel (entry)", videos[1].channelTitle)
     }
 

@@ -523,10 +523,7 @@ fun PlayerScreen(
                 Spacer(Modifier.height(4.dp))
                 // Views, likes and when, once the details are here (until then, what the list knew).
                 Text(if (details != null) WatchText.meta(current.video, details)
-                     else listOf(Format.whenText(current),
-                            current.durationMs.takeIf { it > 0 }?.let(Format::duration) ?: "",
-                            if (current.video.isMembersOnly) tr("Members only") else "")
-                         .filter { it.isNotEmpty() }.joinToString(" · "),
+                     else Format.metaWithoutChannel(current, withDuration = true),
                      style = StowType.footnote, color = Stow.colors.secondaryText,
                      modifier = Modifier.animateContentSize(tween(Motion.SHORT)))
             }

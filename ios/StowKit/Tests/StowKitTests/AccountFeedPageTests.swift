@@ -17,6 +17,9 @@ private let channelB = "UC" + String(repeating: "b", count: 22)
         #expect(first.channelTitle == "Ay")
         #expect(first.title == "First video")
         #expect(first.durationSeconds == 754)
+        #expect(first.viewCount == 11_000)
+        #expect(page.videos[1].viewCount == nil)
+        #expect(page.videos.last?.viewCount == 1_234)
         #expect(first.publishedAt == now.addingTimeInterval(-3 * 86_400))
         #expect(first.thumbnailURL == "https://i.ytimg.com/vi/video000001/hq720.jpg")
         #expect(!first.isMembersOnly)
@@ -48,6 +51,19 @@ private let channelB = "UC" + String(repeating: "b", count: 22)
         #expect(AccountFeedParser.durationSeconds("0:59") == 59)
         #expect(AccountFeedParser.durationSeconds("1:02:03") == 3723)
         #expect(AccountFeedParser.durationSeconds("LIVE") == nil)
+    }
+
+    @Test func views() {
+        #expect(AccountFeedParser.viewCount("11 thousand views") == 11_000)
+        #expect(AccountFeedParser.viewCount("2.6 million views") == 2_600_000)
+        #expect(AccountFeedParser.viewCount("1.3B views") == 1_300_000_000)
+        #expect(AccountFeedParser.viewCount("1,234,567 views") == 1_234_567)
+        #expect(AccountFeedParser.viewCount("950 views") == 950)
+        #expect(AccountFeedParser.viewCount("1 view") == 1)
+        #expect(AccountFeedParser.viewCount("No views") == 0)
+        for other in ["669 watching", "3 days ago", "11K", "A channel of views", ""] {
+            #expect(AccountFeedParser.viewCount(other) == nil)
+        }
     }
 
     @Test func readsEachPageWithTheCookies() async throws {
@@ -415,7 +431,7 @@ enum AccountFeedPages {
             #"""
             {"richItemRenderer":{"content":{"videoRenderer":{"videoId":"oldstyle001","title":{"runs":[{"text":"Old style"}]},
               "ownerText":{"runs":[{"text":"Bee","navigationEndpoint":{"browseEndpoint":{"browseId":"\#(channelB)"}}}]},
-              "publishedTimeText":{"simpleText":"1 month ago"},"lengthText":{"simpleText":"1:02:03"},
+              "publishedTimeText":{"simpleText":"1 month ago"},"viewCountText":{"simpleText":"1,234 views"},"lengthText":{"simpleText":"1:02:03"},
               "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/oldstyle001/hqdefault.jpg","width":480}]}}}}}
             """#,
         ]

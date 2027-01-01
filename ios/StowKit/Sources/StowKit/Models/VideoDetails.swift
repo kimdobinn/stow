@@ -200,9 +200,9 @@ public extension Video {
 }
 
 public extension Format {
-    /// "1 view", "950 views", "1.2M views", as YouTube writes them under a video.
+    /// "No views", "1 view", "950 views", "1.2M views", as YouTube writes them under a video.
     static func views(_ count: Int) -> String {
-        count == 1 ? tr("1 view") : tr("%@ views", shortCount(count))
+        count == 0 ? tr("No views") : count == 1 ? tr("1 view") : tr("%@ views", shortCount(count))
     }
 
     /// "1 like", "45K likes".

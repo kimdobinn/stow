@@ -148,7 +148,11 @@ public enum AccountFeedParser {
             thumbnailURL: path(o, "contentImage", "thumbnailViewModel", "image").flatMap(largest) ?? thumbnail(id),
             isMembersOnly: membersOnly,
             liveStatus: age.lowercased().contains("streamed") ? "was_live" : nil,
-            durationSeconds: durationText.flatMap(durationSeconds)
+            durationSeconds: durationText.flatMap(durationSeconds),
+            // After the channel: "11K", read aloud as "11 thousand views".
+            viewCount: parts.dropFirst().lazy.compactMap { part in
+                viewCount(string(part, "accessibilityLabel")) ?? path(part, "text").flatMap { viewCount(string($0, "content")) }
+            }.first
         )
         return (video, avatarImage.flatMap(largest))
     }
@@ -174,7 +178,8 @@ public enum AccountFeedParser {
             thumbnailURL: path(o, "thumbnail").flatMap(largest) ?? thumbnail(id),
             isMembersOnly: badges.contains("BADGE_STYLE_TYPE_MEMBERS_ONLY"),
             liveStatus: age.lowercased().contains("streamed") ? "was_live" : nil,
-            durationSeconds: path(o, "lengthText").map(text).flatMap(durationSeconds)
+            durationSeconds: path(o, "lengthText").map(text).flatMap(durationSeconds),
+            viewCount: (path(o, "viewCountText").map(text)).flatMap(viewCount) ?? (path(o, "shortViewCountText").map(text)).flatMap(viewCount)
         )
         let avatar = path(o, "channelThumbnailSupportedRenderers", "channelThumbnailWithLinkRenderer", "thumbnail").flatMap(largest)
         return (video, avatar)
@@ -209,6 +214,23 @@ public enum AccountFeedParser {
         return count * unit
     }
 
+    /// "11 thousand views", "1.2M views", "1,234 views", "1 view", "No views"; nil for anything else ("669 watching").
+    public static func viewCount(_ text: String) -> Int? {
+        let lowered = text.trimmingCharacters(in: .whitespaces).lowercased()
+        if lowered == "no views" { return 0 }
+        guard let match = views.firstMatch(in: lowered, range: NSRange(lowered.startIndex..., in: lowered)),
+              let numberRange = Range(match.range(at: 1), in: lowered),
+              let number = Double(lowered[numberRange].replacingOccurrences(of: ",", with: "")), number < 1e15 else { return nil }
+        let unit: Double = switch Range(match.range(at: 2), in: lowered).map({ lowered[$0] }) {
+        case "k", "thousand": 1_000
+        case "m", "million": 1_000_000
+        case "b", "billion": 1_000_000_000
+        default: 1
+        }
+        return Int((number * unit).rounded())
+    }
+
+    nonisolated(unsafe) private static let views = try! NSRegularExpression(pattern: #"^(\d[\d,]*(?:\.\d+)?)\s*(k|m|b|thousand|million|billion)?\s+views?$"#)
     nonisolated(unsafe) private static let longAge = try! NSRegularExpression(pattern: #"(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago"#)
     nonisolated(unsafe) private static let shortAge = try! NSRegularExpression(pattern: #"(\d+)\s*(mo|min|s|m|h|d|w|y)\s+ago"#)
 

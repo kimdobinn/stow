@@ -131,6 +131,7 @@ import Testing
     }
 
     @Test func countsAsYouTubeWritesThem() {
+        #expect(Format.views(0) == "No views")
         #expect(Format.views(1) == "1 view")
         #expect(Format.views(950) == "950 views")
         #expect(Format.views(1_234_567) == "1.2M views")

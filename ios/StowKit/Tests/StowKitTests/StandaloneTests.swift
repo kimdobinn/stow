@@ -145,6 +145,8 @@ import Testing
         #expect(first.publishedAt == ISO8601DateFormatter().date(from: "2026-11-20T15:00:00Z"))
         #expect(first.thumbnailURL == "https://i1.ytimg.com/vi/vid00000001/hqdefault.jpg")
         #expect(first.liveStatus == "unknown")
+        #expect(first.viewCount == 4_321)
+        #expect(videos[1].viewCount == nil)
         #expect(!first.isMembersOnly)
         #expect(throws: (any Error).self) { try RSSFeed.parse(Data("<html/>".utf8)) }
     }
@@ -576,6 +578,19 @@ import Testing
         // Seen again undated: keeps its first date.
         let later = RecentMerge.merge(merged, with: [video("undated0001", days: nil)], now: now.addingTimeInterval(3600), cap: 30)
         #expect(later.first { $0.id == "undated0001" }?.publishedAt == now)
+    }
+
+    @Test func theHigherViewCountIsTheNewer() {
+        func merged(_ stored: [StoredVideo], _ views: Int?) -> [StoredVideo] {
+            var fresh = video("views000001", days: 1)
+            fresh.viewCount = views
+            return RecentMerge.merge(stored, with: [fresh], now: now, cap: 30)
+        }
+        let stored = merged([], 11_432)
+        #expect(merged(stored, 12_000).first?.viewCount == 12_000)
+        #expect(merged(stored, 11_000).first?.viewCount == 11_432)
+        #expect(merged(stored, nil).first?.viewCount == 11_432)
+        #expect(stored.first?.video.viewCount == 11_432)
     }
 
     @Test func approximateDatesNeverReplaceAKnownOne() {

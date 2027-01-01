@@ -179,6 +179,7 @@ object PastStreams {
                 thumbnailUrl = original?.thumbnailUrl ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg",
                 isMembersOnly = false, liveStatus = "wasLive",
                 durationSeconds = YouTubeJson.double(e, "duration")?.toLong(),
+                viewCount = Video.newerViews(original?.viewCount, YouTubeJson.double(e, "view_count")?.toLong()),
             )
         }
     }
@@ -220,6 +221,7 @@ object Members {
                     isMembersOnly = true,
                     liveStatus = liveStatus(YouTubeJson.string(e, "live_status")),
                     durationSeconds = YouTubeJson.double(e, "duration")?.toLong(),
+                    viewCount = YouTubeJson.double(e, "view_count")?.toLong(),
                 )
             }
     }
@@ -238,7 +240,8 @@ object Members {
         val byId = feed.associateBy { it.id }
         return videos.map { v ->
             val original = byId[v.id] ?: return@map v
-            v.copy(title = original.title, publishedAt = original.publishedAt ?: v.publishedAt, channelTitle = original.channelTitle)
+            v.copy(title = original.title, publishedAt = original.publishedAt ?: v.publishedAt, channelTitle = original.channelTitle,
+                   viewCount = Video.newerViews(original.viewCount, v.viewCount))
         }
     }
 }
@@ -267,6 +270,7 @@ object Merge {
             video = video.copy(publishedAt = if (fresh.id in approximate) known ?: fresh.publishedAt ?: Date(foundAt)
                                              else fresh.publishedAt ?: known ?: Date(foundAt))
             if (video.durationSeconds == null) video = video.copy(durationSeconds = old?.video?.durationSeconds)
+            video = video.copy(viewCount = Video.newerViews(video.viewCount, old?.video?.viewCount))
             if (video.thumbnailUrl == null) video = video.copy(thumbnailUrl = old?.video?.thumbnailUrl)
             if (video.liveStatus == null && old?.video?.isPastStream == true) video = video.copy(liveStatus = old.video.liveStatus)
             byId[fresh.id] = RecentEntry(video, foundAt)

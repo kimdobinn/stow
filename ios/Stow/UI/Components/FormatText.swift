@@ -3,17 +3,15 @@ import StowKit
 
 /// The text the Android app shows under a video (ui/Format.kt), on top of StowKit's `Format`.
 extension Format {
-    /// "Channel · 3 days ago" (· "4:12" in calm mode) (· "Members only").
+    /// "Channel · 1.2M views · 3 days ago", as on YouTube, only what's known (· "4:12" in calm mode) (· "Members only").
     static func meta(_ item: VideoItem, withDuration: Bool = false, now: Date = .now) -> String {
-        [item.video.channelTitle, whenText(item, now: now),
-         withDuration && item.durationMs > 0 ? duration(ms: item.durationMs) : "",
-         item.video.isMembersOnly ? tr("Members only") : ""]
+        [item.video.channelTitle, metaWithoutChannel(item, withDuration: withDuration, now: now)]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// Without the channel (on a channel's own page): "3 days ago · Members only".
+    /// Without the channel (on a channel's own page): "1.2M views · 3 days ago · Members only".
     static func metaWithoutChannel(_ item: VideoItem, withDuration: Bool = false, now: Date = .now) -> String {
-        [whenText(item, now: now),
+        [item.video.viewCount.map(views) ?? "", whenText(item, now: now),
          withDuration && item.durationMs > 0 ? duration(ms: item.durationMs) : "",
          item.video.isMembersOnly ? tr("Members only") : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")

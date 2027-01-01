@@ -381,7 +381,8 @@ struct VideoCard: View {
                     Text(Format.meta(item, withDuration: calm))
                         .font(.footnote)
                         .foregroundStyle(colors.secondaryText)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                     if item.isDownloading || item.state == .failed {
                         DownloadStatus(item: item)
                     }

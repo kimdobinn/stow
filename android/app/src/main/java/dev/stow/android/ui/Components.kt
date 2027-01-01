@@ -415,7 +415,8 @@ fun VideoCard(item: VideoItem, avatarUrl: String?, actions: VideoActions, modifi
                 Text(plain(item.video.title), style = StowType.headline, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 2,
                      overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
                 Spacer(Modifier.height(3.dp))
-                Text(Format.meta(item, withDuration = calm), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 1)
+                Text(Format.meta(item, withDuration = calm), style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2,
+                     overflow = TextOverflow.Ellipsis)
                 if (item.isDownloading || item.state == DownloadState.FAILED) {
                     Spacer(Modifier.height(3.dp))
                     DownloadStatus(item)
@@ -528,8 +529,7 @@ fun VideoRow(item: VideoItem, actions: VideoActions, showChannel: Boolean = true
                  overflow = TextOverflow.Ellipsis, color = Stow.colors.text)
             Spacer(Modifier.height(3.dp))
             Text(if (showChannel) Format.meta(item, withDuration = calm)
-                 else listOfNotNull(Format.whenText(item).ifEmpty { null }, item.durationMs.takeIf { calm && it > 0 }?.let(Format::duration),
-                                    tr("Members only").takeIf { item.video.isMembersOnly }).joinToString(" · "),
+                 else Format.metaWithoutChannel(item, withDuration = calm),
                  style = StowType.footnote, color = Stow.colors.secondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
             DownloadStatus(item)

@@ -28,7 +28,7 @@ object WatchText {
 
     /** Under the title: "1.2M views · 45K likes · 3 years ago" (only what's known). */
     fun meta(video: Video, details: VideoDetails?, now: Long = System.currentTimeMillis()): String =
-        listOfNotNull(details?.viewCount?.let(::views), details?.likeCount?.takeIf { it > 0 }?.let(::likes),
+        listOfNotNull((details?.viewCount ?: video.viewCount)?.let(::views), details?.likeCount?.takeIf { it > 0 }?.let(::likes),
                       ago(video, details, now).takeIf { it.isNotEmpty() },
                       tr("Members only").takeIf { video.isMembersOnly })
             .joinToString(" · ")

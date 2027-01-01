@@ -491,6 +491,7 @@ public enum Korean {
         "Relevance": "관련성",
         "View count": "조회수",
         "Auto": "자동",
+        "No views": "조회수 없음",
         "1 view": "조회수 1회",
         "%@ views": "조회수 %@회",
         "1 like": "좋아요 1개",

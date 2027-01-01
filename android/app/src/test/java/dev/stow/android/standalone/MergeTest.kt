@@ -51,6 +51,14 @@ class MergeTest {
         assertEquals(3600L, merged[0].video.durationSeconds)
     }
 
+    @Test fun theHigherViewCountIsTheNewer() {
+        val stored = Merge.recent(emptyList(), listOf(video("a", 5).copy(viewCount = 11_432)), channel, now)
+        fun views(count: Long?) = Merge.recent(stored, listOf(video("a", 5).copy(viewCount = count)), channel, now).single().video.viewCount
+        assertEquals(12_000L, views(12_000))
+        assertEquals("the page rounds down", 11_432L, views(11_000))
+        assertEquals(11_432L, views(null))
+    }
+
     @Test fun membersOnlyHideUntilWatchable() {
         val videos = listOf(video("pub", 1), video("m1", 2, members = true), video("m2", 3, members = true), video("m3", 4, members = true),
                             video("m4", 5, members = true))

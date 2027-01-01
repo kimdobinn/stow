@@ -27,6 +27,9 @@
    <media:content url="https://www.youtube.com/v/vid00000001?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
    <media:thumbnail url="https://i1.ytimg.com/vi/vid00000001/hqdefault.jpg" width="480" height="360"/>
    <media:description>A test video.</media:description>
+   <media:community>
+    <media:statistics views="4321"/>
+   </media:community>
   </media:group>
  </entry>
  <entry>
@@ -44,6 +47,9 @@
   <media:group>
    <media:title>Second video</media:title>
    <media:thumbnail url="https://i1.ytimg.com/vi/vid00000002/hqdefault.jpg" width="480" height="360"/>
+   <media:community>
+    <media:statistics views="0"/>
+   </media:community>
   </media:group>
  </entry>
 </feed>

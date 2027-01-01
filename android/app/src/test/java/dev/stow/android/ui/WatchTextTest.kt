@@ -30,6 +30,7 @@ class WatchTextTest {
         assertEquals("1.2M views · 45K likes · 3 years ago", WatchText.meta(video, details(), now))
         // Unknown counts are left out; without a date of its own, the list's.
         assertEquals("1 week ago", WatchText.meta(video, details(views = null, likes = null, at = null), now))
+        assertEquals("the list's count until then", "11K views · 1 week ago", WatchText.meta(video.copy(viewCount = 11_000), null, now))
         assertEquals("No views · 3 years ago · Members only",
                      WatchText.meta(video.copy(isMembersOnly = true), details(views = 0, likes = 0), now))
         assertEquals("Streamed 3 years ago", WatchText.ago(video.copy(liveStatus = "wasLive"), details(), now))

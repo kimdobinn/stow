@@ -5,7 +5,7 @@ import SwiftUI
 /// upload date from the details when known (exact), else the listing's rough one.
 enum WatchLine {
     static func line(_ item: VideoItem, details: VideoDetails?, length: Int, now: Date = .now) -> String {
-        [details?.viewCount.map(Format.views) ?? "", when(item, details: details, now: now),
+        [(details?.viewCount ?? item.video.viewCount).map(Format.views) ?? "", when(item, details: details, now: now),
          length > 0 ? Format.duration(ms: length) : "", item.video.isMembersOnly ? tr("Members only") : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }

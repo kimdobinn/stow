@@ -52,8 +52,8 @@ import Testing
         let details = VideoDetails(viewCount: 1_234_567, uploadedAt: now.addingTimeInterval(-3 * 365 * 86_400))
         #expect(WatchLine.line(item, details: details, length: 0, now: now).hasPrefix("1.2M views · 3 years ago"))
         #expect(WatchLine.line(item, details: details, length: 83_000, now: now).contains("1:23"))
-        // Without details: the listing's date, as before.
-        #expect(WatchLine.line(item, details: nil, length: 0, now: now) == Format.whenText(item, now: now)
+        // Without details: the listing's views and date.
+        #expect(WatchLine.line(item, details: nil, length: 0, now: now) == Format.views(try #require(item.video.viewCount)) + " · " + Format.whenText(item, now: now)
                 + (item.video.isMembersOnly ? " · Members only" : ""))
     }
 

@@ -13,12 +13,12 @@ import java.nio.file.Files
 import java.util.Date
 
 class StandaloneStoreTest {
-    private val video = Video("vid00000001", CHANNEL_A, "Test", "A video", Date(1_700_000_000_000L), "https://thumb", false, "wasLive", 3600)
+    private val video = Video("vid00000001", CHANNEL_A, "Test", "A video", Date(1_700_000_000_000L), "https://thumb", false, "wasLive", 3600, 12_345)
     private val state = StandaloneState(
         channels = listOf(FollowedChannel(CHANNEL_A, "Test", "@test", "https://avatar", 1), FollowedChannel(CHANNEL_B, "Other")),
         fetchedAt = mapOf(CHANNEL_A to FetchedAt(1, 2, 3)),
         recentVideos = mapOf(CHANNEL_A to listOf(RecentEntry(video, 5), RecentEntry(video.copy(id = "vid00000002", publishedAt = null, liveStatus = null,
-                                                                                               durationSeconds = null, thumbnailUrl = null, isMembersOnly = true), 6))),
+                                                                                               durationSeconds = null, viewCount = null, thumbnailUrl = null, isMembersOnly = true), 6))),
         groups = listOf(ChannelGroup("g1", "News", listOf(GroupChannel(CHANNEL_A, "Test")))),
         memberAccess = mapOf("a" to MemberAccess.Watchable, "b" to MemberAccess.Locked("Gold"), "c" to MemberAccess.Locked(null), "d" to MemberAccess.NowPublic),
         nonMemberChannels = mapOf(CHANNEL_B to 7),

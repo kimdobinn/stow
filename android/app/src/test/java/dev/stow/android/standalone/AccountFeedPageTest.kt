@@ -20,6 +20,9 @@ class AccountFeedPageTest {
         assertEquals("Ay", first.channelTitle)
         assertEquals("First video", first.title)
         assertEquals(754L, first.durationSeconds)
+        assertEquals(11_000L, first.viewCount)
+        assertNull("not every video says", page.videos[1].viewCount)
+        assertEquals(1_234L, page.videos.last().viewCount)
         assertEquals(now - 3 * 86_400_000L, first.publishedAt!!.time)
         assertEquals("https://i.ytimg.com/vi/video000001/hq720.jpg", first.thumbnailUrl)
         assertFalse(first.isMembersOnly)
@@ -51,6 +54,18 @@ class AccountFeedPageTest {
         assertEquals(59L, AccountFeedParser.durationSeconds("0:59"))
         assertEquals(3723L, AccountFeedParser.durationSeconds("1:02:03"))
         assertNull(AccountFeedParser.durationSeconds("LIVE"))
+    }
+
+    @Test fun views() {
+        fun views(text: String) = AccountFeedParser.viewCount(text)
+        assertEquals(11_000L, views("11 thousand views"))
+        assertEquals(2_600_000L, views("2.6 million views"))
+        assertEquals(1_300_000_000L, views("1.3B views"))
+        assertEquals(1_234_567L, views("1,234,567 views"))
+        assertEquals(950L, views("950 views"))
+        assertEquals(1L, views("1 view"))
+        assertEquals(0L, views("No views"))
+        for (other in listOf("669 watching", "3 days ago", "11K", "A channel of views", "")) assertNull(other, views(other))
     }
 
     @Test fun readsBothPagesWithTheCookies() = runBlocking {
@@ -215,7 +230,7 @@ object AccountFeedPages {
         {"richItemRenderer":{"content":{"shortsLockupViewModel":{"entityId":"shorts-shelf-item-ashort00002"}}}},
         {"richItemRenderer":{"content":{"videoRenderer":{"videoId":"oldstyle001","title":{"runs":[{"text":"Old style"}]},
           "ownerText":{"runs":[{"text":"Bee","navigationEndpoint":{"browseEndpoint":{"browseId":"$CHANNEL_B"}}}]},
-          "publishedTimeText":{"simpleText":"1 month ago"},"lengthText":{"simpleText":"1:02:03"},
+          "publishedTimeText":{"simpleText":"1 month ago"},"viewCountText":{"simpleText":"1,234 views"},"lengthText":{"simpleText":"1:02:03"},
           "thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/oldstyle001/hqdefault.jpg","width":480}]}}}}},
         ${next("next-1")}
     ]}}}}]}},
