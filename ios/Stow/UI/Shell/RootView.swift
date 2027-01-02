@@ -101,6 +101,7 @@ struct RouteView: View {
         case .search: SearchScreen()
         case .settings: SettingsScreen()
         case .videoSize: VideoSizeScreen()
+        case .videoTitles: VideoTitlesScreen()
         case .report: ReportScreen()
         case .ytdlp: YtDlpDebugView()
         case .account: SettingsScreen(tab: .account)

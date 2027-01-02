@@ -22,6 +22,7 @@ public final class Prefs {
         playbackSpeed = Self.playbackSpeeds.contains(speed) ? speed : 1
         streamQuality = defaults.string(forKey: Keys.streamQuality).flatMap(StreamQuality.init(rawValue:)) ?? .auto
         videoSize = defaults.string(forKey: Keys.videoSize).flatMap(VideoSize.init(rawValue:)) ?? .large
+        pickedTitleLanguage = defaults.string(forKey: Keys.titleLanguage).flatMap(TitleLanguage.init(rawValue:))
         language = defaults.string(forKey: Keys.language).flatMap(LanguageChoice.init(rawValue:)) ?? .system
         recentSearches = (defaults.stringArray(forKey: Keys.recentSearches) ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         watchedHere = Set(defaults.stringArray(forKey: Keys.watchedHere) ?? [])
@@ -79,8 +80,23 @@ public final class Prefs {
             } else {
                 defaults.removeObject(forKey: Keys.appleLanguages)
             }
+            onTitleLanguageChange?()
         }
     }
+
+    /// Which titles videos have: the channel's own or its English ones. Until one is picked it
+    /// goes by the app's language.
+    public var titleLanguage: TitleLanguage {
+        get { pickedTitleLanguage ?? .standard(korean: language.isKorean(phoneLanguages: LanguageChoice.phoneLanguages)) }
+        set {
+            pickedTitleLanguage = newValue
+            defaults.set(newValue.rawValue, forKey: Keys.titleLanguage)
+            onTitleLanguageChange?()
+        }
+    }
+    private var pickedTitleLanguage: TitleLanguage?
+    /// `titleLanguage` may have changed (the Repository rebuilds its items).
+    @ObservationIgnored var onTitleLanguageChange: (() -> Void)?
 
     // Recent searches
 
@@ -175,6 +191,7 @@ public final class Prefs {
         static let streamQuality = "streamQuality"
         static let videoSize = "videoSize"
         static let language = "language"
+        static let titleLanguage = "titleLanguage"
         static let appleLanguages = "AppleLanguages"
         static let expiredBannerClosed = "standaloneExpiredBannerClosed"
         static let signInPrompt = "standaloneSignInPrompt"

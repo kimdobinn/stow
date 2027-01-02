@@ -74,10 +74,10 @@ For trying the app in the simulator:
 | --- | --- |
 | `-demo` | Demo mode: sample channels and videos (the same as Android's `DemoData`), and nothing read from YouTube by itself. A file named `demo` in Application Support does the same. |
 | `-tab downloads\|subscriptions` | Opens on that tab. |
-| `-open settings,report,…` | Opens screens: `search`, `settings` (or `settings:<tab>`: `general`, `account`, `playback`, `downloads`, `about`), `video-size` (Settings › Video size), `report`, `groups`, `history`, `ytdlp`, `channel:<id>`, `group:<id>`, `playlist:<id\|first>`, `save:<video id>`, `update` (the update sheet, once a check finds one). |
+| `-open settings,report,…` | Opens screens: `search`, `settings` (or `settings:<tab>`: `general`, `account`, `playback`, `downloads`, `about`), `video-size` (Settings › Video size), `video-titles` (Settings › Video titles), `report`, `groups`, `history`, `ytdlp`, `channel:<id>`, `group:<id>`, `playlist:<id\|first>`, `save:<video id>`, `update` (the update sheet, once a check finds one). |
 | `-search <query>` | Runs a search once. |
 | `-play <video id>` | Opens the player on that video. |
-| `-theme system\|light\|dark\|paper`, `-calm YES`, `-grayscale YES`, `-downloadQuality p480`, `-videoSize large\|medium\|small`, `-language system\|en\|ko` | Settings for this launch only. |
+| `-theme system\|light\|dark\|paper`, `-calm YES`, `-grayscale YES`, `-downloadQuality p480`, `-videoSize large\|medium\|small`, `-language system\|en\|ko`, `-titleLanguage original\|english` | Settings for this launch only. |
 | `-updates-url <url>` | Debug builds only: the update check reads this releases list instead of GitHub's, at every launch (a fake one served from the Mac). |
 | `-ytdlp-selftest [-ytdlp-selftest-exit] [-ytdlp-nojs] [-ytdlp-debug]` | Runs yt-dlp's self-test against public videos and prints `SELFTEST PASS/FAIL` lines. |
 | `-reset` | Debug builds: deletes standalone.json and the Keychain's YouTube cookies before start. |
@@ -195,7 +195,7 @@ ios/
   in `Korean.swift`: `LocalizationTests` reads the sources and fails for text on screen that
   isn't looked up or has no Korean.
 - **Settings** is a row of tabs over one group of rows at a time (`SettingsTab`): General
-  (language, theme, video size, calm mode, black and white), Account (the YouTube sign-in, your
+  (language, video titles, theme, video size, calm mode, black and white), Account (the YouTube sign-in, your
   channels, import, channel groups), Playback (autoplay, streaming quality, your week), Downloads
   and About (the app's version and updates, yt-dlp). It opens on General; the account's
   shortcuts open it on Account.
@@ -203,6 +203,10 @@ ios/
   draw their videos through `FeedVideos`: Large is the feed as it always was (one across), Medium
   two across (`CompactVideoCard`), Small a list (`VideoRow`). The picker shows the feed in small
   (`FeedPreview`, drawn from the same measurements as the real one, `FeedLayout`).
+- **Video titles** (Settings › General, `Prefs.titleLanguage`): original or the channel's English
+  ones, by the app's language until picked. The lists bring either (YouTube's pages and yt-dlp are
+  read in English, RSS gives the original), so `VideoTitles` looks up the picked one in batches of
+  50 (`TitleLookup`), keeps them in `titles.json`, and `Repository.rebuildItems` writes them in.
 - **StowKit** holds the data and checking logic and knows nothing about UIKit or Python, so it's
   tested with `swift test` on the Mac. `Repository` is `@Observable`; every screen reads it from
   the environment. It talks to YouTube only through the `YouTubeTool` protocol.

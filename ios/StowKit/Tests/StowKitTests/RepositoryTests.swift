@@ -76,7 +76,7 @@ import Testing
         let (repository, youtube) = makeDemo()
         repository.start()
         #expect(repository.channels.map(\.title) == ["jawed", "Rick Astley"])
-        #expect(repository.recommended.map(\.id) == ["9bZkp7q19f0", "kJQP7kiw5Fk", "JGwWNGJdvx8"])
+        #expect(repository.recommended.map(\.id) == ["qrmxD0oQT94", "9bZkp7q19f0", "kJQP7kiw5Fk", "JGwWNGJdvx8"])
         // Home's list leaves out what's only in YouTube's feeds; Subscriptions mixes both.
         #expect(!repository.feed.contains { $0.onlyInYouTubeFeeds })
         #expect(repository.feed.first?.id == "jNQXAC9IVRw")

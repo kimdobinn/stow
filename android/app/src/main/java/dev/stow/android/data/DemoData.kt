@@ -30,6 +30,9 @@ object DemoData {
     /** YouTube's Home and Subscriptions. */
     val youtubeFeeds = YouTubeFeeds(
         recommended = listOf(
+            // Listed by its English title, as YouTube's pages give it: the original is Korean (see VideoTitles).
+            yt("qrmxD0oQT94", "UCyn-K7rZLXjGl7VXGweIlcA", "백종원 PAIK JONG WON",
+               "[Hungry on Business_Washington D.C.] Chicken for Breakfast? A Hearty American Meal with Waffles", 306, 127_000),
             yt("9bZkp7q19f0", "UCrDkAvwZum-UTjHmzDI2iIw", "officialpsy", "PSY - GANGNAM STYLE(강남스타일) M/V", 252, 5_700_000_000),
             yt("kJQP7kiw5Fk", "UCLp8RBhQHu9wSsq62j_Md6A", "Luis Fonsi", "Luis Fonsi - Despacito ft. Daddy Yankee", 282, 8_900_000_000),
             yt("JGwWNGJdvx8", "UC0C-w0YjGpqDXGB8IHb662A", "Ed Sheeran", "Ed Sheeran - Shape of You (Official Music Video)", 263, 6_600_000_000),

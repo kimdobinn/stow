@@ -26,6 +26,8 @@ enum Route: Hashable {
     case settingsTab(SettingsTab)
     /// Settings › Video size, with its preview (UI/Settings).
     case videoSize
+    /// Settings › Video titles: original or English (UI/Settings).
+    case videoTitles
     /// Your week: time watched (UI/Settings).
     case report
     /// The yt-dlp self-test, for checking a build.

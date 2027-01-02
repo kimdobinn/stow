@@ -52,6 +52,9 @@ class Repository(private val context: Context) {
     /** Every video played here, newest first (the You page's History). */
     val watchHistory = WatchHistory(File(context.filesDir, "history.json"))
 
+    /** Videos' titles in the language picked in Settings; the lists bring whichever YouTube gave them. */
+    private val titles = VideoTitles(File(context.filesDir, "titles.json"), dev.stow.android.standalone.TitleLookup(YouTubeWeb())::titles)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Debug builds: `files/demo` shows sample channels instead of YouTube's (downloads stay real). */
@@ -106,10 +109,8 @@ class Repository(private val context: Context) {
         Pair(feeds, earlier + watching + searched)
     }
 
-    /**
-     * Every known video (recent on a channel, in YouTube's feeds or found by a search), by id. No Shorts.
-     */
-    val items: StateFlow<Map<String, VideoItem>> = combine(_channels, combine(local.videos, positions.positions, ::Pair), prefs.watchedHere, youtubeVideos) { channels, (local, saved), watchedHere, (feeds, searched) ->
+    /** [items] with the titles their lists brought. */
+    private val listed: StateFlow<Map<String, VideoItem>> = combine(_channels, combine(local.videos, positions.positions, ::Pair), prefs.watchedHere, youtubeVideos) { channels, (local, saved), watchedHere, (feeds, searched) ->
         val result = LinkedHashMap<String, VideoItem>()
         for (video in feeds.recommended + feeds.subscriptions) {
             if (video.id in result) continue
@@ -140,6 +141,16 @@ class Repository(private val context: Context) {
             if (entry.value.local == null) saved[entry.key]?.let { entry.setValue(entry.value.copy(saved = it)) }
         }
         result
+    }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * Every known video (recent on a channel, in YouTube's feeds or found by a search), by id. No Shorts.
+     */
+    val items: StateFlow<Map<String, VideoItem>> = combine(listed, titles.known, prefs.titleLanguage) { items, known, language ->
+        items.mapValues { (_, item) ->
+            val title = VideoTitles.shown(item.video, known, language)
+            if (title == item.video.title) item else item.copy(video = item.video.copy(title = title))
+        }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
     /** The You page's History: what you played, newest first, as the items they are now (downloaded, how far). */
@@ -174,6 +185,14 @@ class Repository(private val context: Context) {
         .stateIn(scope, SharingStarted.Eagerly, items.value)
 
     init {
+        scope.launch {
+            // What's most likely on screen first: YouTube's feeds, then what was searched for, then the rest.
+            titles.keepUp(combine(listed, prefs.titleLanguage) { items, language ->
+                val feeds = youtubeFeeds.value
+                val first = (feeds.recommended + feeds.subscriptions).map { it.id } + searched.value.keys.reversed()
+                VideoTitles.Wanted((first.mapNotNull(items::get) + items.values).map { it.video }.distinctBy { it.id }, language)
+            })
+        }
         // Downloads made before 0.9.0 don't carry their video: take it from whatever lists it.
         scope.launch { items.collect { all -> backfillDownloads(all.values.map { it.video }) } }
     }

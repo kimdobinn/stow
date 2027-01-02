@@ -32,6 +32,8 @@ public struct YouTubeWeb: Sendable {
         public var status: Int
         /// Where the redirects ended up.
         public var url: URL?
+        /// Where a redirect that wasn't followed points (`redirect`).
+        public var location: String?
         public var text: String { String(decoding: data, as: UTF8.self) }
     }
 
@@ -45,13 +47,29 @@ public struct YouTubeWeb: Sendable {
         return try await send(request)
     }
 
-    public func send(_ request: URLRequest) async throws -> Response {
+    /// GET without following a redirect: its answer is the address (`location`), not the page there.
+    public func redirect(_ url: URL) async throws -> Response {
+        var request = URLRequest(url: url, timeoutInterval: Self.timeout)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.consentCookie, forHTTPHeaderField: "Cookie")
+        return try await send(request, delegate: StayHere())
+    }
+
+    private final class StayHere: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
+    public func send(_ request: URLRequest) async throws -> Response { try await send(request, delegate: nil) }
+
+    private func send(_ request: URLRequest, delegate: URLSessionTaskDelegate?) async throws -> Response {
         var request = request
         request.httpShouldHandleCookies = false
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: delegate)
             let http = response as? HTTPURLResponse
-            return Response(data: data, status: http?.statusCode ?? 0, url: http?.url ?? response.url)
+            return Response(data: data, status: http?.statusCode ?? 0, url: http?.url ?? response.url,
+                            location: http?.value(forHTTPHeaderField: "Location"))
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch is CancellationError {

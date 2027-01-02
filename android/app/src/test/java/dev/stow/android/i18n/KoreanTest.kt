@@ -90,6 +90,7 @@ class KoreanTest {
     @Test fun everyOptionsNameHasKorean() {
         val names = AppTheme.entries.map { it.label } +
             VideoSize.entries.flatMap { listOf(it.label, it.detail) } +
+            dev.stow.android.data.TitleLanguage.entries.flatMap { listOf(it.label, it.detail) } +
             StreamQuality.entries.flatMap { listOf(it.label, it.detail) } +
             DownloadQuality.entries.flatMap { listOf(it.label, it.detail) } +
             WatchedCleanup.entries.map { it.label } + DownloadSort.entries.map { it.label } + WatchFilter.entries.map { it.label } +

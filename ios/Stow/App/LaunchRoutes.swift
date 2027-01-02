@@ -3,7 +3,7 @@ import SwiftUI
 
 /// For checking screens without tapping (simulator screenshots): `-tab downloads` picks a tab and
 /// `-open settings,report` pushes routes on it. Routes: search, settings (or settings:<tab>: general, account,
-/// playback, downloads, about), video-size, report, groups, history, ytdlp,
+/// playback, downloads, about), video-size, video-titles, report, groups, history, ytdlp,
 /// account, channels-manage, import, add-channel, signin, channel:<id>,
 /// group:<id>, playlist:<id> (or playlist:first), save:<video id> (the
 /// save-to-playlist sheet), update (the update sheet, once a check finds one; with `-updates-url`). `-search <text>` runs a search when the search screen opens.
@@ -27,6 +27,7 @@ enum LaunchRoutes {
             case "search": shell.open(.search)
             case "settings": shell.open(SettingsTab(rawValue: argument).map(Route.settingsTab) ?? .settings)
             case "video-size": shell.open(.videoSize)
+            case "video-titles": shell.open(.videoTitles)
             case "report": shell.open(.report)
             case "groups": shell.open(.groups)
             case "history": shell.open(.history)

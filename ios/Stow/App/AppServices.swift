@@ -23,10 +23,11 @@ final class AppServices {
         #if DEBUG
         Self.applyDebugReset()
         #endif
-        repository = Repository.live(youtube: YtDlpTool(direct: DirectStream()))
+        let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        repository = Repository.live(youtube: YtDlpTool(direct: DirectStream()), titleLookup: hostsTests ? nil : TitleLookup())
         // Before anything writes text: the language picked in Settings (the phone's own by default).
         // The app hosting unit tests stays in English, whatever the simulator's language is.
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        if !hostsTests {
             AppLanguage.shared.apply(repository.prefs.language)
         }
         repository.onYouTubeSignedOut = { Self.notifySignedOut() }

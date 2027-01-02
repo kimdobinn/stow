@@ -15,6 +15,8 @@ data class WebResponse(val status: Int, val body: String, val finalUrl: String) 
 interface WebClient {
     suspend fun get(url: String, headers: Map<String, String> = emptyMap()): WebResponse
     suspend fun post(url: String, body: String, headers: Map<String, String> = emptyMap()): WebResponse
+    /** Only where `url` redirects to (the answer's `finalUrl`), without loading that page. */
+    suspend fun redirect(url: String): WebResponse = get(url)
 }
 
 /**
@@ -25,14 +27,15 @@ interface WebClient {
 class YouTubeWeb(private val timeoutMs: Int = TIMEOUT_MS) : WebClient {
     override suspend fun get(url: String, headers: Map<String, String>): WebResponse = request("GET", url, null, headers)
     override suspend fun post(url: String, body: String, headers: Map<String, String>): WebResponse = request("POST", url, body, headers)
+    override suspend fun redirect(url: String): WebResponse = request("GET", url, null, emptyMap(), follow = false)
 
-    private suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>): WebResponse = withContext(Dispatchers.IO) {
+    private suspend fun request(method: String, url: String, body: String?, headers: Map<String, String>, follow: Boolean = true): WebResponse = withContext(Dispatchers.IO) {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
             connection.connectTimeout = timeoutMs
             connection.readTimeout = timeoutMs
-            connection.instanceFollowRedirects = true
+            connection.instanceFollowRedirects = follow
             connection.useCaches = false
             (DEFAULT_HEADERS + headers).forEach { (k, v) -> connection.setRequestProperty(k, v) }
             if (body != null) {
@@ -42,7 +45,7 @@ class YouTubeWeb(private val timeoutMs: Int = TIMEOUT_MS) : WebClient {
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
             val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-            WebResponse(status, text, connection.url.toString())
+            WebResponse(status, text, connection.getHeaderField("Location")?.takeUnless { follow } ?: connection.url.toString())
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {

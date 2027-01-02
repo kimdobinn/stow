@@ -103,6 +103,11 @@ struct SettingsScreen: View {
                 .contentShape(Rectangle())
             }
             .accessibilityValue(prefs.language.label)
+            NavigationLink(value: Route.videoTitles) {
+                SettingValueLabel(SettingLabel(tr("Video titles"), prefs.titleLanguage.detail, icon: "textformat", color: .indigo)) {
+                    Text(prefs.titleLanguage.label)
+                }
+            }
         }
         .listRowBackground(colors.raised)
 

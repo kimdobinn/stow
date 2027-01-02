@@ -76,6 +76,18 @@ class Prefs(context: Context) : dev.stow.android.update.UpdateMemory, dev.stow.a
         prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
         _language.value = language
         dev.stow.android.i18n.Strings.use(language)
+        _titleLanguage.value = storedTitleLanguage()
+    }
+
+    private fun storedTitleLanguage(): TitleLanguage =
+        TitleLanguage.of(prefs.getString(KEY_TITLE_LANGUAGE, null), _language.value.isKorean(java.util.Locale.getDefault()))
+
+    private val _titleLanguage = MutableStateFlow(storedTitleLanguage())
+    /** Which of a video's titles shows. Until one is picked it goes by the app's language. */
+    val titleLanguage: StateFlow<TitleLanguage> = _titleLanguage.asStateFlow()
+    fun setTitleLanguage(titles: TitleLanguage) {
+        prefs.edit().putString(KEY_TITLE_LANGUAGE, titles.name).apply()
+        _titleLanguage.value = titles
     }
 
     private val _videoSize = MutableStateFlow(
@@ -218,6 +230,7 @@ class Prefs(context: Context) : dev.stow.android.update.UpdateMemory, dev.stow.a
         const val KEY_VIDEO_SIZE = "videoSize"
         const val KEY_LOAD_AHEAD_MOBILE = "loadAheadOnMobile"
         const val KEY_LANGUAGE = "language"
+        const val KEY_TITLE_LANGUAGE = "titleLanguage"
         const val KEY_RECENT_SEARCHES = "recentSearches"
         const val KEY_SIGN_IN_PROMPT = "signInPrompt"
         const val KEY_EXPIRED_DISMISSED = "expiredBannerDismissed"

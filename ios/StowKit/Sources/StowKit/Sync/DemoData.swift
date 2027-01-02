@@ -46,6 +46,9 @@ public enum DemoData {
         together.durationSeconds = 211
         return YouTubeFeeds(
             recommended: [
+                // As YouTube lists it in English: the channel wrote it in Korean (Settings › Video titles).
+                yt("qrmxD0oQT94", "UCyn-K7rZLXjGl7VXGweIlcA", "백종원 PAIK JONG WON",
+                   "[Hungry on Business_Washington D.C.] Chicken for Breakfast? A Hearty American Meal with Waffles", 618, 127_000),
                 yt("9bZkp7q19f0", "UCrDkAvwZum-UTjHmzDI2iIw", "officialpsy", "PSY - GANGNAM STYLE(강남스타일) M/V", 252, 5_700_000_000),
                 yt("kJQP7kiw5Fk", "UCLp8RBhQHu9wSsq62j_Md6A", "Luis Fonsi", "Luis Fonsi - Despacito ft. Daddy Yankee", 282, 8_900_000_000),
                 yt("JGwWNGJdvx8", "UC0C-w0YjGpqDXGB8IHb662A", "Ed Sheeran", "Ed Sheeran - Shape of You (Official Music Video)", 263, 6_600_000_000),

@@ -24,6 +24,10 @@ public final class Repository {
     /// The phone's channels, checks and YouTube sign-in.
     public let standalone: StandaloneEngine
     @ObservationIgnored public let youtube: YouTubeTool
+    /// The titles in the language picked in Settings, where the lists gave others.
+    @ObservationIgnored private let titles: VideoTitles
+    /// Every video of `items` as its list gave it, in `itemOrder`.
+    @ObservationIgnored private var listed: [Video] = []
     /// Stream lookups, kept until YouTube's URLs expire, and looked up ahead of a tap.
     @ObservationIgnored public let streams = StreamCache { _, _ in throw CancellationError() }
     public let isDemo: Bool
@@ -71,11 +75,12 @@ public final class Repository {
     ///   - directory: Application Support (a temporary folder in tests).
     ///   - cookieVault: the YouTube sign-in (the Keychain in the app).
     ///   - webSession: for requests to youtube.com (tests pass a stub).
+    ///   - titleLookup: asks YouTube for videos' titles in the language picked; nil never asks.
     ///   - macHandover: copies the Mac's channels here when an older version paired this phone.
     public init(youtube: YouTubeTool, demo: Bool = false,
                 defaults: UserDefaults = .standard, directory: URL = StowPaths.applicationSupport,
                 network: NetworkMonitoring? = nil, cookieVault: CookieVault = KeychainCookieVault(),
-                webSession: URLSession? = nil, macHandover: MacHandoverSource? = nil) {
+                webSession: URLSession? = nil, titleLookup: TitleLooking? = nil, macHandover: MacHandoverSource? = nil) {
         let prefs = Prefs(defaults: defaults)
         let local = LocalStore(directory: directory)
         self.prefs = prefs
@@ -87,12 +92,17 @@ public final class Repository {
         stats = WatchStats(directory: directory)
         downloads = DownloadManager(local: local, prefs: prefs, network: network ?? PathMonitor(), tool: youtube, directory: directory)
         self.youtube = youtube
+        titles = VideoTitles(directory: directory, lookup: titleLookup)
         isDemo = demo
         // The samples never touch your own channels or sign-in.
         standalone = StandaloneEngine(directory: demo ? directory.appending(path: "samples") : directory, youtube: youtube, prefs: prefs,
                                       vault: demo ? InMemoryCookieVault(Data("samples".utf8)) : cookieVault, session: webSession)
         self.macHandover = demo || prefs.macPairing == nil ? nil : macHandover
         if demo { standalone.showSamples(channels: DemoData.channels(), feeds: DemoData.youtubeFeeds()) }
+        titles.language = { prefs.titleLanguage }
+        titles.videos = { [weak self] in self?.listed ?? [] }
+        titles.onChange = { [weak self] in self?.rebuildItems() }
+        prefs.onTitleLanguageChange = { [weak self] in self?.rebuildItems() }
         downloads.host = self
         local.onChange = { [weak self] in self?.rebuildItems() }
         positions.onChange = { [weak self] in self?.rebuildItems() }
@@ -119,8 +129,8 @@ public final class Repository {
     }
 
     /// The app's repository: demo mode from the `-demo` argument or a "demo" file in Application Support.
-    public static func live(youtube: YouTubeTool) -> Repository {
-        Repository(youtube: youtube, demo: Demo.isEnabled(),
+    public static func live(youtube: YouTubeTool, titleLookup: TitleLooking? = TitleLookup()) -> Repository {
+        Repository(youtube: youtube, demo: Demo.isEnabled(), titleLookup: titleLookup,
                    macHandover: FirebaseConfig.load().map { FirestoreHandover(config: $0) })
     }
 
@@ -128,6 +138,7 @@ public final class Repository {
     public func start() {
         guard !started else { return }
         started = true
+        titles.wake()
         downloads.restore()
         if isDemo {
             let sample = DemoData.downloaded()
@@ -299,11 +310,18 @@ public final class Repository {
     public func backgroundRefresh() async -> Bool { isDemo ? true : await standalone.backgroundRefresh() }
 
     func rebuildItems() {
-        let merged = Self.mergeItems(channels: channels, local: local.videos, watchedHere: prefs.watchedHere,
+        var merged = Self.mergeItems(channels: channels, local: local.videos, watchedHere: prefs.watchedHere,
                                      feeds: youtubeFeeds, searched: searchedOrder.compactMap { searched[$0] }, saved: positions.positions,
                                      history: watchHistory.entries.map(\.video))
+        listed = merged.order.compactMap { merged.items[$0]?.video }
+        let language = prefs.titleLanguage
+        for video in listed {
+            let title = titles.shown(video, in: language)
+            if title != video.title { merged.items[video.id]?.video.title = title }
+        }
         if merged.items != items { items = merged.items }
         if merged.order != itemOrder { itemOrder = merged.order }
+        if started { titles.wake() }
     }
 
     /// The merge behind `items`, as on Android: YouTube's feeds, then searches, then the followed

@@ -14,9 +14,11 @@ import androidx.compose.foundation.border
 import dev.stow.android.data.AppTheme
 import dev.stow.android.data.DownloadQuality
 import dev.stow.android.data.StreamQuality
+import dev.stow.android.data.TitleLanguage
 import dev.stow.android.data.VideoSize
 import dev.stow.android.i18n.AppLanguage
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GridView
 import dev.stow.android.data.WatchedCleanup
@@ -109,6 +111,8 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (initialTab == "account") SettingsTab.ACCOUNT else SettingsTab.GENERAL) }
     val language by repository.prefs.language.collectAsStateWithLifecycle()
     var pickLanguage by remember { mutableStateOf(false) }
+    val titleLanguage by repository.prefs.titleLanguage.collectAsStateWithLifecycle()
+    var pickTitleLanguage by remember { mutableStateOf(false) }
     val groups by repository.groups.collectAsStateWithLifecycle()
     val autoplay by repository.prefs.autoplay.collectAsStateWithLifecycle()
     val aheadOnMobile by repository.prefs.loadAheadOnMobile.collectAsStateWithLifecycle()
@@ -149,7 +153,8 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                 SettingsTab.GENERAL -> {
                     // Named in both languages, so it's found from either.
                     Section("Language · 언어", first = true) {
-                        SettingRow(Icons.Rounded.Language, Blue, tr("Language"), language.label, onClick = { pickLanguage = true }, chevron = true, last = true)
+                        SettingRow(Icons.Rounded.Language, Blue, tr("Language"), language.label, onClick = { pickLanguage = true }, chevron = true)
+                        SettingRow(Icons.Rounded.Title, Purple, tr("Video titles"), titleLanguage.label, onClick = { pickTitleLanguage = true }, chevron = true, last = true)
                     }
                     Section(tr("Appearance")) {
                         ThemePicker(theme, repository.prefs::setTheme)
@@ -261,6 +266,33 @@ fun SettingsScreen(repository: Repository, updater: Updater, wifiOnly: Boolean, 
                 }
             },
             confirmButton = { TextButton(onClick = { pickLanguage = false }) { Text(tr("Done")) } },
+        )
+    }
+    if (pickTitleLanguage) {
+        AlertDialog(
+            onDismissRequest = { pickTitleLanguage = false },
+            title = { Text(tr("Video titles")) },
+            text = {
+                Column {
+                    TitleLanguage.entries.forEach { option ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .selectable(option == titleLanguage, role = Role.RadioButton) {
+                                    repository.prefs.setTitleLanguage(option)
+                                    pickTitleLanguage = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(option == titleLanguage, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Stow.colors.accent),
+                                        modifier = Modifier.padding(horizontal = 8.dp))
+                            Column {
+                                Text(option.label, style = StowType.body, color = Stow.colors.text)
+                                Text(option.detail, style = StowType.footnote, color = Stow.colors.secondaryText)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickTitleLanguage = false }) { Text(tr("Done")) } },
         )
     }
     if (pickQuality) {
