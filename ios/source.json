@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.19",
+          "buildVersion": "22",
+          "date": "2027-01-02",
+          "localizedDescription": "Video titles: choose between the channel's original titles and its English ones, in Settings › General. With the app in Korean, the original titles show by default.\n\n동영상 제목: 설정 › 일반에서 원본 제목과 영어 제목 중에 고를 수 있어요. 앱이 한국어면 원본 제목이 기본이에요.",
+          "downloadURL": "https://github.com/kimdobinn/stow/releases/download/ios-v0.2.19/Stow-0.2.19.ipa",
+          "size": 16831944,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.18",
           "buildVersion": "21",
           "date": "2027-01-02",
